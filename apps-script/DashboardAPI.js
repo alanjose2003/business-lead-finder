@@ -1,0 +1,523 @@
+/**
+ * DashboardAPI.js
+ * ---------------------------------------------------------------
+ * The secure web API that the Netlify dashboard calls.
+ *
+ * Deployed as an Apps Script Web App ("Execute as: Me", "Who has access:
+ * Anyone"). The URL is public, so EVERY data request must carry a Google
+ * ID token. The token is checked with Google, then the email must be in the
+ * ALLOWED_EMAILS Script Property. No secret ever goes to the browser.
+ *
+ * Request  (POST, Content-Type: text/plain to avoid a CORS preflight):
+ *   { "action": "listLeads", "idToken": "<Google ID token>", "params": { ... } }
+ * Response (always HTTP 200; check "ok"):
+ *   { "ok": true,  "data": { ... } }
+ *   { "ok": false, "error": { "code": "UNAUTHENTICATED", "message": "..." } }
+ *
+ * Error codes: BAD_REQUEST, UNKNOWN_ACTION, UNAUTHENTICATED, FORBIDDEN,
+ * NOT_CONFIGURED, NOT_FOUND, INVALID_INPUT, BUSY, SERVER_ERROR
+ */
+
+const API_VERSION = '1.0';
+
+/** Health check only: no data, no login needed. */
+function doGet() {
+  return DashboardAPI.json_({
+    ok: true,
+    data: { service: CONFIG.APP_NAME, version: API_VERSION, message: 'API is running. Data requests need POST with a Google ID token.' },
+  });
+}
+
+function doPost(e) {
+  return DashboardAPI.json_(DashboardAPI.handle(e));
+}
+
+function apiError_(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth: verifies the Google ID token and the email allowlist          */
+/* ------------------------------------------------------------------ */
+const Auth = {
+  ISSUERS: ['accounts.google.com', 'https://accounts.google.com'],
+
+  /** Returns { email } or throws an error with code UNAUTHENTICATED / FORBIDDEN / NOT_CONFIGURED. */
+  verify(idToken) {
+    const token = Util.str(idToken);
+    if (!token || token.split('.').length !== 3) throw apiError_('UNAUTHENTICATED', 'Please sign in.');
+
+    const clientId = Settings.get(CONFIG.PROPS.GOOGLE_CLIENT_ID);
+    const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
+    if (!clientId || !allowed.length) {
+      throw apiError_('NOT_CONFIGURED', 'Backend not configured: set GOOGLE_CLIENT_ID and ALLOWED_EMAILS in Script Properties.');
+    }
+
+    // Cache verified tokens briefly so each click does not call Google again
+    const cache = CacheService.getScriptCache();
+    const cacheKey = 'tok_' + Auth.sha256_(token);
+    const cached = cache.get(cacheKey);
+    let info = cached ? JSON.parse(cached) : null;
+
+    if (!info) {
+      const response = UrlFetchApp.fetch(
+        'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token),
+        { muteHttpExceptions: true });
+      if (response.getResponseCode() !== 200) {
+        throw apiError_('UNAUTHENTICATED', 'Your sign-in has expired or is invalid. Please sign in again.');
+      }
+      info = JSON.parse(response.getContentText());
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (info.aud !== clientId) throw apiError_('UNAUTHENTICATED', 'This sign-in was made for a different app.');
+    if (Auth.ISSUERS.indexOf(info.iss) === -1) throw apiError_('UNAUTHENTICATED', 'Sign-in was not issued by Google.');
+    if (String(info.email_verified) !== 'true') throw apiError_('UNAUTHENTICATED', 'Google email is not verified.');
+    if (!(Number(info.exp) > nowSec)) throw apiError_('UNAUTHENTICATED', 'Your sign-in has expired. Please sign in again.');
+
+    const email = String(info.email || '').toLowerCase();
+    if (allowed.indexOf(email) === -1) throw apiError_('FORBIDDEN', 'This Google account is not allowed to use this dashboard.');
+
+    if (!cached) {
+      const ttl = Math.min(Number(info.exp) - nowSec, 600);
+      if (ttl > 30) {
+        cache.put(cacheKey, JSON.stringify({
+          aud: info.aud, iss: info.iss, email: info.email, email_verified: info.email_verified, exp: info.exp,
+        }), ttl);
+      }
+    }
+    return { email: email };
+  },
+
+  sha256_(text) {
+    return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
+      .map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* DashboardAPI: routing and actions                                   */
+/* ------------------------------------------------------------------ */
+const DashboardAPI = {
+  handle(e) {
+    let request;
+    try {
+      request = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    } catch (err) {
+      return DashboardAPI.fail_('BAD_REQUEST', 'Request body must be JSON.');
+    }
+    const action = Util.str(request.action);
+    if (!Object.prototype.hasOwnProperty.call(DashboardAPI.ACTIONS, action)) {
+      return DashboardAPI.fail_('UNKNOWN_ACTION', 'Unknown action "' + action.slice(0, 40) + '".');
+    }
+
+    let user;
+    try {
+      user = Auth.verify(request.idToken);
+    } catch (err) {
+      return DashboardAPI.fail_(err.code || 'UNAUTHENTICATED', err.message);
+    }
+
+    try {
+      return { ok: true, data: DashboardAPI.dispatch(action, request.params || {}, user.email) };
+    } catch (err) {
+      if (!err.code) console.error(action + ' failed: ' + (err.stack || err.message));
+      return DashboardAPI.fail_(err.code || 'SERVER_ERROR', Http.redact(err.message));
+    }
+  },
+
+  /** Runs an action without HTTP or login. Used by handle() and by testDashboardAPI(). */
+  dispatch(action, params, email) {
+    return DashboardAPI.ACTIONS[action](params || {}, email || '');
+  },
+
+  ACTIONS: {
+    whoami: function (p, email) { return { email: email }; },
+    getOverview: function () { return DashboardAPI.getOverview_(); },
+    listLeads: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p); },
+    getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
+    updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
+    exportLeadsCsv: function (p) { return DashboardAPI.exportCsv_(p); },
+    listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
+    updateReview: function (p, email) { return DashboardAPI.updateReview_(p, email); },
+    listConfigs: function () { return DashboardAPI.listConfigs_(); },
+    saveConfig: function (p) { return DashboardAPI.saveConfig_(p); },
+    deleteConfig: function (p) { return DashboardAPI.deleteConfig_(p); },
+    listExecutions: function (p) { return DashboardAPI.listExecutions_(p); },
+    getSettings: function () { return DashboardAPI.getSettings_(); },
+    updateSettings: function (p) { return DashboardAPI.updateSettings_(p); },
+    startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
+    stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
+    runNow: function () { return DashboardAPI.queueRun_(); },
+  },
+
+  /* ------------------------- overview ------------------------- */
+
+  getOverview_() {
+    const S = CONFIG.WEBSITE_STATUS;
+    const leads = SheetsManager.readObjects(CONFIG.SHEETS.LEADS);
+    const reviews = SheetsManager.readObjects(CONFIG.SHEETS.REVIEW);
+    const index = SheetsManager.readObjects(CONFIG.SHEETS.INDEX);
+    const logs = SheetsManager.readObjects(CONFIG.SHEETS.LOGS);
+
+    const countBy = function (rows, field) {
+      return rows.reduce(function (acc, r) {
+        const key = Util.str(r[field]) || '(blank)';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+      }, {});
+    };
+    const statusCounts = countBy(logs, 'execution_status');
+    const latest = logs.slice().sort(function (a, b) {
+      return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0);
+    })[0] || null;
+
+    return {
+      totals: {
+        businesses_checked: index.length,
+        total_discovered: logs.reduce(function (sum, l) { return sum + (Number(l.total_discovered) || 0); }, 0),
+        qualified_leads: leads.length,
+        with_website: index.filter(function (r) { return r.website_status === S.FOUND; }).length,
+        without_website: index.filter(function (r) { return r.website_status === S.NONE; }).length,
+        review_pending: reviews.filter(function (r) { return r.review_status === 'PENDING'; }).length,
+        review_total: reviews.length,
+      },
+      leads_by_priority: countBy(leads, 'lead_priority'),
+      leads_by_status: countBy(leads, 'lead_status'),
+      executions: {
+        total: logs.length,
+        success: statusCounts.SUCCESS || 0,
+        partial: statusCounts.PARTIAL || 0,
+        failed: statusCounts.FAILED || 0,
+        running: statusCounts.RUNNING || 0,
+      },
+      latest_execution: latest ? DashboardAPI.clean_(latest) : null,
+      automation: DashboardAPI.automationSummary_(),
+    };
+  },
+
+  /* ------------------------- leads and review ------------------------- */
+
+  /**
+   * params: search, category, city, priority, status, review_status,
+   *         sortBy, sortDir ('asc'|'desc'), page (1-based), pageSize (max 100)
+   */
+  listRows_(sheetName, params) {
+    const all = SheetsManager.readObjects(sheetName).map(DashboardAPI.clean_);
+    const filtered = DashboardAPI.filter_(all, params);
+
+    const sortBy = Util.str(params.sortBy) || 'discovered_at';
+    const dir = params.sortDir === 'asc' ? 1 : -1;
+    filtered.sort(function (a, b) {
+      const x = a[sortBy], y = b[sortBy];
+      if (x === y) return 0;
+      if (x === '' || x === undefined) return 1;
+      if (y === '' || y === undefined) return -1;
+      return (x > y ? 1 : -1) * dir;
+    });
+
+    const pageSize = Math.min(Math.max(Util.int(params.pageSize, 25), 1), 100);
+    const page = Math.max(Util.int(params.page, 1), 1);
+    const distinct = function (field) {
+      return all.map(function (r) { return Util.str(r[field]); })
+        .filter(function (v, i, arr) { return v && arr.indexOf(v) === i; })
+        .sort();
+    };
+
+    return {
+      items: filtered.slice((page - 1) * pageSize, page * pageSize),
+      total: filtered.length,
+      page: page,
+      pageSize: pageSize,
+      facets: {
+        categories: distinct('category'),
+        cities: distinct('city'),
+        priorities: ['HIGH', 'MEDIUM', 'LOW'],
+        lead_statuses: CONFIG.LEAD_STATUSES,
+        review_statuses: CONFIG.REVIEW_STATUSES,
+      },
+    };
+  },
+
+  filter_(rows, p) {
+    const search = Util.str(p.search).toLowerCase();
+    const eq = function (a, b) { return Util.str(a).toLowerCase() === Util.str(b).toLowerCase(); };
+    return rows.filter(function (r) {
+      if (p.category && !eq(r.category, p.category)) return false;
+      if (p.city && !eq(r.city, p.city)) return false;
+      if (p.priority && !eq(r.lead_priority, p.priority)) return false;
+      if (p.status && !eq(r.lead_status, p.status)) return false;
+      if (p.review_status && !eq(r.review_status, p.review_status)) return false;
+      if (search) {
+        const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id]
+          .join(' ').toLowerCase();
+        if (haystack.indexOf(search) === -1) return false;
+      }
+      return true;
+    });
+  },
+
+  /** One row by business_id. raw=true keeps real Date objects (for writing back). */
+  getRow_(sheetName, businessId, raw) {
+    const id = Util.str(businessId);
+    if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
+    const row = SheetsManager.readObjects(sheetName).find(function (r) { return Util.str(r.business_id) === id; });
+    if (!row) throw apiError_('NOT_FOUND', 'Business not found: ' + id);
+    return raw ? row : DashboardAPI.clean_(row);
+  },
+
+  /** params: business_id, and any of lead_status, phone, email */
+  updateLead_(p, email) {
+    const id = Util.str(p.business_id);
+    if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
+    if (p.lead_status !== undefined && CONFIG.LEAD_STATUSES.indexOf(p.lead_status) === -1) {
+      throw apiError_('INVALID_INPUT', 'lead_status must be one of: ' + CONFIG.LEAD_STATUSES.join(', '));
+    }
+
+    return DashboardAPI.withLock_(function () {
+      const sheet = CONFIG.SHEETS.LEADS;
+      const current = DashboardAPI.getRow_(sheet, id, true);
+      const merged = Object.assign({}, current);
+      ['lead_status', 'phone', 'email'].forEach(function (f) {
+        if (p[f] !== undefined) merged[f] = Util.str(p[f]);
+      });
+      const scored = LeadScoring.rescoreRow(merged);
+      const fields = {
+        lead_status: merged.lead_status,
+        phone: scored.phone,
+        email: scored.email,
+        lead_priority: scored.lead_priority,
+        last_updated: new Date(),
+      };
+      SheetsManager.updateRowByKey(sheet, 'business_id', id, fields);
+      console.log('Lead ' + id + ' updated by ' + email);
+      return DashboardAPI.clean_(Object.assign(merged, fields));
+    });
+  },
+
+  /**
+   * params: business_id, review_status, website_url (optional)
+   *   CONFIRMED_NO_WEBSITE → moved to Qualified Leads
+   *   HAS_WEBSITE / DISCARDED / PENDING → status updated in Review Required
+   */
+  updateReview_(p, email) {
+    const id = Util.str(p.business_id);
+    const status = Util.str(p.review_status);
+    if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
+    if (CONFIG.REVIEW_STATUSES.indexOf(status) === -1) {
+      throw apiError_('INVALID_INPUT', 'review_status must be one of: ' + CONFIG.REVIEW_STATUSES.join(', '));
+    }
+
+    return DashboardAPI.withLock_(function () {
+      const S = CONFIG.WEBSITE_STATUS;
+      const review = DashboardAPI.getRow_(CONFIG.SHEETS.REVIEW, id, true);
+      const now = new Date();
+
+      if (status === 'CONFIRMED_NO_WEBSITE') {
+        const scored = LeadScoring.rescoreRow(Object.assign({}, review, { website_status: S.NONE }));
+        const lead = Object.assign({}, review, {
+          website_url: '',
+          website_status: S.NONE,
+          lead_priority: scored.lead_priority,
+          phone: scored.phone,
+          email: scored.email,
+          lead_status: 'NEW',
+          last_updated: now,
+          verification_notes: Util.str(review.verification_notes) + '; confirmed no website by ' + email,
+        });
+        SheetsManager.appendObjects(CONFIG.SHEETS.LEADS, [lead]);
+        const rowNumber = SheetsManager.findRowNumber(CONFIG.SHEETS.REVIEW, 'business_id', id);
+        if (rowNumber > 1) SheetsManager.deleteRow(CONFIG.SHEETS.REVIEW, rowNumber);
+        SheetsManager.updateRowByKey(CONFIG.SHEETS.INDEX, 'business_id', id, { website_status: S.NONE, checked_at: now });
+        return { moved_to: 'Qualified Leads', lead: DashboardAPI.clean_(lead) };
+      }
+
+      const fields = { review_status: status, last_updated: now };
+      if (status === 'HAS_WEBSITE') {
+        const url = BusinessDataProcessor.normalizeUrl(p.website_url);
+        if (url) fields.website_url = url;
+        SheetsManager.updateRowByKey(CONFIG.SHEETS.INDEX, 'business_id', id,
+          { website_status: S.FOUND, website_url: url || review.website_url, checked_at: now });
+      }
+      SheetsManager.updateRowByKey(CONFIG.SHEETS.REVIEW, 'business_id', id, fields);
+      return { moved_to: '', review: DashboardAPI.clean_(Object.assign(review, fields)) };
+    });
+  },
+
+  /** Same filters as listLeads; returns CSV text (max 5,000 rows). */
+  exportCsv_(params) {
+    const rows = DashboardAPI.filter_(
+      SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.clean_), params).slice(0, 5000);
+    const columns = CONFIG.SCHEMAS[CONFIG.SHEETS.LEADS].columns;
+    const lines = [columns.join(',')].concat(rows.map(function (r) {
+      return columns.map(function (c) { return DashboardAPI.csvCell_(r[c]); }).join(',');
+    }));
+    return {
+      filename: 'qualified-leads-' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd') + '.csv',
+      rowCount: rows.length,
+      csv: '﻿' + lines.join('\r\n'), // BOM so Excel reads Malayalam/Hindi text correctly
+    };
+  },
+
+  csvCell_(value) {
+    let s = value === null || value === undefined ? '' : String(value);
+    // Stop spreadsheet formula injection, but keep phone numbers like +91 98470 12345 readable
+    if (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !/^[+-]?[\d\s()-]+$/.test(s))) s = "'" + s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  },
+
+  /* ------------------------- search config ------------------------- */
+
+  listConfigs_() {
+    return ConfigurationManager.getAllConfigs().map(function (c) {
+      return {
+        config_id: c.configId, business_category: c.category, target_city: c.city,
+        target_district: c.district, target_state: c.state, country: c.country,
+        search_keywords: c.keywords.join(', '), max_results: c.maxResults, enabled: c.enabled,
+        last_executed: c.lastExecuted, next_execution: c.nextExecution, errors: c.errors,
+      };
+    });
+  },
+
+  /** Creates (no config_id) or updates (with config_id) a Search Config row. */
+  saveConfig_(p) {
+    const values = {
+      business_category: Util.str(p.business_category),
+      target_city: Util.str(p.target_city),
+      target_district: Util.str(p.target_district),
+      target_state: Util.str(p.target_state),
+      country: Util.str(p.country) || CONFIG.DEFAULT_COUNTRY,
+      search_keywords: Util.str(p.search_keywords),
+      max_results: Math.min(Math.max(Util.int(p.max_results, CONFIG.DEFAULT_MAX_RESULTS), 1), CONFIG.MAX_RESULTS_LIMIT),
+      enabled: Util.bool(p.enabled) ? 'TRUE' : 'FALSE',
+    };
+    const errors = ConfigurationManager.validate(ConfigurationManager.normalize_(values));
+    if (errors.length) throw apiError_('INVALID_INPUT', errors.join('; '));
+
+    return DashboardAPI.withLock_(function () {
+      const sheet = CONFIG.SHEETS.SEARCH_CONFIG;
+      let id = Util.str(p.config_id);
+      if (id) {
+        if (!SheetsManager.updateRowByKey(sheet, 'config_id', id, values)) {
+          throw apiError_('NOT_FOUND', 'Search config not found: ' + id);
+        }
+      } else {
+        id = Util.shortId('CFG');
+        SheetsManager.appendObjects(sheet, [Object.assign({ config_id: id }, values)]);
+      }
+      return DashboardAPI.listConfigs_().find(function (c) { return c.config_id === id; });
+    });
+  },
+
+  deleteConfig_(p) {
+    const id = Util.str(p.config_id);
+    if (!id) throw apiError_('INVALID_INPUT', 'config_id is required.');
+    return DashboardAPI.withLock_(function () {
+      const rowNumber = SheetsManager.findRowNumber(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', id);
+      if (rowNumber === -1) throw apiError_('NOT_FOUND', 'Search config not found: ' + id);
+      SheetsManager.deleteRow(CONFIG.SHEETS.SEARCH_CONFIG, rowNumber);
+      return { deleted: id };
+    });
+  },
+
+  /* ------------------------- executions and settings ------------------------- */
+
+  listExecutions_(p) {
+    const limit = Math.min(Math.max(Util.int(p.limit, 50), 1), 500);
+    return SheetsManager.readObjects(CONFIG.SHEETS.LOGS)
+      .map(DashboardAPI.clean_)
+      .sort(function (a, b) { return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0); })
+      .slice(0, limit);
+  },
+
+  getSettings_() {
+    return {
+      schedule: Settings.get(CONFIG.PROPS.SCHEDULE),
+      schedules: Object.keys(CONFIG.SCHEDULES),
+      daily_credit_budget: Settings.getNumber(CONFIG.PROPS.DAILY_CREDIT_BUDGET, 2500),
+      batch_size: Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20),
+      search_radius_meters: Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000),
+      automation: DashboardAPI.automationSummary_(),
+    };
+  },
+
+  /** Only these settings can be changed from the dashboard. Secrets never can. */
+  updateSettings_(p) {
+    const changes = {};
+    if (p.schedule !== undefined) {
+      if (!CONFIG.SCHEDULES[p.schedule]) throw apiError_('INVALID_INPUT', 'schedule must be one of: ' + Object.keys(CONFIG.SCHEDULES).join(', '));
+      changes[CONFIG.PROPS.SCHEDULE] = p.schedule;
+    }
+    const numeric = [
+      ['daily_credit_budget', CONFIG.PROPS.DAILY_CREDIT_BUDGET, 10, 3000],
+      ['batch_size', CONFIG.PROPS.BATCH_SIZE, 5, 100],
+      ['search_radius_meters', CONFIG.PROPS.SEARCH_RADIUS_METERS, 1000, 50000],
+    ];
+    numeric.forEach(function (n) {
+      if (p[n[0]] === undefined) return;
+      const value = Util.int(p[n[0]], NaN);
+      if (!(value >= n[2] && value <= n[3])) throw apiError_('INVALID_INPUT', n[0] + ' must be between ' + n[2] + ' and ' + n[3] + '.');
+      changes[n[1]] = String(value);
+    });
+    Object.keys(changes).forEach(function (k) { Settings.set(k, changes[k]); });
+    if (changes[CONFIG.PROPS.SCHEDULE] && Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED)) Scheduler.install();
+    return DashboardAPI.getSettings_();
+  },
+
+  /** Starts a run in the background (a web request cannot wait 4.5 minutes). */
+  queueRun_() {
+    const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
+    if (!queued) ScriptApp.newTrigger('runManualFromDashboard').timeBased().after(1000).create();
+    return { queued: true, message: queued ? 'A run is already queued.' : 'Run queued: it starts within about a minute.' };
+  },
+
+  automationSummary_() {
+    const s = Scheduler.status();
+    return {
+      enabled: s.automationEnabled,
+      schedule: s.schedule,
+      triggers: s.triggers,
+      credits_used_today: s.creditsUsedToday,
+      job_in_progress: s.job ? {
+        execution_id: s.job.executionId,
+        config_id: s.job.configId,
+        processed_so_far: s.job.counters.total_processed,
+        note: s.job.note || '',
+      } : null,
+    };
+  },
+
+  /* ------------------------- helpers ------------------------- */
+
+  /** Serialises a sheet row for JSON: drops _row, dates become ISO text. */
+  clean_(row) {
+    const out = {};
+    Object.keys(row).forEach(function (k) {
+      if (k === '_row') return;
+      const v = row[k];
+      out[k] = v instanceof Date ? v.toISOString() : v;
+    });
+    return out;
+  },
+
+  /** Dashboard edits use the document lock (the automation uses the script lock). */
+  withLock_(fn) {
+    const lock = LockService.getDocumentLock() || LockService.getScriptLock();
+    if (!lock.tryLock(10000)) throw apiError_('BUSY', 'The sheet is busy. Please try again in a moment.');
+    try {
+      return fn();
+    } finally {
+      lock.releaseLock();
+    }
+  },
+
+  fail_(code, message) {
+    return { ok: false, error: { code: code, message: message } };
+  },
+
+  json_(obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  },
+};

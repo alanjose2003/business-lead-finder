@@ -39,6 +39,14 @@ git push
 - Do not rename `runScheduled` or `runContinuation`: the triggers call these names.
 - If a change goes wrong, go back with `git checkout <previous-commit> -- apps-script` and `clasp push`.
 
+## Dashboard API (web app)
+
+- Deployed as **Execute as: Me** and **Who has access: Anyone**. The URL is public, so every data request must carry a Google ID token. `ALLOWED_EMAILS` decides who gets in.
+- Script Properties needed: `GOOGLE_CLIENT_ID` (from Google Cloud, not secret) and `ALLOWED_EMAILS` (comma-separated).
+- **Updating the API code:** `clasp push` alone does NOT change the live web app. Then go to
+  **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**.
+  The URL stays the same, so Netlify needs no change. Never use "New deployment" for updates: that creates a new URL.
+
 ## Sheets
 
 | Sheet | Purpose |

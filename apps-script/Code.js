@@ -68,6 +68,79 @@ function runNow() {
   return result;
 }
 
+/** Called by the one-off trigger that the dashboard's "Run now" button creates. Do not rename. */
+function runManualFromDashboard() {
+  Scheduler.removeHandlers_(['runManualFromDashboard']);
+  const result = Runner.run({ source: 'manual' });
+  console.log(result.message);
+}
+
+/**
+ * Tests the dashboard API without the website: login checks over the same
+ * path the web app uses, then every read action. Changes no data.
+ */
+function testDashboardAPI() {
+  const results = [];
+  const check = function (label, ok, detail) {
+    results.push((ok ? 'PASS  ' : 'FAIL  ') + label + (detail !== undefined ? '  → ' + detail : ''));
+  };
+  const post = function (body) {
+    return DashboardAPI.handle({ postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) } });
+  };
+
+  // Security checks (same code path as real web requests)
+  let r = post('not json');
+  check('Rejects bad JSON', !r.ok && r.error.code === 'BAD_REQUEST', r.error && r.error.code);
+  r = post({ action: 'deleteEverything' });
+  check('Rejects unknown action', !r.ok && r.error.code === 'UNKNOWN_ACTION', r.error && r.error.code);
+  r = post({ action: 'listLeads' });
+  check('Rejects request with no sign-in', !r.ok && (r.error.code === 'UNAUTHENTICATED' || r.error.code === 'NOT_CONFIGURED'),
+    r.error && r.error.code);
+  r = post({ action: 'listLeads', idToken: 'aaa.bbb.ccc' });
+  check('Rejects a fake token', !r.ok && (r.error.code === 'UNAUTHENTICATED' || r.error.code === 'NOT_CONFIGURED'),
+    r.error && r.error.code + ': ' + r.error.message);
+
+  // Read actions (called directly, as a signed-in user would)
+  const call = function (action, params) { return DashboardAPI.dispatch(action, params, 'test@local'); };
+  try {
+    const o = call('getOverview');
+    check('getOverview', o && o.totals, JSON.stringify(o.totals));
+    check('getOverview: executions', o && o.executions, JSON.stringify(o.executions));
+    const leads = call('listLeads', { page: 1, pageSize: 5 });
+    check('listLeads', leads && Array.isArray(leads.items), leads.total + ' leads, first: ' +
+      (leads.items[0] ? leads.items[0].business_name + ' [' + leads.items[0].lead_priority + ']' : 'none'));
+    const low = call('listLeads', { priority: 'LOW', pageSize: 1 });
+    check('listLeads filter by priority', low && low.total <= leads.total, low.total + ' LOW');
+    const found = call('listLeads', { search: leads.items[0] ? leads.items[0].business_name : 'zzz', pageSize: 5 });
+    check('listLeads search', found.total >= (leads.items[0] ? 1 : 0), found.total + ' match');
+    const review = call('listReview', { pageSize: 5 });
+    check('listReview', review && Array.isArray(review.items), review.total + ' in review');
+    const configs = call('listConfigs');
+    check('listConfigs', Array.isArray(configs), configs.length + ' configs');
+    const execs = call('listExecutions', { limit: 3 });
+    check('listExecutions', Array.isArray(execs), execs.length + ' shown' +
+      (execs[0] ? ', latest: ' + execs[0].execution_status + ' (' + execs[0].new_leads_inserted + ' leads)' : ''));
+    const settings = call('getSettings');
+    check('getSettings', settings && settings.schedule, settings.schedule + ', automation ' +
+      (settings.automation.enabled ? 'ON' : 'OFF'));
+    const csv = call('exportLeadsCsv', {});
+    check('exportLeadsCsv', csv && csv.csv.indexOf('business_id') !== -1, csv.rowCount + ' rows, ' + csv.filename);
+    let invalid = '';
+    try { call('updateLead', { business_id: 'x', lead_status: 'HACKED' }); } catch (e) { invalid = e.code; }
+    check('updateLead rejects bad status', invalid === 'INVALID_INPUT', invalid);
+    let missing = '';
+    try { call('getLead', { business_id: 'does-not-exist' }); } catch (e) { missing = e.code; }
+    check('getLead unknown id → NOT_FOUND', missing === 'NOT_FOUND', missing);
+  } catch (err) {
+    check('No unexpected error', false, err.message);
+  }
+
+  Logger.log('=== DASHBOARD API TEST ===');
+  results.forEach(function (l) { Logger.log(l); });
+  const failed = results.filter(function (l) { return l.indexOf('FAIL') === 0; }).length;
+  if (failed) throw new Error(failed + ' check(s) failed. Send me the log.');
+}
+
 /** Turns on the automatic schedule (SCHEDULE property, default every 6 hours). */
 function startAutomation() {
   const schedule = Scheduler.install();
