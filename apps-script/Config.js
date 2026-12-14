@@ -1,0 +1,317 @@
+/**
+ * Config.js
+ * ---------------------------------------------------------------
+ * Central settings for Business Lead Finder, plus three helpers:
+ *   - Util                 : small shared helper functions
+ *   - Settings             : reads/writes Script Properties (secrets + automation settings)
+ *   - ConfigurationManager : reads the "Search Config" sheet
+ *
+ * Only plain objects are defined here, nothing runs when the file loads,
+ * so the order of files in the Apps Script editor does not matter.
+ */
+
+const SHEET_NAMES = Object.freeze({
+  LEADS: 'Qualified Leads',
+  REVIEW: 'Review Required',
+  SEARCH_CONFIG: 'Search Config',
+  LOGS: 'Execution Logs',
+});
+
+const CONFIG = Object.freeze({
+  APP_NAME: 'Business Lead Finder',
+  SPREADSHEET_NAME: 'Business Lead Finder',
+  TIMEZONE: 'Asia/Kolkata',
+  DATE_FORMAT: 'yyyy-MM-dd HH:mm:ss',       // used by Utilities.formatDate
+  SHEET_DATE_FORMAT: 'yyyy-mm-dd hh:mm:ss', // used for date cells in the sheet
+  DEFAULT_COUNTRY: 'India',
+  DEFAULT_MAX_RESULTS: 100,
+  MAX_RESULTS_LIMIT: 500,
+
+  SHEETS: SHEET_NAMES,
+
+  WEBSITE_STATUS: Object.freeze({
+    FOUND: 'WEBSITE_FOUND',
+    NONE: 'NO_WEBSITE_FOUND',
+    NOT_VERIFIED: 'NOT_VERIFIED',
+  }),
+
+  LEAD_PRIORITY: Object.freeze({ HIGH: 'HIGH', MEDIUM: 'MEDIUM', LOW: 'LOW' }),
+
+  LEAD_STATUSES: Object.freeze([
+    'NEW', 'CONTACTED', 'FOLLOW_UP', 'INTERESTED', 'NOT_INTERESTED', 'CONVERTED', 'INVALID',
+  ]),
+
+  REVIEW_STATUSES: Object.freeze([
+    'PENDING', 'CONFIRMED_NO_WEBSITE', 'HAS_WEBSITE', 'DISCARDED',
+  ]),
+
+  EXECUTION_STATUS: Object.freeze({
+    RUNNING: 'RUNNING', SUCCESS: 'SUCCESS', PARTIAL: 'PARTIAL', FAILED: 'FAILED',
+  }),
+
+  // Schedule name -> hours between runs
+  SCHEDULES: Object.freeze({
+    HOURLY: 1, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12, DAILY: 24, WEEKLY: 168,
+  }),
+
+  // Script Property keys
+  PROPS: Object.freeze({
+    SPREADSHEET_ID: 'SPREADSHEET_ID',
+    SCHEDULE: 'SCHEDULE',
+    AUTOMATION_ENABLED: 'AUTOMATION_ENABLED',
+    BATCH_SIZE: 'BATCH_SIZE',
+    MAX_RUNTIME_SECONDS: 'MAX_RUNTIME_SECONDS',
+    OVERPASS_ENDPOINT: 'OVERPASS_ENDPOINT',
+    USER_AGENT: 'USER_AGENT',
+    ALLOWED_EMAILS: 'ALLOWED_EMAILS',     // set in a later phase
+    GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID', // set in a later phase
+  }),
+
+  // Defaults written to Script Properties by setup() if missing
+  DEFAULT_PROPS: Object.freeze({
+    SCHEDULE: 'EVERY_6_HOURS',
+    AUTOMATION_ENABLED: 'false',
+    BATCH_SIZE: '20',
+    MAX_RUNTIME_SECONDS: '270', // stop at 4.5 min, safely under the 6-min limit
+    OVERPASS_ENDPOINT: 'https://overpass-api.de/api/interpreter',
+    USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
+  }),
+
+  // Sheet layouts. Columns are matched by header name, so order is flexible.
+  SCHEMAS: Object.freeze({
+    [SHEET_NAMES.LEADS]: {
+      columns: [
+        'business_id', 'business_name', 'category', 'phone', 'email', 'address',
+        'city', 'district', 'state', 'country', 'website_url', 'website_status',
+        'lead_priority', 'source', 'source_url', 'discovered_at', 'last_updated', 'lead_status',
+      ],
+      dateColumns: ['discovered_at', 'last_updated'],
+      numberColumns: [],
+      listColumns: {
+        lead_status: ['NEW', 'CONTACTED', 'FOLLOW_UP', 'INTERESTED', 'NOT_INTERESTED', 'CONVERTED', 'INVALID'],
+        lead_priority: ['HIGH', 'MEDIUM', 'LOW'],
+      },
+    },
+    [SHEET_NAMES.REVIEW]: {
+      columns: [
+        'business_id', 'business_name', 'category', 'phone', 'email', 'address',
+        'city', 'district', 'state', 'country', 'website_url', 'website_status',
+        'verification_notes', 'source', 'source_url', 'discovered_at', 'last_updated', 'review_status',
+      ],
+      dateColumns: ['discovered_at', 'last_updated'],
+      numberColumns: [],
+      listColumns: {
+        review_status: ['PENDING', 'CONFIRMED_NO_WEBSITE', 'HAS_WEBSITE', 'DISCARDED'],
+      },
+    },
+    [SHEET_NAMES.SEARCH_CONFIG]: {
+      columns: [
+        'config_id', 'business_category', 'target_city', 'target_district', 'target_state',
+        'country', 'search_keywords', 'max_results', 'enabled', 'last_executed', 'next_execution',
+      ],
+      dateColumns: ['last_executed', 'next_execution'],
+      numberColumns: ['max_results'],
+      listColumns: { enabled: ['TRUE', 'FALSE'] },
+    },
+    [SHEET_NAMES.LOGS]: {
+      columns: [
+        'execution_id', 'execution_start', 'execution_end', 'category', 'location',
+        'total_discovered', 'total_processed', 'websites_found', 'no_website_found',
+        'review_required', 'new_leads_inserted', 'duplicates_skipped', 'failed_records',
+        'execution_status', 'config_id', 'error_message',
+      ],
+      dateColumns: ['execution_start', 'execution_end'],
+      numberColumns: [
+        'total_discovered', 'total_processed', 'websites_found', 'no_website_found',
+        'review_required', 'new_leads_inserted', 'duplicates_skipped', 'failed_records',
+      ],
+      listColumns: {},
+    },
+  }),
+});
+
+/* ------------------------------------------------------------------ */
+/* Util: small shared helpers                                          */
+/* ------------------------------------------------------------------ */
+const Util = {
+  str(value) {
+    return value === null || value === undefined ? '' : String(value).trim();
+  },
+
+  bool(value) {
+    if (value === true) return true;
+    if (value === false || value === null || value === undefined) return false;
+    return ['true', 'yes', 'y', '1', 'on'].indexOf(String(value).trim().toLowerCase()) !== -1;
+  },
+
+  int(value, fallback) {
+    const n = parseInt(value, 10);
+    return Number.isFinite(n) ? n : fallback;
+  },
+
+  date(value) {
+    if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+    if (value === null || value === undefined || value === '') return null;
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+  },
+
+  formatDate(date) {
+    return date ? Utilities.formatDate(date, CONFIG.TIMEZONE, CONFIG.DATE_FORMAT) : '';
+  },
+
+  shortId(prefix) {
+    return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Settings: Script Properties (never stored in code or GitHub)        */
+/* ------------------------------------------------------------------ */
+const Settings = {
+  get(key) {
+    const value = PropertiesService.getScriptProperties().getProperty(key);
+    if (value !== null && value !== '') return value;
+    return Object.prototype.hasOwnProperty.call(CONFIG.DEFAULT_PROPS, key)
+      ? CONFIG.DEFAULT_PROPS[key]
+      : null;
+  },
+
+  getNumber(key, fallback) {
+    const n = Number(Settings.get(key));
+    return Number.isFinite(n) ? n : fallback;
+  },
+
+  getBoolean(key) {
+    return Util.bool(Settings.get(key));
+  },
+
+  getList(key) {
+    return Util.str(Settings.get(key))
+      .split(',')
+      .map(function (s) { return s.trim().toLowerCase(); })
+      .filter(Boolean);
+  },
+
+  require(key) {
+    const value = Settings.get(key);
+    if (!value) {
+      throw new Error('Missing Script Property "' + key +
+        '". Add it in Apps Script: Project Settings → Script Properties.');
+    }
+    return value;
+  },
+
+  set(key, value) {
+    PropertiesService.getScriptProperties().setProperty(key, String(value));
+  },
+
+  /** Writes any missing default properties. Never overwrites existing ones. */
+  ensureDefaults() {
+    const props = PropertiesService.getScriptProperties();
+    const existing = props.getProperties();
+    const missing = {};
+    Object.keys(CONFIG.DEFAULT_PROPS).forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(existing, key)) missing[key] = CONFIG.DEFAULT_PROPS[key];
+    });
+    if (Object.keys(missing).length) props.setProperties(missing, false);
+    return Object.keys(missing);
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* ConfigurationManager: reads the "Search Config" sheet               */
+/* ------------------------------------------------------------------ */
+const ConfigurationManager = {
+  /** All non-blank config rows, normalised. Assigns a config_id where missing. */
+  getAllConfigs() {
+    const sheetName = CONFIG.SHEETS.SEARCH_CONFIG;
+    const rows = SheetsManager.readObjects(sheetName);
+    const configs = [];
+
+    rows.forEach(function (row) {
+      const hasContent = Util.str(row.business_category) || Util.str(row.target_city) ||
+        Util.str(row.target_district) || Util.str(row.target_state);
+      if (!hasContent) return;
+
+      if (!Util.str(row.config_id)) {
+        row.config_id = Util.shortId('CFG');
+        SheetsManager.updateRow(sheetName, row._row, { config_id: row.config_id });
+      }
+      configs.push(ConfigurationManager.normalize_(row));
+    });
+    return configs;
+  },
+
+  /** Enabled configs with no validation errors. */
+  getEnabledConfigs() {
+    return ConfigurationManager.getAllConfigs().filter(function (c) {
+      return c.enabled && c.errors.length === 0;
+    });
+  },
+
+  /** Enabled configs whose next_execution is empty or in the past, oldest first. */
+  getDueConfigs(now) {
+    const nowMs = (now || new Date()).getTime();
+    return ConfigurationManager.getEnabledConfigs()
+      .filter(function (c) { return !c.nextExecution || c.nextExecution.getTime() <= nowMs; })
+      .sort(function (a, b) {
+        const ta = a.nextExecution ? a.nextExecution.getTime() : 0;
+        const tb = b.nextExecution ? b.nextExecution.getTime() : 0;
+        return ta - tb;
+      });
+  },
+
+  getConfigById(configId) {
+    const id = Util.str(configId);
+    return ConfigurationManager.getAllConfigs().find(function (c) { return c.configId === id; }) || null;
+  },
+
+  /** Records a run. Looks the row up by config_id so it is safe if rows were moved. */
+  markExecuted(configId, executedAt, nextExecution) {
+    return SheetsManager.updateRowByKey(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', configId, {
+      last_executed: executedAt,
+      next_execution: nextExecution,
+    });
+  },
+
+  /** Next run time based on the SCHEDULE Script Property. */
+  computeNextExecution(fromDate) {
+    const schedule = Settings.get(CONFIG.PROPS.SCHEDULE);
+    const hours = CONFIG.SCHEDULES[schedule] || CONFIG.SCHEDULES.EVERY_6_HOURS;
+    return new Date((fromDate || new Date()).getTime() + hours * 60 * 60 * 1000);
+  },
+
+  validate(config) {
+    const errors = [];
+    if (!config.category) errors.push('business_category is empty');
+    if (!config.city && !config.district && !config.state) {
+      errors.push('set at least one of target_city, target_district or target_state');
+    }
+    return errors;
+  },
+
+  normalize_(row) {
+    const maxResults = Util.int(row.max_results, CONFIG.DEFAULT_MAX_RESULTS);
+    const config = {
+      row: row._row,
+      configId: Util.str(row.config_id),
+      category: Util.str(row.business_category),
+      city: Util.str(row.target_city),
+      district: Util.str(row.target_district),
+      state: Util.str(row.target_state),
+      country: Util.str(row.country) || CONFIG.DEFAULT_COUNTRY,
+      keywords: Util.str(row.search_keywords).split(',')
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean),
+      maxResults: Math.min(Math.max(maxResults, 1), CONFIG.MAX_RESULTS_LIMIT),
+      enabled: Util.bool(row.enabled),
+      lastExecuted: Util.date(row.last_executed),
+      nextExecution: Util.date(row.next_execution),
+    };
+    config.locationLabel = [config.city, config.district, config.state, config.country]
+      .filter(Boolean).join(', ');
+    config.errors = ConfigurationManager.validate(config);
+    return config;
+  },
+};
