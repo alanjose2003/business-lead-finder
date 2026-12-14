@@ -118,8 +118,9 @@ const SheetsManager = {
       .setFontWeight('bold').setBackground('#1f3b57').setFontColor('#ffffff');
     SheetsManager.ensureRows_(sheet, 2);
     SheetsManager.applyColumnFormats_(sheet, schema, headers, 2, sheet.getMaxRows() - 1);
+    if (schema.hidden && !sheet.isSheetHidden()) sheet.hideSheet();
 
-    return name + ': ' + action;
+    return name + ': ' + action + (schema.hidden ? ' (hidden)' : '');
   },
 
   /* ------------------------- read ------------------------- */

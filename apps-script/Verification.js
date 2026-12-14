@@ -57,8 +57,9 @@ const WebsiteVerification = {
     const social = (business.social_links || []).slice();
     let fetches = 0;
 
-    const done = function (status, url) {
-      return { status: status, website_url: url || '', notes: notes.join('; '), social_links: social, fetches: fetches };
+    const done = function (status, url, timedOut) {
+      return { status: status, website_url: url || '', notes: notes.join('; '), social_links: social,
+        fetches: fetches, timedOut: Boolean(timedOut) };
     };
     const outOfTime = function () { return Date.now() > deadline; };
 
@@ -73,7 +74,7 @@ const WebsiteVerification = {
         notes.push('has a free website-builder page (' + domain + '): decide manually');
         return done(S.NOT_VERIFIED, listed);
       } else {
-        if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, listed); }
+        if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, listed, true); }
         const page = WebsiteVerification.fetchPage_(listed); fetches += page.attempts;
         if (page.outcome === 'live') {
           notes.push('listed website is live (' + domain + ')');
@@ -93,7 +94,7 @@ const WebsiteVerification = {
     // 2. Business email domain
     const emailDomain = business.email ? business.email.split('@')[1] : '';
     if (emailDomain && !BusinessDataProcessor.isFreeEmailDomain(emailDomain)) {
-      if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, ''); }
+      if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, '', true); }
       const page = WebsiteVerification.fetchPage_('https://' + emailDomain); fetches += page.attempts;
       if (page.outcome === 'live') {
         notes.push('email domain ' + emailDomain + ' has a live website');
@@ -117,7 +118,7 @@ const WebsiteVerification = {
     let clean = 0;
     const unrelated = [];
     for (let i = 0; i < candidates.length; i++) {
-      if (outOfTime()) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, ''); }
+      if (outOfTime()) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, '', true); }
       const domain = candidates[i];
       const page = WebsiteVerification.fetchPage_('https://' + domain); fetches += page.attempts;
       if (page.outcome === 'live') {

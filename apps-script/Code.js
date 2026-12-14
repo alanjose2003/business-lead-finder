@@ -33,11 +33,82 @@ function onOpen() {
       .addItem('4. Test discovery (uses ~5 credits)', 'testDiscovery')
       .addItem('5. Test contact coverage (uses ~25 credits)', 'testCoverage')
       .addItem('6. Test full pipeline, dry run (~1 credit)', 'testPipeline')
+      .addSeparator()
+      .addItem('▶ Run now', 'runNow')
+      .addItem('⏱ Start automatic schedule', 'startAutomation')
+      .addItem('⏹ Stop automatic schedule', 'stopAutomation')
+      .addItem('ℹ Show automation status', 'showAutomationStatus')
       .addToUi();
   } catch (e) {
     Logger.log('onOpen only adds a menu when the spreadsheet is opened. ' +
       'To set up, choose "setup" in the function dropdown and click Run.');
   }
+}
+
+/* ------------------------- automation ------------------------- */
+
+/** Called by the automatic schedule trigger. Do not rename. */
+function runScheduled() {
+  const result = Runner.run({ source: 'schedule' });
+  console.log(result.message);
+}
+
+/** Called by the one-off trigger that continues unfinished work. Do not rename. */
+function runContinuation() {
+  Scheduler.clearContinuations();
+  const result = Runner.run({ source: 'continuation' });
+  console.log(result.message);
+}
+
+/** Runs one batch now, even if automation is off or nothing is due yet. */
+function runNow() {
+  const result = Runner.run({ source: 'manual' });
+  Logger.log(result.message);
+  notify_(result.message);
+  return result;
+}
+
+/** Turns on the automatic schedule (SCHEDULE property, default every 6 hours). */
+function startAutomation() {
+  const schedule = Scheduler.install();
+  const message = 'Automation ON: runs ' + schedule.replace(/_/g, ' ').toLowerCase() +
+    ' (Asia/Kolkata). Your computer can be off.';
+  Logger.log(message);
+  notify_(message);
+}
+
+/** Turns the automatic schedule off. Unfinished work is kept. */
+function stopAutomation() {
+  Scheduler.stop();
+  Logger.log('Automation OFF. Unfinished work is kept and resumes when you start it again.');
+  notify_('Automation OFF.');
+}
+
+function showAutomationStatus() {
+  const s = Scheduler.status();
+  const lines = [
+    'Automation: ' + (s.automationEnabled ? 'ON' : 'OFF') + ' | schedule: ' + s.schedule,
+    'Active triggers: ' + (s.triggers.length ? s.triggers.join(', ') : 'none'),
+    'Job in progress: ' + (s.job ? s.job.executionId + ' (config ' + s.job.configId + ', ' +
+      s.job.counters.total_processed + ' checked so far)' : 'none'),
+    'Geoapify credits used today: ' + s.creditsUsedToday + ' of ' + Settings.get(CONFIG.PROPS.DAILY_CREDIT_BUDGET),
+  ];
+  lines.forEach(function (l) { Logger.log(l); });
+  notify_(lines.join('\n'));
+}
+
+/**
+ * Troubleshooting only: abandons the job in progress (it is marked FAILED in
+ * Execution Logs). Leads already saved are kept.
+ */
+function resetCurrentJob() {
+  const job = Runner.loadJob_();
+  if (!job) { Logger.log('No job in progress.'); return; }
+  ExecutionLogger.addError(job, 'Job reset by hand.');
+  job.endedAt = Date.now();
+  ExecutionLogger.update(job, ConfigurationManager.getConfigById(job.configId), CONFIG.EXECUTION_STATUS.FAILED);
+  Runner.clearJob_();
+  Logger.log('Job ' + job.executionId + ' reset.');
 }
 
 /**

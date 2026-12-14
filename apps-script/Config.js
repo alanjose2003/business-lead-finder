@@ -15,6 +15,7 @@ const SHEET_NAMES = Object.freeze({
   REVIEW: 'Review Required',
   SEARCH_CONFIG: 'Search Config',
   LOGS: 'Execution Logs',
+  INDEX: 'Processed Index', // hidden: every business already checked, so it is not checked again
 });
 
 const CONFIG = Object.freeze({
@@ -134,6 +135,13 @@ const CONFIG = Object.freeze({
         'review_required', 'new_leads_inserted', 'duplicates_skipped', 'failed_records',
       ],
       listColumns: {},
+    },
+    [SHEET_NAMES.INDEX]: {
+      columns: ['business_id', 'business_name', 'website_status', 'website_url', 'config_id', 'checked_at'],
+      dateColumns: ['checked_at'],
+      numberColumns: [],
+      listColumns: {},
+      hidden: true,
     },
   }),
 });
