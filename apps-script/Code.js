@@ -30,11 +30,110 @@ function onOpen() {
       .addItem('1. Run setup', 'setup')
       .addItem('2. Test sheets', 'testSheetsManager')
       .addItem('3. Test search config', 'testConfiguration')
+      .addItem('4. Test discovery (uses ~5 credits)', 'testDiscovery')
+      .addItem('5. Test contact coverage (uses ~25 credits)', 'testCoverage')
+      .addItem('6. Test full pipeline, dry run (~1 credit)', 'testPipeline')
       .addToUi();
   } catch (e) {
     Logger.log('onOpen only adds a menu when the spreadsheet is opened. ' +
       'To set up, choose "setup" in the function dropdown and click Run.');
   }
+}
+
+/**
+ * Runs automatically when you edit the sheet by hand.
+ * In Qualified Leads, typing a phone or email (e.g. found with the
+ * "Find contact" link) cleans the value and updates lead_priority.
+ */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sheet = e.range.getSheet();
+    if (sheet.getName() !== CONFIG.SHEETS.LEADS || e.range.getRow() < 2) return;
+
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
+      .map(function (h) { return String(h).trim(); });
+    const col = function (name) { return headers.indexOf(name) + 1; };
+    const watched = [col('phone'), col('email')].filter(function (c) { return c > 0; });
+    const firstCol = e.range.getColumn();
+    const lastCol = firstCol + e.range.getNumColumns() - 1;
+    if (!watched.some(function (c) { return c >= firstCol && c <= lastCol; })) return;
+
+    for (let r = e.range.getRow(); r < e.range.getRow() + e.range.getNumRows(); r++) {
+      const values = sheet.getRange(r, 1, 1, headers.length).getValues()[0];
+      const row = {};
+      headers.forEach(function (h, i) { row[h] = values[i]; });
+      const result = LeadScoring.rescoreRow(row);
+      if (col('phone') && result.phone !== Util.str(row.phone)) sheet.getRange(r, col('phone')).setValue(result.phone);
+      if (col('email') && result.email !== Util.str(row.email)) sheet.getRange(r, col('email')).setValue(result.email);
+      if (col('lead_priority')) sheet.getRange(r, col('lead_priority')).setValue(result.lead_priority);
+      if (col('last_updated')) sheet.getRange(r, col('last_updated')).setValue(new Date());
+    }
+  } catch (err) {
+    console.error('onEdit failed: ' + err.message);
+  }
+}
+
+/**
+ * DRY RUN of the whole pipeline on 20 businesses from the FIRST Search
+ * Config row: discover → clean → duplicate check → website check → score.
+ * Prints where each business WOULD go. Writes nothing to the sheet.
+ * Uses about 1 Geoapify credit and up to ~120 website fetches.
+ */
+function testPipeline() {
+  const started = Date.now();
+  const deadline = started + 4.5 * 60 * 1000; // stay under the 6-minute limit
+  Settings.require(CONFIG.PROPS.GEOAPIFY_API_KEY);
+  const config = ConfigurationManager.getAllConfigs()[0];
+  if (!config) throw new Error('Search Config has no rows.');
+
+  Logger.log('=== PIPELINE DRY RUN: ' + config.category + ' in ' + config.locationLabel + ' ===');
+  const page = BusinessDiscovery.discoverPage(config, null, 20);
+  DuplicateChecker.load();
+
+  const counts = { found: 0, none: 0, review: 0, duplicate: 0, failed: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+  let fetches = 0;
+
+  page.businesses.forEach(function (raw, i) {
+    try {
+      const b = BusinessDataProcessor.process(BusinessDiscovery.enrich(raw));
+      const dup = DuplicateChecker.check(b);
+      if (dup.duplicate) {
+        counts.duplicate++;
+        Logger.log((i + 1) + '. ' + b.business_name + ' → SKIP duplicate (' + dup.reason + ')');
+        return;
+      }
+      const v = WebsiteVerification.verify(b, { deadlineMs: deadline });
+      fetches += v.fetches;
+      b.website_status = v.status;
+      b.social_links = v.social_links;
+      b.lead_priority = LeadScoring.score(b);
+
+      let destination;
+      if (v.status === CONFIG.WEBSITE_STATUS.FOUND) { counts.found++; destination = 'SKIP has website ' + v.website_url; }
+      else if (v.status === CONFIG.WEBSITE_STATUS.NONE) { counts.none++; counts[b.lead_priority]++; destination = 'QUALIFIED LEAD [' + b.lead_priority + ']'; }
+      else { counts.review++; destination = 'REVIEW REQUIRED'; }
+
+      Logger.log((i + 1) + '. ' + b.business_name + ' → ' + destination +
+        ' | phone: ' + (b.phone || '-') + (b.phone && !b.phone_valid ? ' (invalid)' : '') +
+        ' | email: ' + (b.email || '-'));
+      Logger.log('     why: ' + v.notes);
+      DuplicateChecker.register(b);
+    } catch (err) {
+      counts.failed++;
+      Logger.log((i + 1) + '. ' + raw.business_name + ' → FAILED: ' + err.message);
+    }
+  });
+
+  if (page.businesses.length) {
+    Logger.log('Find-contact link example: ' + BusinessDataProcessor.findContactUrl(page.businesses[0]));
+  }
+  Logger.log('--- SUMMARY ---');
+  Logger.log('Has website: ' + counts.found + ' | No website (leads): ' + counts.none +
+    ' [HIGH ' + counts.HIGH + ', MEDIUM ' + counts.MEDIUM + ', LOW ' + counts.LOW + ']' +
+    ' | Review: ' + counts.review + ' | Duplicates: ' + counts.duplicate + ' | Failed: ' + counts.failed);
+  Logger.log('Website fetches: ' + fetches + ' | Time: ' + Math.round((Date.now() - started) / 1000) + 's' +
+    ' | Credits used today: ' + CreditTracker.used());
 }
 
 /** Writes a test row, checks it, updates it, then deletes it. */
@@ -117,6 +216,101 @@ function testConfiguration() {
   Logger.log('Schedule: ' + Settings.get(CONFIG.PROPS.SCHEDULE) + ' → a run now would schedule the next for ' +
     Util.formatDate(ConfigurationManager.computeNextExecution(new Date())));
   notify_('Config test done: ' + all.length + ' row(s), ' + due.length + ' due.');
+}
+
+/**
+ * Searches the FIRST row of Search Config (even if disabled) for 20
+ * businesses, then looks up contact details for 3 of them.
+ * Uses about 5 Geoapify credits. Writes nothing to the sheet.
+ */
+function testDiscovery() {
+  Logger.log('=== DISCOVERY TEST ===');
+  Settings.require(CONFIG.PROPS.GEOAPIFY_API_KEY); // clear error if the key is missing
+
+  const configs = ConfigurationManager.getAllConfigs();
+  if (!configs.length) throw new Error('Search Config has no rows. Run setup() first.');
+  const config = configs[0];
+  if (config.errors.length) throw new Error('First Search Config row is invalid: ' + config.errors.join('; '));
+
+  Logger.log('Config: ' + config.configId + ' | ' + config.category + ' | ' + config.locationLabel);
+  Logger.log('Credits used today before test: ' + CreditTracker.used());
+
+  const area = GeoapifyProvider.resolveArea(config);
+  Logger.log('Area found: ' + area.name + ' (type: ' + area.resultType + ', centre ' + area.lat + ', ' + area.lon + ')');
+
+  const page = BusinessDiscovery.discoverPage(config, null, 20);
+  Logger.log('Search: ' + page.debug.filter + ' | categories: ' + page.debug.categories.join(', '));
+  Logger.log('Results: ' + page.rawCount + ' from Geoapify, ' + page.businesses.length + ' usable (named)');
+  Logger.log('More pages available: ' + !page.done + ' | next cursor: ' + JSON.stringify(page.nextCursor));
+  Logger.log('Response fields: ' + page.debug.propertyKeys.join(', '));
+  Logger.log('Raw OSM tags present: ' + (page.debug.rawKeys.join(', ') || '(none)'));
+
+  page.businesses.slice(0, 10).forEach(function (b, i) {
+    Logger.log((i + 1) + '. ' + b.business_name + ' | ' + b.business_id + ' | phone: ' + (b.phone || '-') +
+      ' | web: ' + (b.website_url || '-') + ' | ' + b.address);
+  });
+
+  Logger.log('--- Contact lookup for first 3 ---');
+  page.businesses.slice(0, 3).forEach(function (b) {
+    try {
+      BusinessDiscovery.enrich(b);
+      Logger.log(b.business_name + ' | phone: ' + (b.phone || '-') + ' | email: ' + (b.email || '-') +
+        ' | web: ' + (b.website_url || '-') + ' | social: ' + (b.social_links.join(' ') || '-'));
+      Logger.log('   detail fields: ' + (b.debugDetailKeys || []).join(', '));
+    } catch (err) {
+      Logger.log(b.business_name + ' | lookup FAILED: ' + err.message);
+    }
+  });
+
+  Logger.log('Credits used today after test: ' + CreditTracker.used() + ' of ' +
+    Settings.get(CONFIG.PROPS.DAILY_CREDIT_BUDGET) + ' budget');
+  notify_('Discovery test: ' + page.businesses.length + ' businesses found. See the log.');
+}
+
+/**
+ * Measures how much contact data OpenStreetMap has for the FIRST Search
+ * Config row. Reads up to 500 businesses (about 25 credits). Writes nothing.
+ */
+function testCoverage() {
+  Settings.require(CONFIG.PROPS.GEOAPIFY_API_KEY);
+  const config = ConfigurationManager.getAllConfigs()[0];
+  if (!config) throw new Error('Search Config has no rows.');
+
+  const stats = { total: 0, phone: 0, email: 0, website: 0, social: 0, anyContact: 0, osmTags: 0 };
+  const examples = [];
+  let cursor = null;
+  let pages = 0;
+  do {
+    const page = BusinessDiscovery.discoverPage(config, cursor, 100);
+    page.businesses.forEach(function (b) {
+      stats.total++;
+      if (b.phone) stats.phone++;
+      if (b.email) stats.email++;
+      if (b.website_url) stats.website++;
+      if (b.social_links.length) stats.social++;
+      if (b.phone || b.email) stats.anyContact++;
+      if (b.enriched) stats.osmTags++;
+      if ((b.phone || b.email) && examples.length < 5) {
+        examples.push(b.business_name + ' | ' + (b.phone || '-') + ' | ' + (b.email || '-') + ' | ' + (b.website_url || 'no website tag'));
+      }
+    });
+    cursor = page.nextCursor;
+    pages++;
+    if (page.done) break;
+  } while (pages < 5);
+
+  const pct = function (n) { return stats.total ? Math.round((n / stats.total) * 100) + '%' : '0%'; };
+  Logger.log('=== COVERAGE TEST: ' + config.category + ' in ' + config.locationLabel + ' ===');
+  Logger.log('Businesses found: ' + stats.total + (pages >= 5 ? ' (stopped at 500)' : ' (all of them)'));
+  Logger.log('With phone: ' + stats.phone + ' (' + pct(stats.phone) + ')');
+  Logger.log('With email: ' + stats.email + ' (' + pct(stats.email) + ')');
+  Logger.log('With phone or email: ' + stats.anyContact + ' (' + pct(stats.anyContact) + ')');
+  Logger.log('With website tag: ' + stats.website + ' (' + pct(stats.website) + ')');
+  Logger.log('With social media tag: ' + stats.social + ' (' + pct(stats.social) + ')');
+  Logger.log('Full OSM tags in search results: ' + stats.osmTags + ' of ' + stats.total);
+  Logger.log('Examples with contact info:');
+  examples.forEach(function (e) { Logger.log('  ' + e); });
+  Logger.log('Credits used today: ' + CreditTracker.used());
 }
 
 /* ------------------------- helpers ------------------------- */

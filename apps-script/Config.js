@@ -61,7 +61,10 @@ const CONFIG = Object.freeze({
     AUTOMATION_ENABLED: 'AUTOMATION_ENABLED',
     BATCH_SIZE: 'BATCH_SIZE',
     MAX_RUNTIME_SECONDS: 'MAX_RUNTIME_SECONDS',
-    OVERPASS_ENDPOINT: 'OVERPASS_ENDPOINT',
+    GEOAPIFY_API_KEY: 'GEOAPIFY_API_KEY', // secret: set by hand in Script Properties
+    DAILY_CREDIT_BUDGET: 'DAILY_CREDIT_BUDGET',
+    SEARCH_RADIUS_METERS: 'SEARCH_RADIUS_METERS',
+    LEAD_SCORING_RULES: 'LEAD_SCORING_RULES', // optional JSON override, see LeadScoring.js
     USER_AGENT: 'USER_AGENT',
     ALLOWED_EMAILS: 'ALLOWED_EMAILS',     // set in a later phase
     GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID', // set in a later phase
@@ -73,7 +76,8 @@ const CONFIG = Object.freeze({
     AUTOMATION_ENABLED: 'false',
     BATCH_SIZE: '20',
     MAX_RUNTIME_SECONDS: '270', // stop at 4.5 min, safely under the 6-min limit
-    OVERPASS_ENDPOINT: 'https://overpass-api.de/api/interpreter',
+    DAILY_CREDIT_BUDGET: '2500', // Geoapify free plan gives 3,000/day; keep a safety margin
+    SEARCH_RADIUS_METERS: '10000', // used when a city has no boundary in OpenStreetMap
     USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
   }),
 
@@ -84,6 +88,8 @@ const CONFIG = Object.freeze({
         'business_id', 'business_name', 'category', 'phone', 'email', 'address',
         'city', 'district', 'state', 'country', 'website_url', 'website_status',
         'lead_priority', 'source', 'source_url', 'discovered_at', 'last_updated', 'lead_status',
+        // Added in Phase 4 (appended, so existing data is not moved):
+        'find_contact_url', 'verification_notes', 'social_links',
       ],
       dateColumns: ['discovered_at', 'last_updated'],
       numberColumns: [],
@@ -97,6 +103,8 @@ const CONFIG = Object.freeze({
         'business_id', 'business_name', 'category', 'phone', 'email', 'address',
         'city', 'district', 'state', 'country', 'website_url', 'website_status',
         'verification_notes', 'source', 'source_url', 'discovered_at', 'last_updated', 'review_status',
+        // Added in Phase 4:
+        'find_contact_url', 'social_links',
       ],
       dateColumns: ['discovered_at', 'last_updated'],
       numberColumns: [],
@@ -162,6 +170,21 @@ const Util = {
 
   shortId(prefix) {
     return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+  },
+
+  /** First value that is not empty, as a trimmed string ('' if none). */
+  firstNonEmpty() {
+    for (let i = 0; i < arguments.length; i++) {
+      const s = Util.str(arguments[i]);
+      if (s) return s;
+    }
+    return '';
+  },
+
+  /** Short stable hash, e.g. for Script Property keys. */
+  hash(text) {
+    const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(text), Utilities.Charset.UTF_8);
+    return bytes.map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
   },
 };
 
