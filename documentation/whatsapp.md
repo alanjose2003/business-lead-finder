@@ -50,9 +50,17 @@ messages are shown, but replying to them is not supported yet.
 
 ## Costs
 
-- Meta: replies within the 24-hour window are free. Templates are charged per
-  message by Meta (see Meta's WhatsApp pricing page); add a payment method in
-  WhatsApp Manager before sending templates.
+- Meta charges per **delivered** message (Meta's WhatsApp pricing page, checked 15 Dec 2026):
+  - **Replies** within the 24-hour window ("service" messages): the first
+    **1,000 per month per business number are free**; from the 1,001st, Meta
+    charges per message (since 1 Oct 2026). Without a payment method, Meta stops
+    delivering replies once the free 1,000 are used.
+  - **Templates** (marketing, utility, authentication): charged per message,
+    by category and country. Marketing costs the most.
+  - Exact India prices: Meta's rate card (INR) linked from the pricing page.
+    Prices exclude 18% GST.
+  - Add a payment method in WhatsApp Manager before going past the free tier
+    or sending templates.
 - Netlify: functions use credits (compute 10 credits/GB-hour, 2 credits per
   10,000 requests). An open chat window checks for new messages every 5 s:
   roughly 0.5 credits per hour. Nothing is checked while the tab is hidden.
