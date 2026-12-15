@@ -222,8 +222,7 @@ const GeoapifyProvider = {
     const p = feature.properties || {};
     const contact = p.contact || {};
     const raw = (p.datasource && p.datasource.raw) || {};
-    business.phone = Util.firstNonEmpty(business.phone, contact.phone, contact.mobile, p.phone,
-      raw.phone, raw['contact:phone'], raw.mobile, raw['contact:mobile']);
+    business.phone = GeoapifyProvider.phones_(p, raw, business.phone);
     business.email = Util.firstNonEmpty(business.email, contact.email, p.email, raw.email, raw['contact:email']);
     business.website_url = Util.firstNonEmpty(business.website_url, p.website, raw.website,
       raw['contact:website'], raw.url);
@@ -255,8 +254,7 @@ const GeoapifyProvider = {
       business_id: businessId,
       business_name: name,
       category: config.category,
-      phone: Util.firstNonEmpty(contact.phone, contact.mobile, raw.phone, raw['contact:phone'],
-        raw.mobile, raw['contact:mobile']),
+      phone: GeoapifyProvider.phones_(p, raw, ''),
       email: Util.firstNonEmpty(contact.email, raw.email, raw['contact:email']),
       address: Util.firstNonEmpty(p.formatted,
         [p.address_line1, p.address_line2].filter(Boolean).join(', ')),
@@ -279,6 +277,22 @@ const GeoapifyProvider = {
   isRealName_(text) {
     const letters = String(text || '').match(/\p{L}/gu);
     return Boolean(letters && letters.length >= 2);
+  },
+
+  /**
+   * Every phone number OSM has for the place, from all phone-type tags
+   * (phone, mobile, contact:phone, contact:mobile, whatsapp, phone:2, ...),
+   * joined with "; ". Fax numbers are left out. Cleaned later by
+   * BusinessDataProcessor.normalizePhone.
+   */
+  phones_(p, raw, existing) {
+    const contact = (p && p.contact) || {};
+    const values = [existing, contact.phone, contact.mobile, p && p.phone];
+    Object.keys(raw || {}).sort().forEach(function (key) {
+      if (/fax/i.test(key)) return;
+      if (/^(contact:)?(phone|mobile|whatsapp|telephone)([:_].*|\d+)?$/i.test(key)) values.push(raw[key]);
+    });
+    return values.map(Util.str).filter(function (v, i, all) { return v && all.indexOf(v) === i; }).join('; ');
   },
 
   socialLinks_(p, raw, existing) {

@@ -9,7 +9,7 @@ no computer needs to stay on.
 | Folder | Contents |
 |---|---|
 | `apps-script/` | Backend (Google Apps Script), synced with [clasp](https://github.com/google/clasp) |
-| `frontend/` | Dashboard (React, built with Lovable, hosted on Netlify), added in a later phase |
+| `frontend/` | Dashboard (React + Vite + Tailwind, hosted on Netlify via `netlify.toml`); see `frontend/README.md` |
 | `documentation/` | Setup and deployment notes |
 
 ## Data sources and attribution

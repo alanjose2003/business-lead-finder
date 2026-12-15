@@ -1,0 +1,230 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { CheckCircle2, ExternalLink, Globe, Info, MapPin, Search, Trash2, X } from "lucide-react";
+import { api } from "../lib/api";
+import type { ListParams, Paged, ReviewItem, UpdateReviewResult } from "../lib/types";
+import { formatDate, humanize, safeUrl } from "../lib/format";
+import { useDebounced } from "../lib/hooks";
+import {
+  Button, ButtonLink, Card, Dialog, EmptyState, ErrorState, ExtLink, Field, Input, PageHeader, Pagination, Select,
+  StatusBadge, TableSkeleton, showError,
+} from "../components/ui";
+
+const PAGE_SIZE = 25;
+const DEFAULT_REVIEW_STATUSES = ["PENDING", "CONFIRMED_NO_WEBSITE", "HAS_WEBSITE", "DISCARDED"];
+
+type Decision = "CONFIRMED_NO_WEBSITE" | "HAS_WEBSITE" | "DISCARDED" | "PENDING";
+
+export default function Review() {
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [city, setCity] = useState("");
+  const [reviewStatus, setReviewStatus] = useState("PENDING");
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [websiteFor, setWebsiteFor] = useState<ReviewItem | null>(null);
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const debouncedSearch = useDebounced(search, 400);
+
+  useEffect(() => { setPage(1); }, [debouncedSearch, category, city, reviewStatus]);
+
+  const params: ListParams = {
+    search: debouncedSearch.trim(), category, city, review_status: reviewStatus,
+    sortBy: "discovered_at", sortDir: "desc", page, pageSize: PAGE_SIZE,
+  };
+
+  const q = useQuery({
+    queryKey: ["review", params],
+    queryFn: () => api<Paged<ReviewItem>>("listReview", params),
+    placeholderData: keepPreviousData,
+  });
+
+  const decide = useMutation({
+    mutationFn: (v: { item: ReviewItem; status: Decision; website_url?: string }) =>
+      api<UpdateReviewResult>("updateReview", { business_id: v.item.business_id, review_status: v.status, website_url: v.website_url }),
+    onSuccess: (r, v) => {
+      if (r.moved_to) toast.success("Moved to Qualified Leads");
+      else if (v.status === "HAS_WEBSITE") toast.success("Marked as having a website");
+      else if (v.status === "DISCARDED") toast.success("Discarded");
+      else toast.success("Saved");
+      // Remove the row from the current list straight away
+      if (reviewStatus && reviewStatus !== v.status) {
+        queryClient.setQueryData<Paged<ReviewItem>>(["review", params], old =>
+          old ? { ...old, total: old.total - 1, items: old.items.filter(i => i.business_id !== v.item.business_id) } : old);
+      }
+      setWebsiteFor(null);
+      void queryClient.invalidateQueries({ queryKey: ["review"] });
+      void queryClient.invalidateQueries({ queryKey: ["overview"] });
+      if (r.moved_to) void queryClient.invalidateQueries({ queryKey: ["leads"] });
+    },
+    onError: showError,
+  });
+
+  const busyId = decide.isPending ? decide.variables?.item.business_id : null;
+  const facets = q.data?.facets;
+  const hasFilters = Boolean(search || category || city || reviewStatus !== "PENDING");
+  const clearFilters = () => { setSearch(""); setCategory(""); setCity(""); setReviewStatus("PENDING"); };
+
+  const Actions = ({ item }: { item: ReviewItem }) => {
+    const busy = busyId === item.business_id;
+    const findUrl = safeUrl(item.find_contact_url);
+    const siteUrl = safeUrl(item.website_url);
+    return (
+      <div className="flex flex-wrap gap-2">
+        {findUrl && <ButtonLink href={findUrl} size="sm" icon={<MapPin className="h-3.5 w-3.5" />}>Find contact</ButtonLink>}
+        {siteUrl && <ButtonLink href={siteUrl} size="sm" icon={<ExternalLink className="h-3.5 w-3.5" />}>Open website</ButtonLink>}
+        {item.review_status !== "CONFIRMED_NO_WEBSITE" && (
+          <Button size="sm" variant="success" disabled={decide.isPending} loading={busy && decide.variables?.status === "CONFIRMED_NO_WEBSITE"}
+            icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "CONFIRMED_NO_WEBSITE" })}>
+            No website → make lead
+          </Button>
+        )}
+        <Button size="sm" disabled={decide.isPending} icon={<Globe className="h-3.5 w-3.5" />}
+          onClick={() => { setWebsiteFor(item); setWebsiteUrl(item.website_url || ""); }}>
+          Has website
+        </Button>
+        {item.review_status !== "DISCARDED" && (
+          <Button size="sm" variant="ghost" disabled={decide.isPending} loading={busy && decide.variables?.status === "DISCARDED"}
+            icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "DISCARDED" })}>
+            Discard
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  const Notes = ({ item }: { item: ReviewItem }) => {
+    if (!item.verification_notes) return <span className="text-slate-400">—</span>;
+    const open = expanded === item.business_id;
+    return (
+      <button
+        onClick={() => setExpanded(open ? null : item.business_id)}
+        title={open ? undefined : item.verification_notes}
+        className={open ? "whitespace-pre-wrap text-left text-slate-600" : "line-clamp-2 text-left text-slate-600"}
+      >
+        {item.verification_notes}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      <PageHeader title="Review Required" />
+
+      <div className="mb-4 flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          These businesses could not be verified automatically. Check them and decide.
+          Use <b>Find contact</b> to look them up on Google Maps; if they have no website of their own, press <b>No website → make lead</b>.
+        </p>
+      </div>
+
+      <Card className="mb-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input className="pl-9" placeholder="Search name, phone, address…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search" />
+          </div>
+          <Select value={reviewStatus} onChange={e => setReviewStatus(e.target.value)} aria-label="Review status">
+            <option value="">All review statuses</option>
+            {(facets?.review_statuses ?? DEFAULT_REVIEW_STATUSES).map(s => <option key={s} value={s}>{humanize(s)}</option>)}
+          </Select>
+          <Select value={category} onChange={e => setCategory(e.target.value)} aria-label="Category">
+            <option value="">All categories</option>
+            {facets?.categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </Select>
+          <Select value={city} onChange={e => setCity(e.target.value)} aria-label="City">
+            <option value="">All cities</option>
+            {facets?.cities.map(c => <option key={c} value={c}>{c}</option>)}
+          </Select>
+          <Button variant="ghost" onClick={clearFilters} disabled={!hasFilters} icon={<X className="h-4 w-4" />}>Reset</Button>
+        </div>
+      </Card>
+
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.items.length === 0 ? (
+          <EmptyState
+            icon={<CheckCircle2 className="h-6 w-6" />}
+            title={reviewStatus === "PENDING" && !search && !category && !city ? "Nothing to review" : "No businesses match these filters"}
+            message={reviewStatus === "PENDING" ? "All caught up. New uncertain businesses will appear here after each run." : undefined}
+          />
+        ) : (
+          <div className={q.isPlaceholderData ? "opacity-60 transition-opacity" : "transition-opacity"}>
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Business</th>
+                    <th className="px-4 py-3 font-medium">Website</th>
+                    <th className="w-1/3 px-4 py-3 font-medium">Why it needs review</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {q.data.items.map(item => (
+                    <tr key={item.business_id} className="align-top">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{item.business_name}</div>
+                        <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
+                        {item.phone && <div className="mt-0.5 text-xs text-slate-600">{item.phone}</div>}
+                        <div className="mt-3"><Actions item={item} /></div>
+                      </td>
+                      <td className="max-w-56 break-all px-4 py-3">
+                        {item.website_url ? <ExtLink href={safeUrl(item.website_url)}>{item.website_url}</ExtLink> : <span className="text-slate-400">—</span>}
+                      </td>
+                      <td className="px-4 py-3"><Notes item={item} /></td>
+                      <td className="px-4 py-3">
+                        <StatusBadge value={item.review_status} />
+                        <div className="mt-1 text-xs text-slate-400">{formatDate(item.discovered_at)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="divide-y divide-slate-100 lg:hidden">
+              {q.data.items.map(item => (
+                <li key={item.business_id} className="space-y-2 px-4 py-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-slate-900">{item.business_name}</div>
+                      <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
+                    </div>
+                    <StatusBadge value={item.review_status} />
+                  </div>
+                  {item.website_url && <div className="break-all text-sm"><ExtLink href={safeUrl(item.website_url)}>{item.website_url}</ExtLink></div>}
+                  <div className="text-sm"><Notes item={item} /></div>
+                  <Actions item={item} />
+                </li>
+              ))}
+            </ul>
+
+            <Pagination page={q.data.page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
+          </div>
+        )}
+      </section>
+
+      <Dialog
+        open={websiteFor !== null}
+        onClose={() => setWebsiteFor(null)}
+        title="Business has a website"
+        size="sm"
+        footer={<>
+          <Button onClick={() => setWebsiteFor(null)} disabled={decide.isPending}>Cancel</Button>
+          <Button variant="primary" loading={decide.isPending}
+            onClick={() => websiteFor && decide.mutate({ item: websiteFor, status: "HAS_WEBSITE", website_url: websiteUrl.trim() || undefined })}>
+            Save
+          </Button>
+        </>}
+      >
+        <p className="mb-4 text-sm text-slate-600">
+          <b>{websiteFor?.business_name}</b> will not become a lead. Add its website address if you know it (optional).
+        </p>
+        <Field label="Website URL">{id => <Input id={id} value={websiteUrl} onChange={e => setWebsiteUrl(e.target.value)} placeholder="https://example.com" autoFocus />}</Field>
+      </Dialog>
+    </>
+  );
+}

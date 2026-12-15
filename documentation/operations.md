@@ -20,6 +20,7 @@ Google can change these quotas at any time, so the system never promises continu
 | ⏱ Start automatic schedule | Creates the trigger (`SCHEDULE` property: HOURLY, EVERY_6_HOURS, EVERY_12_HOURS, DAILY, WEEKLY) |
 | ⏹ Stop automatic schedule | Removes the triggers. Unfinished work is kept. |
 | ℹ Show automation status | Triggers, job in progress, credits used today |
+| ☎ Convert phone numbers to the new format | Rewrites phones already in Qualified Leads and Review Required (mobile 9082937498, landline 04842345678, several joined with ", ") and recalculates priority. Unreadable numbers are left as they are. Safe to run again. |
 
 To change the schedule: edit `SCHEDULE` in **Project Settings → Script Properties**, then click **Start automatic schedule** again.
 The old trigger is replaced, never duplicated.

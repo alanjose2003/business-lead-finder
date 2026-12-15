@@ -143,6 +143,7 @@ const DashboardAPI = {
     listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
     updateReview: function (p, email) { return DashboardAPI.updateReview_(p, email); },
     listConfigs: function () { return DashboardAPI.listConfigs_(); },
+    searchPlaces: function (p) { return DashboardAPI.searchPlaces_(p); },
     saveConfig: function (p) { return DashboardAPI.saveConfig_(p); },
     deleteConfig: function (p) { return DashboardAPI.deleteConfig_(p); },
     listExecutions: function (p) { return DashboardAPI.listExecutions_(p); },
@@ -210,8 +211,13 @@ const DashboardAPI = {
 
     const sortBy = Util.str(params.sortBy) || 'discovered_at';
     const dir = params.sortDir === 'asc' ? 1 : -1;
+    // Priority sorts by rank (HIGH > MEDIUM > LOW), not alphabetically
+    const PRIORITY_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1 };
+    const value = sortBy === 'lead_priority'
+      ? function (r) { return PRIORITY_RANK[r.lead_priority] || ''; }
+      : function (r) { return r[sortBy]; };
     filtered.sort(function (a, b) {
-      const x = a[sortBy], y = b[sortBy];
+      const x = value(a), y = value(b);
       if (x === y) return 0;
       if (x === '' || x === undefined) return 1;
       if (y === '' || y === undefined) return -1;
@@ -352,7 +358,12 @@ const DashboardAPI = {
       SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.clean_), params).slice(0, 5000);
     const columns = CONFIG.SCHEMAS[CONFIG.SHEETS.LEADS].columns;
     const lines = [columns.join(',')].concat(rows.map(function (r) {
-      return columns.map(function (c) { return DashboardAPI.csvCell_(r[c]); }).join(',');
+      return columns.map(function (c) {
+        // Excel drops the leading 0 of a landline like "04842345678": write it as ="04842345678"
+        const v = Util.str(r[c]);
+        if (c === 'phone' && /^0\d+$/.test(v)) return '"=""' + v + '"""';
+        return DashboardAPI.csvCell_(r[c]);
+      }).join(',');
     }));
     return {
       filename: 'qualified-leads-' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd') + '.csv',
@@ -363,8 +374,8 @@ const DashboardAPI = {
 
   csvCell_(value) {
     let s = value === null || value === undefined ? '' : String(value);
-    // Stop spreadsheet formula injection, but keep phone numbers like +91 98470 12345 readable
-    if (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !/^[+-]?[\d\s()-]+$/.test(s))) s = "'" + s;
+    // Stop spreadsheet formula injection, but keep phone numbers like "9847012345, 04842345678" readable
+    if (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !/^[+\d\s(),-]+$/.test(s))) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   },
 
@@ -381,6 +392,85 @@ const DashboardAPI = {
     });
   },
 
+  /**
+   * Place picker: suggests cities, towns, neighbourhoods, districts and states
+   * from OpenStreetMap (Geoapify Autocomplete, 1 credit per new search text;
+   * repeated texts come from a 6-hour cache). params: text, country_code ('in').
+   */
+  searchPlaces_(p) {
+    const text = Util.str(p.text).replace(/\s+/g, ' ').slice(0, 100);
+    if (text.length < 2) return [];
+    const cc = /^[a-z]{2}$/i.test(Util.str(p.country_code)) ? Util.str(p.country_code).toLowerCase() : 'in';
+    const cache = CacheService.getScriptCache();
+    const key = 'plc_' + Util.hash(cc + '|' + text.toLowerCase());
+    const cached = cache.get(key);
+    if (cached) return JSON.parse(cached);
+
+    const json = GeoapifyProvider.call_('/v1/geocode/autocomplete', {
+      text: text, format: 'json', limit: 10, lang: 'en', filter: 'countrycode:' + cc,
+    }, 'Geoapify place search', 1);
+    CreditTracker.add(1);
+
+    const ALLOWED = ['city', 'suburb', 'district', 'county', 'state'];
+    const seen = {};
+    const places = ((json && json.results) || [])
+      .filter(function (r) { return r.place_id && ALLOWED.indexOf(r.result_type) !== -1; })
+      .map(DashboardAPI.placeOption_)
+      .filter(function (o) {
+        const k = o.label.toLowerCase();
+        if (seen[k]) return false;
+        seen[k] = true;
+        return true;
+      });
+
+    cache.put(key, JSON.stringify(places), 21600);
+    // Remember each suggestion by id, so saveConfig can trust the exact place later
+    places.forEach(function (o) { cache.put('plcid_' + Util.hash(o.place_id), JSON.stringify(o), 21600); });
+    return places;
+  },
+
+  /** One autocomplete result → the Search Config fields it fills in. */
+  placeOption_(r) {
+    const type = r.result_type;
+    const district = Util.firstNonEmpty(r.county, r.state_district);
+    const name = Util.firstNonEmpty(r.name, type === 'state' ? r.state : type === 'county' ? district : r.city);
+    const option = {
+      place_id: r.place_id, name: name, type: type,
+      label: Util.firstNonEmpty(r.formatted, [name, district, r.state].filter(Boolean).join(', ')),
+      target_city: '', target_district: '', target_state: Util.str(r.state),
+      country: Util.firstNonEmpty(r.country, CONFIG.DEFAULT_COUNTRY),
+      lat: Number(r.lat), lon: Number(r.lon),
+    };
+    if (type === 'state') {
+      option.target_state = Util.firstNonEmpty(r.state, name);
+    } else if (type === 'county') {
+      option.target_district = name;
+    } else {
+      // city, town, neighbourhood: searched as that place itself
+      option.target_city = name;
+      option.target_district = district === name ? '' : district;
+    }
+    return option;
+  },
+
+  /**
+   * Makes the search use exactly the place picked in the dashboard: stores it
+   * where GeoapifyProvider.resolveArea looks first (AREA_<hash of location>).
+   * Only places that this server suggested in the last 6 hours are accepted.
+   */
+  pinPlace_(placeId, values) {
+    const id = Util.str(placeId);
+    if (!id) return false;
+    const cached = CacheService.getScriptCache().get('plcid_' + Util.hash(id));
+    if (!cached) return false;
+    const o = JSON.parse(cached);
+    const label = ConfigurationManager.normalize_(values).locationLabel;
+    PropertiesService.getScriptProperties().setProperty('AREA_' + Util.hash(label.toLowerCase()), JSON.stringify({
+      placeId: o.place_id, lat: o.lat, lon: o.lon, name: o.label, resultType: o.type,
+    }));
+    return true;
+  },
+
   /** Creates (no config_id) or updates (with config_id) a Search Config row. */
   saveConfig_(p) {
     const values = {
@@ -395,6 +485,7 @@ const DashboardAPI = {
     };
     const errors = ConfigurationManager.validate(ConfigurationManager.normalize_(values));
     if (errors.length) throw apiError_('INVALID_INPUT', errors.join('; '));
+    if (p.place_id) DashboardAPI.pinPlace_(p.place_id, values);
 
     return DashboardAPI.withLock_(function () {
       const sheet = CONFIG.SHEETS.SEARCH_CONFIG;

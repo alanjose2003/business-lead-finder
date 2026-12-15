@@ -38,39 +38,78 @@ const BusinessDataProcessor = {
   },
 
   /**
-   * Cleans a phone number. OSM may hold several ("0484 1234567; 98470 12345"):
-   * the first valid one is used. Indian numbers become "+91 98765 43210"
-   * (mobile) or "+91 4842345678" (landline with area code).
+   * Cleans phone numbers and keeps ALL of them. OSM often holds several
+   * ("0484 2345678; 98470 12345"). Every number is kept, with any country
+   * or area code, mobiles first, duplicates removed, joined with ", ":
+   *   Indian mobile    → "9847012345"       (10 digits, no 0 or +91)
+   *   Indian landline  → "04842345678"      (0 + area code + number)
+   *   Toll-free        → "18004251234"
+   *   Other countries  → "+971501234567"    (needs + or 00 in the source)
+   *   No area code     → "2345678"          (kept as written, local only)
+   * Returns { formatted, valid, numbers: [{ formatted, type, digits }] }.
    */
   normalizePhone(value, country) {
     const text = Util.str(value);
-    if (!text) return { formatted: '', valid: false };
-    const parts = text.split(/[;,\/|]|\s+or\s+/i).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!text) return { formatted: '', valid: false, numbers: [] };
+    const parts = text.split(/[;,\/|\n]|\s+or\s+/i).map(function (s) { return s.trim(); }).filter(Boolean);
     const india = !country || /india/i.test(country);
-    for (let i = 0; i < parts.length; i++) {
-      const result = india ? BusinessDataProcessor.indianPhone_(parts[i]) : BusinessDataProcessor.intlPhone_(parts[i]);
-      if (result.valid) return result;
-    }
-    return { formatted: parts[0] || text, valid: false };
+    const numbers = [];
+    const unknown = [];
+    const seen = {};
+    parts.forEach(function (part) {
+      const r = india ? BusinessDataProcessor.indianPhone_(part) : BusinessDataProcessor.intlPhone_(part);
+      if (!r.valid) {
+        // Keep anything that still looks like a number, so nothing is lost
+        if (part.replace(/\D/g, '').length >= 6) unknown.push(part);
+        return;
+      }
+      const key = r.digits.slice(-10);
+      if (seen[key]) return;
+      seen[key] = true;
+      numbers.push(r);
+    });
+    const order = { mobile: 0, landline: 1, international: 2, other: 2, tollfree: 3, local: 4 };
+    numbers.sort(function (a, b) { return order[a.type] - order[b.type]; });
+    const all = numbers.map(function (n) { return n.formatted; }).concat(unknown);
+    return {
+      formatted: all.length ? all.join(', ') : text,
+      valid: numbers.length > 0,
+      numbers: numbers,
+    };
   },
 
   indianPhone_(text) {
-    let digits = text.replace(/\D/g, '');
+    const raw = text.trim();
+    let digits = raw.replace(/\D/g, '');
+    const hasCode = /^(\+|00)/.test(raw);
+    const ok = function (formatted, type) { return { formatted: formatted, valid: true, type: type, digits: digits }; };
+
+    // Toll-free / shared-cost: 1800 / 1860 numbers
+    if (/^1(800|860)\d{6,7}$/.test(digits)) {
+      return ok(digits, 'tollfree');
+    }
+    // India country code in any form: +91, 0091, 91
     if (digits.length === 14 && digits.indexOf('0091') === 0) digits = digits.slice(4);
     else if (digits.length === 12 && digits.indexOf('91') === 0) digits = digits.slice(2);
-    else if (digits.length === 11 && digits.charAt(0) === '0') digits = digits.slice(1);
-    if (digits.length !== 10) return { formatted: text, valid: false };
-    if (/^[6-9]/.test(digits)) {
-      return { formatted: '+91 ' + digits.slice(0, 5) + ' ' + digits.slice(5), valid: true, type: 'mobile' };
-    }
-    if (/^[1-5]/.test(digits)) return { formatted: '+91 ' + digits, valid: true, type: 'landline' };
+    else if (digits.length === 13 && digits.indexOf('910') === 0) digits = digits.slice(3); // +91 0484...
+    else if (hasCode) {
+      // Another country's code (+971, 0044, ...)
+      const intl = digits.replace(/^00/, '');
+      if (intl.length >= 8 && intl.length <= 15) { digits = intl; return ok('+' + intl, 'international'); }
+      return { formatted: text, valid: false };
+    } else if (digits.length === 11 && digits.charAt(0) === '0') digits = digits.slice(1);
+
+    if (digits.length === 10 && /^[6-9]/.test(digits)) return ok(digits, 'mobile');
+    if (digits.length === 10 && /^[1-5]/.test(digits)) return ok('0' + digits, 'landline');
+    // Local landline written without its area code (6–8 digits): callable within the city
+    if (digits.length >= 6 && digits.length <= 8 && /^[1-9]/.test(digits)) return ok(digits, 'local');
     return { formatted: text, valid: false };
   },
 
   intlPhone_(text) {
-    const digits = text.replace(/\D/g, '');
+    const digits = text.replace(/\D/g, '').replace(/^00/, '');
     if (digits.length >= 8 && digits.length <= 15) {
-      return { formatted: (text.trim().charAt(0) === '+' ? '+' : '') + digits, valid: true, type: 'other' };
+      return { formatted: (/^(\+|00)/.test(text.trim()) ? '+' : '') + digits, valid: true, type: 'other', digits: digits };
     }
     return { formatted: text, valid: false };
   },
@@ -162,7 +201,9 @@ const DuplicateChecker = {
   },
 
   keys_(b) {
-    const digits = Util.str(b.phone).replace(/\D/g, '');
+    // The main (first) number only, and never toll-free: chain branches share those
+    const main = BusinessDataProcessor.normalizePhone(b.phone, b.country).numbers[0];
+    const digits = main && main.type !== 'tollfree' ? main.digits : '';
     const name = BusinessDataProcessor.normText(b.business_name);
     // Address without the business name, first two parts (e.g. "princess street fort kochi")
     const addressParts = Util.str(b.address).split(',')

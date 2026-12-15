@@ -38,11 +38,98 @@ function onOpen() {
       .addItem('⏱ Start automatic schedule', 'startAutomation')
       .addItem('⏹ Stop automatic schedule', 'stopAutomation')
       .addItem('ℹ Show automation status', 'showAutomationStatus')
+      .addSeparator()
+      .addItem('☎ Convert phone numbers to the new format', 'convertPhoneNumbers')
       .addToUi();
   } catch (e) {
     Logger.log('onOpen only adds a menu when the spreadsheet is opened. ' +
       'To set up, choose "setup" in the function dropdown and click Run.');
   }
+}
+
+/* ------------------------- maintenance ------------------------- */
+
+/**
+ * Rewrites every phone number already in Qualified Leads and Review Required
+ * in the current format (mobile 9082937498, landline 04842345678, several
+ * numbers joined with ", "), and recalculates lead_priority in Qualified Leads.
+ * Numbers it cannot read are left exactly as they are. Safe to run again.
+ */
+function convertPhoneNumbers() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    notify_('A run is in progress. Try again in a few minutes.');
+    throw new Error('A run is in progress (script lock busy). Try again in a few minutes.');
+  }
+  const docLock = LockService.getDocumentLock();
+  const haveDocLock = docLock ? docLock.tryLock(30000) : false;
+  try {
+    const summary = [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW].map(function (name) {
+      return convertPhonesInSheet_(name, name === CONFIG.SHEETS.LEADS);
+    });
+    Logger.log('=== PHONE CONVERSION DONE ===');
+    summary.forEach(function (s) {
+      Logger.log(s.sheet + ': ' + s.changed + ' of ' + s.withPhone + ' phone cells changed' +
+        (s.priorityChanged !== undefined ? ', ' + s.priorityChanged + ' priorities changed' : '') +
+        ', ' + s.unreadable + ' could not be read (left as they were)');
+      s.examples.forEach(function (e) { Logger.log('   ' + e); });
+    });
+    notify_('Phone numbers converted: ' + summary.map(function (s) { return s.sheet + ' ' + s.changed; }).join(', ') +
+      '. See Apps Script → Executions for details.');
+    return summary;
+  } finally {
+    if (haveDocLock) docLock.releaseLock();
+    lock.releaseLock();
+  }
+}
+
+function convertPhonesInSheet_(name, rescore) {
+  const sheet = SheetsManager.getSheet(name);
+  const headers = SheetsManager.getHeaders(name);
+  const result = { sheet: name, withPhone: 0, changed: 0, unreadable: 0, examples: [] };
+  if (rescore) result.priorityChanged = 0;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return result;
+
+  const col = function (h) { return headers.indexOf(h); };
+  const phoneCol = col('phone');
+  const priorityCol = col('lead_priority');
+  const rows = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  const phones = [];
+  const priorities = [];
+
+  rows.forEach(function (row) {
+    const before = Util.str(row[phoneCol]);
+    let after = before;
+    if (before) {
+      result.withPhone++;
+      const cleaned = BusinessDataProcessor.normalizePhone(before, Util.str(row[col('country')]));
+      if (cleaned.valid) after = cleaned.formatted;
+      else result.unreadable++;
+      if (after !== before) {
+        result.changed++;
+        if (result.examples.length < 5) result.examples.push(before + '  →  ' + after);
+      }
+    }
+    phones.push([SheetsManager.toCell_(after)]);
+
+    if (rescore && priorityCol !== -1) {
+      const obj = {};
+      headers.forEach(function (h, i) { obj[h] = row[i]; });
+      obj.phone = after;
+      const oldPriority = Util.str(row[priorityCol]);
+      const newPriority = Util.str(obj.website_status) ? LeadScoring.rescoreRow(obj).lead_priority : oldPriority;
+      if (newPriority !== oldPriority) result.priorityChanged++;
+      priorities.push([newPriority]);
+    }
+  });
+
+  // Plain-text format first, so landlines keep their leading 0
+  const phoneRange = sheet.getRange(2, phoneCol + 1, phones.length, 1);
+  phoneRange.setNumberFormat('@');
+  phoneRange.setValues(phones);
+  if (rescore && priorityCol !== -1) sheet.getRange(2, priorityCol + 1, priorities.length, 1).setValues(priorities);
+  return result;
 }
 
 /* ------------------------- automation ------------------------- */

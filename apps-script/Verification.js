@@ -234,8 +234,11 @@ const WebsiteVerification = {
       .replace(/&amp;/g, '&');
     const page = ' ' + BusinessDataProcessor.normText(plain) + ' ';
 
-    const phoneTail = Util.str(business.phone).replace(/\D/g, '').slice(-8);
-    if (phoneTail.length === 8 && plain.replace(/\D/g, '').indexOf(phoneTail) !== -1) return 'yes';
+    // Any of the business's numbers (last 8 digits) shown on the page
+    const pageDigits = plain.replace(/\D/g, '');
+    const phoneMatch = BusinessDataProcessor.normalizePhone(business.phone, business.country).numbers
+      .some(function (n) { const tail = n.digits.slice(-8); return tail.length === 8 && pageDigits.indexOf(tail) !== -1; });
+    if (phoneMatch) return 'yes';
 
     const name = BusinessDataProcessor.normText(business.business_name);
     if (name.length < 4 || page.indexOf(' ' + name + ' ') === -1) return 'no';
