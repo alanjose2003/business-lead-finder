@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink, MapPin, Phone, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink, MapPin, MessageCircle, Phone, Search, X } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, Paged } from "../lib/types";
 import { downloadText, formatDate, humanize, safeUrl, splitLinks, splitPhones } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
+import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState, ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
   Select, StatusBadge, TableSkeleton, showError,
@@ -267,11 +268,20 @@ function LeadDrawer({ lead, statuses, onClose, onSaved }: {
         <dl className="divide-y divide-slate-100">
           <Detail label="Phone">{lead.phone && (
             <ul className="space-y-1">
-              {splitPhones(lead.phone).map(n => (
-                <li key={n}>
-                  <a href={`tel:${n.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1 text-indigo-600 hover:underline"><Phone className="h-3.5 w-3.5" />{n}</a>
-                </li>
-              ))}
+              {splitPhones(lead.phone).map(n => {
+                const wa = waMeLink(n, lead.country);
+                return (
+                  <li key={n} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <a href={`tel:${n.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1 text-indigo-600 hover:underline"><Phone className="h-3.5 w-3.5" />{n}</a>
+                    {wa && (
+                      <a href={wa} target="_blank" rel="noopener noreferrer" title="Opens WhatsApp on your phone or computer, from your own account"
+                        className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:underline">
+                        <MessageCircle className="h-3.5 w-3.5" />WhatsApp
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}</Detail>
           <Detail label="Email">{lead.email && <a href={`mailto:${lead.email}`} className="text-indigo-600 hover:underline">{lead.email}</a>}</Detail>

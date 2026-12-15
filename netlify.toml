@@ -1,8 +1,13 @@
-# Netlify builds only the dashboard in frontend/. The Apps Script backend is not deployed here.
+# Netlify builds the dashboard in frontend/ and the WhatsApp functions in
+# frontend/netlify/functions (they answer /api/whatsapp/*, before the
+# single-page-app rule in _redirects). The Apps Script backend is not deployed here.
 [build]
   base = "frontend"
   command = "npm run build"
   publish = "dist"
+
+[functions]
+  directory = "netlify/functions" # relative to base: frontend/netlify/functions
 
 [build.environment]
   NODE_VERSION = "24"

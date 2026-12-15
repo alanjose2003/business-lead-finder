@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, api, clearToken, decodeToken, getValidToken, saveToken, setUnauthenticatedHandler } from "./api";
 import { GOOGLE_CLIENT_ID } from "./config";
+import { setWaUnauthenticatedHandler } from "./whatsapp";
 
 export type User = { email: string; name?: string; picture?: string };
 
@@ -107,14 +108,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [navigate, queryClient]);
 
   useEffect(() => {
-    setUnauthenticatedHandler(() => {
+    const expired = () => {
       // Several queries can fail at once: only react the first time.
       if (!userRef.current) return;
       userRef.current = null;
       toast.error("Your session expired. Please sign in again.");
       signOut();
-    });
-    return () => setUnauthenticatedHandler(() => {});
+    };
+    setUnauthenticatedHandler(expired);
+    setWaUnauthenticatedHandler(expired);
+    return () => { setUnauthenticatedHandler(() => {}); setWaUnauthenticatedHandler(() => {}); };
   }, [signOut]);
 
   const value = useMemo(() => ({ user, gsiReady, checking, error, signOut }), [user, gsiReady, checking, error, signOut]);

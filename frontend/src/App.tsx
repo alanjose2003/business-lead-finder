@@ -12,6 +12,7 @@ import Review from "./pages/Review";
 import Configs from "./pages/Configs";
 import Executions from "./pages/Executions";
 import SettingsPage from "./pages/Settings";
+import WhatsAppPage from "./pages/WhatsApp";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="configs" element={<Configs />} />
               <Route path="executions" element={<Executions />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="whatsapp" element={<WhatsAppPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

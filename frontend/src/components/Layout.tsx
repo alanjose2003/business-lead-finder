@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { ClipboardCheck, History, LayoutDashboard, LogOut, Menu, Search, Settings, Users } from "lucide-react";
+import { ClipboardCheck, History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings, Users } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { Drawer } from "./ui";
+import { WhatsAppLauncher } from "./whatsapp/Launcher";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
@@ -12,6 +13,7 @@ const NAV = [
   { to: "/configs", label: "Search Configuration", icon: Search },
   { to: "/executions", label: "Execution History", icon: History },
   { to: "/settings", label: "Automation Settings", icon: Settings },
+  { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 
 function Brand() {
@@ -138,6 +140,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
           <div className="mx-auto max-w-7xl"><Attribution /></div>
         </footer>
       </div>
+      <WhatsAppLauncher />
     </div>
   );
 }

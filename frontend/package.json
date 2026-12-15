@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.functions.json && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.13",
+    "@netlify/functions": "^7.0.0",
     "@tanstack/react-query": "^5.108.7",
     "clsx": "^2.1.1",
     "lucide-react": "^1.91.0",
