@@ -23,35 +23,43 @@
 const CATEGORY_RULES = [
   {
     match: /textile|fabric|saree|sari|garment|apparel|boutique|cloth/i,
-    categories: ['commercial.clothing', 'commercial.hobby.sewing_and_knitting']
+    categories: ['commercial.clothing', 'commercial.hobby.sewing_and_knitting'],
+    overture: 'cloth|fashion|apparel|fabric|textile|sari|saree|boutique|tailor|garment|sewing'
   },
   {
     match: /bakery|bakeries|bakers|cake/i,
-    categories: ['commercial.food_and_drink.bakery']
+    categories: ['commercial.food_and_drink.bakery'],
+    overture: 'bakery|bakeries|cake|patisserie'
   },
   {
     match: /grocery|groceries|supermarket|provision|kirana|convenience/i,
-    categories: ['commercial.supermarket', 'commercial.convenience', 'commercial.food_and_drink.fruit_and_vegetable']
+    categories: ['commercial.supermarket', 'commercial.convenience', 'commercial.food_and_drink.fruit_and_vegetable'],
+    overture: 'grocery|supermarket|convenience|fruit|vegetable'
   },
   {
     match: /restaurant|eatery|dhaba|hotel|mess/i,
-    categories: ['catering.restaurant']
+    categories: ['catering.restaurant'],
+    overture: 'restaurant|diner|eatery|dhaba|food_court|fast_food'
   },
   {
     match: /cafe|café|coffee|tea shop/i,
-    categories: ['catering.cafe']
+    categories: ['catering.cafe'],
+    overture: 'cafe|coffee|tea_room|tea_house|teahouse'
   },
   {
     match: /salon|beauty|parlour|parlor|hair|barber|spa/i,
-    categories: ['service.beauty']
+    categories: ['service.beauty'],
+    overture: 'salon|beauty|barber|hair|nail|(^|_)spa($|_)'
   },
   {
     match: /furniture|interior/i,
-    categories: ['commercial.furniture_and_interior']
+    categories: ['commercial.furniture_and_interior'],
+    overture: 'furniture|interior|home_decor'
   },
   {
     match: /electronic|mobile|computer|appliance/i,
-    categories: ['commercial.elektronics']
+    categories: ['commercial.elektronics'],
+    overture: 'electronic|mobile_phone|computer|appliance'
   }, // "elektronics" is Geoapify's spelling
 ];
 const FALLBACK_CATEGORIES = ['commercial']; // all shops; keywords then filter by name
@@ -81,7 +89,28 @@ const BusinessDiscovery = {
    * Returns { businesses, nextCursor, done, rawCount, debug }
    */
   discoverPage(config, cursor, pageSize) {
+    if (cursor && cursor.source === 'overture') return Overture.searchArea(config, cursor);
     return BusinessDiscovery.provider_().searchPage(config, cursor, pageSize);
+  },
+
+  /**
+   * Regular expression (RE2, lower case) for Overture's category names, e.g.
+   * "coffee_shop". { pattern, names: true } when it should also match
+   * business names (own categories that are not one of the suggestions).
+   */
+  overturePattern(config) {
+    const text = Util.str(config.category);
+    for (let i = 0; i < CATEGORY_RULES.length; i++) {
+      if (CATEGORY_RULES[i].match.test(text) && CATEGORY_RULES[i].overture) {
+        return { pattern: CATEGORY_RULES[i].overture, names: false };
+      }
+    }
+    const words = (text + ',' + config.keywords.join(','))
+      .toLowerCase().split(/[^\p{L}\p{N}]+/u)
+      .filter(function (w, i, all) { return w.length >= 3 && all.indexOf(w) === i; })
+      .map(function (w) { return w.replace(/s$/, ''); }); // "tailors" → "tailor"
+    if (!words.length) return null;
+    return { pattern: words.join('|'), names: true }; // letters and digits only: safe in a regex
   },
 
   /** Adds phone, email and website from the provider's detail lookup. */
@@ -135,6 +164,7 @@ const GeoapifyProvider = {
       lon: result.lon,
       name: result.formatted || label,
       resultType: result.result_type || '',
+      bbox: GeoapifyProvider.bbox_(result.bbox),
     };
     props.setProperty(propKey, JSON.stringify(area));
     return area;
@@ -272,6 +302,14 @@ const GeoapifyProvider = {
       // OSM id present means Geoapify sent the full tag set: no detail lookup needed
       enriched: Boolean(osmId),
     };
+  },
+
+  /** Geoapify's { lon1, lat1, lon2, lat2 } → [xmin, ymin, xmax, ymax], or null. */
+  bbox_(b) {
+    if (!b) return null;
+    const n = [b.lon1, b.lat1, b.lon2, b.lat2].map(Number);
+    if (!n.every(Number.isFinite)) return null;
+    return [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];
   },
 
   isRealName_(text) {

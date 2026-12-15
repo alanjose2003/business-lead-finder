@@ -40,6 +40,9 @@ function onOpen() {
       .addItem('ℹ Show automation status', 'showAutomationStatus')
       .addSeparator()
       .addItem('☎ Convert phone numbers to the new format', 'convertPhoneNumbers')
+      .addSeparator()
+      .addItem('7. Test Overture Maps (free, read-only)', 'testOverture')
+      .addItem('🔎 Fill missing contacts from Overture Maps', 'fillContactsFromOverture')
       .addToUi();
   } catch (e) {
     Logger.log('onOpen only adds a menu when the spreadsheet is opened. ' +
@@ -130,6 +133,94 @@ function convertPhonesInSheet_(name, rescore) {
   phoneRange.setValues(phones);
   if (rescore && priorityCol !== -1) sheet.getRange(2, priorityCol + 1, priorities.length, 1).setValues(priorities);
   return result;
+}
+
+/* ------------------------- Overture Maps ------------------------- */
+
+/**
+ * Checks the Overture Maps connection without changing any sheet:
+ * size of a query (free dry run), then one small real query near a
+ * known place, and how it would match.
+ */
+function testOverture() {
+  Logger.log('=== OVERTURE TEST ===');
+  const projectId = Settings.get(CONFIG.PROPS.OVERTURE_PROJECT_ID);
+  if (!projectId) throw new Error('Add the Script Property OVERTURE_PROJECT_ID first (your Google Cloud project ID).');
+  Logger.log('Project: ' + projectId + ' | used this month: ' + Overture.Usage.usedGb() + ' GB');
+
+  // A known place: Costa, 10 Peninsula Square, London (OpenStreetMap node 1647830886)
+  const sample = { business_name: 'Costa', lat: 51.5013267, lon: 0.0052987, phone: '', email: '', website_url: '', social_links: [] };
+  Logger.log('Estimated size of one page query: ' + Overture.estimateGb(sample.lat, sample.lon) + ' GB (free dry run)');
+
+  const rows = Overture.query_(Overture.pointsSql_([sample]), []).map(Overture.place_);
+  Logger.log('Overture places within ' + OVERTURE_MATCH_METERS + ' m: ' + rows.length);
+  rows.slice(0, 10).forEach(function (p) {
+    Logger.log('  ' + p.name + ' | phones ' + p.phones.join(', ') + ' | websites ' + p.websites.join(', ') +
+      ' | emails ' + p.emails.join(', ') + (p.brand ? ' | brand ' + p.brand : ''));
+  });
+  const best = Overture.bestMatch_(sample, rows, true);
+  if (best) {
+    Overture.merge_(sample, best);
+    Logger.log('Match for "Costa": ' + best.name + ' → ' + sample.enrichment_note);
+    Logger.log('  phone ' + sample.phone + ' | website ' + sample.website_url);
+  } else {
+    Logger.log('No match for "Costa".');
+  }
+
+  // Finding businesses: the first enabled Search Config, at most 5 results
+  const config = ConfigurationManager.getEnabledConfigs()[0];
+  if (config) {
+    const match = BusinessDiscovery.overturePattern(config);
+    const area = GeoapifyProvider.resolveArea(config);
+    if (match) {
+      const sql = Overture.areaSql_(area, match, 5);
+      const params = [{ name: 'pattern', parameterType: { type: 'STRING' }, parameterValue: { value: match.pattern } }];
+      Logger.log('Search "' + config.category + '" in ' + config.locationLabel + ' (category pattern: ' + match.pattern + ')');
+      Logger.log('Area: ' + (area.bbox ? 'bounding box' : 'circle of ' +
+        Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000) + ' m (no bounding box saved)'));
+      const found = Overture.query_(sql, params);
+      Logger.log('First ' + found.length + ' Overture businesses:');
+      found.forEach(function (r) {
+        const b = Overture.toBusiness_(Overture.place_(r), r, config);
+        if (b) Logger.log('  ' + b.business_name + ' | ' + r.category + ' | phone ' + (b.phone || '—') +
+          ' | email ' + (b.email || '—') + ' | website ' + (b.website_url || 'none (possible lead)'));
+      });
+    } else {
+      Logger.log('Search config "' + config.category + '": category too short to search Overture.');
+    }
+  } else {
+    Logger.log('No enabled Search Config: skipped the business search test.');
+  }
+  Logger.log('Used this month now: ' + Overture.Usage.usedGb() + ' GB of ' +
+    Settings.getNumber(CONFIG.PROPS.OVERTURE_MONTHLY_GB, 900) + ' GB');
+  notify_('Overture test finished. See Apps Script → Executions for details.');
+}
+
+/** Fills empty phone / email cells of existing rows from Overture Maps. Safe to run again. */
+function fillContactsFromOverture() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    notify_('A run is in progress. Try again in a few minutes.');
+    throw new Error('A run is in progress (script lock busy). Try again in a few minutes.');
+  }
+  const docLock = LockService.getDocumentLock();
+  const haveDocLock = docLock ? docLock.tryLock(30000) : false;
+  try {
+    const s = Overture.fillSheets();
+    Logger.log('=== OVERTURE FILL DONE ===');
+    Logger.log('Rows checked: ' + s.checked + ' in ' + s.towns + ' town(s)');
+    Logger.log('Filled: ' + s.filled + ' | moved to Review Required (Overture lists a website): ' + s.moved);
+    Logger.log('Not in Overture: ' + s.notFound + ' | several possible matches, skipped: ' + s.ambiguous);
+    s.examples.forEach(function (e) { Logger.log('   ' + e); });
+    s.errors.forEach(function (e) { Logger.log('ERROR ' + e); });
+    Logger.log('BigQuery used this month: ' + Overture.Usage.usedGb() + ' GB');
+    notify_('Overture: ' + s.filled + ' rows filled, ' + s.moved + ' moved to Review Required. ' +
+      'See Apps Script → Executions for details.');
+    return s;
+  } finally {
+    if (haveDocLock) docLock.releaseLock();
+    lock.releaseLock();
+  }
 }
 
 /* ------------------------- automation ------------------------- */

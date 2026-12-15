@@ -395,20 +395,21 @@ const DashboardAPI = {
   /**
    * Place picker: suggests cities, towns, neighbourhoods, districts and states
    * from OpenStreetMap (Geoapify Autocomplete, 1 credit per new search text;
-   * repeated texts come from a 6-hour cache). params: text, country_code ('in').
+   * repeated texts come from a 6-hour cache). Searches the whole world;
+   * params: text, optional country_code (e.g. 'in') to limit it to one country.
    */
   searchPlaces_(p) {
     const text = Util.str(p.text).replace(/\s+/g, ' ').slice(0, 100);
     if (text.length < 2) return [];
-    const cc = /^[a-z]{2}$/i.test(Util.str(p.country_code)) ? Util.str(p.country_code).toLowerCase() : 'in';
+    const cc = /^[a-z]{2}$/i.test(Util.str(p.country_code)) ? Util.str(p.country_code).toLowerCase() : '';
     const cache = CacheService.getScriptCache();
-    const key = 'plc_' + Util.hash(cc + '|' + text.toLowerCase());
+    const key = 'plcw_' + Util.hash(cc + '|' + text.toLowerCase());
     const cached = cache.get(key);
     if (cached) return JSON.parse(cached);
 
-    const json = GeoapifyProvider.call_('/v1/geocode/autocomplete', {
-      text: text, format: 'json', limit: 10, lang: 'en', filter: 'countrycode:' + cc,
-    }, 'Geoapify place search', 1);
+    const query = { text: text, format: 'json', limit: 10, lang: 'en' };
+    if (cc) query.filter = 'countrycode:' + cc;
+    const json = GeoapifyProvider.call_('/v1/geocode/autocomplete', query, 'Geoapify place search', 1);
     CreditTracker.add(1);
 
     const ALLOWED = ['city', 'suburb', 'district', 'county', 'state'];
@@ -440,6 +441,7 @@ const DashboardAPI = {
       target_city: '', target_district: '', target_state: Util.str(r.state),
       country: Util.firstNonEmpty(r.country, CONFIG.DEFAULT_COUNTRY),
       lat: Number(r.lat), lon: Number(r.lon),
+      bbox: GeoapifyProvider.bbox_(r.bbox),
     };
     if (type === 'state') {
       option.target_state = Util.firstNonEmpty(r.state, name);
@@ -466,7 +468,7 @@ const DashboardAPI = {
     const o = JSON.parse(cached);
     const label = ConfigurationManager.normalize_(values).locationLabel;
     PropertiesService.getScriptProperties().setProperty('AREA_' + Util.hash(label.toLowerCase()), JSON.stringify({
-      placeId: o.place_id, lat: o.lat, lon: o.lon, name: o.label, resultType: o.type,
+      placeId: o.place_id, lat: o.lat, lon: o.lon, name: o.label, resultType: o.type, bbox: o.bbox || null,
     }));
     return true;
   },

@@ -123,6 +123,18 @@ const SheetsManager = {
     return name + ': ' + action + (schema.hidden ? ' (hidden)' : '');
   },
 
+  /** Adds header cells for schema columns the sheet does not have yet (cheap, no formatting). */
+  addMissingColumns(name) {
+    const headers = SheetsManager.getHeaders(name);
+    const missing = SheetsManager.getSchema(name).columns.filter(function (h) { return headers.indexOf(h) === -1; });
+    if (!missing.length) return [];
+    const sheet = SheetsManager.getSheet(name);
+    SheetsManager.ensureColumns_(sheet, headers.length + missing.length);
+    sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+    SHEETS_CACHE_.headers[name] = headers.concat(missing);
+    return missing;
+  },
+
   /* ------------------------- read ------------------------- */
 
   /** All non-empty rows as objects: { _row: 2, business_id: '...', ... } */

@@ -55,6 +55,8 @@ export function Attribution() {
     <p className="text-xs text-slate-500">
       Data ©{" "}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">OpenStreetMap contributors</a>
+      {", "}
+      <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">Overture Maps Foundation</a>
       {" · "}Powered by{" "}
       <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">Geoapify</a>
     </p>

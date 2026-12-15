@@ -166,13 +166,21 @@ const DuplicateChecker = {
 
   /** Loads existing businesses from both sheets (once per run). */
   load(extraIds) {
-    const index = { ids: {}, phones: {}, nameAddress: {} };
+    const index = { ids: {}, phones: {}, nameAddress: {}, points: [] };
     [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW].forEach(function (sheetName) {
       SheetsManager.readObjects(sheetName).forEach(function (row) {
         DuplicateChecker.addKeys_(index, row);
       });
     });
-    (extraIds || []).forEach(function (id) { if (id) index.ids[id] = true; });
+    // extra: business_id strings, or Processed Index rows (with lat / lon)
+    (extraIds || []).forEach(function (x) {
+      if (x && typeof x === 'object') {
+        if (x.business_id) index.ids[Util.str(x.business_id)] = true;
+        DuplicateChecker.addPoint_(index, x);
+      } else if (x) {
+        index.ids[x] = true;
+      }
+    });
     DuplicateChecker.index_ = index;
     return index;
   },
@@ -184,6 +192,7 @@ const DuplicateChecker = {
     if (keys.id && index.ids[keys.id]) return { duplicate: true, reason: 'same business_id' };
     if (keys.phone && index.phones[keys.phone]) return { duplicate: true, reason: 'same phone number' };
     if (keys.nameAddress && index.nameAddress[keys.nameAddress]) return { duplicate: true, reason: 'same name and address' };
+    if (DuplicateChecker.nearby_(index, business)) return { duplicate: true, reason: 'same name within 100 m' };
     return { duplicate: false, reason: '' };
   },
 
@@ -198,11 +207,32 @@ const DuplicateChecker = {
     if (keys.id) index.ids[keys.id] = true;
     if (keys.phone) index.phones[keys.phone] = true;
     if (keys.nameAddress) index.nameAddress[keys.nameAddress] = true;
+    DuplicateChecker.addPoint_(index, business);
+  },
+
+  /** The same shop found by OpenStreetMap and by Overture: similar name, within 100 m. */
+  addPoint_(index, b) {
+    const lat = Number(b.lat), lon = Number(b.lon);
+    if (b.lat === '' || b.lat === undefined || b.lat === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    index.points = index.points || [];
+    index.points.push({ id: Util.str(b.business_id), name: Util.str(b.business_name), lat: lat, lon: lon });
+  },
+
+  nearby_(index, b) {
+    const lat = Number(b.lat), lon = Number(b.lon);
+    if (b.lat === '' || b.lat === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    const id = Util.str(b.business_id);
+    return (index.points || []).some(function (p) {
+      return p.id !== id && Math.abs(p.lat - lat) < 0.001 && Math.abs(p.lon - lon) < 0.0015 &&
+        Overture.meters_(lat, lon, p.lat, p.lon) <= 100 &&
+        Overture.nameScore_(b.business_name, p.name) >= OVERTURE_MIN_NAME_SCORE;
+    });
   },
 
   keys_(b) {
     // The main (first) number only, and never toll-free: chain branches share those
-    const main = BusinessDataProcessor.normalizePhone(b.phone, b.country).numbers[0];
+    // Numbers from Overture are left out too: chains list one head-office number for every branch
+    const main = b.phone_from_overture ? null : BusinessDataProcessor.normalizePhone(b.phone, b.country).numbers[0];
     const digits = main && main.type !== 'tollfree' ? main.digits : '';
     const name = BusinessDataProcessor.normText(b.business_name);
     // Address without the business name, first two parts (e.g. "princess street fort kochi")

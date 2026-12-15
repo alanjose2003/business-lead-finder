@@ -171,14 +171,18 @@ const Runner = {
   work_(job, config, deadline) {
     const S = CONFIG.WEBSITE_STATUS;
     job.note = ''; // a pause note from an earlier run no longer applies
-    DuplicateChecker.load(SheetsManager.getColumnValues(CONFIG.SHEETS.INDEX, 'business_id'));
+    SheetsManager.addMissingColumns(CONFIG.SHEETS.INDEX); // lat / lon (added with Overture)
+    DuplicateChecker.load(SheetsManager.readObjects(CONFIG.SHEETS.INDEX));
     const pageSize = Math.max(1, Math.min(Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20), 100));
     const timeLeft = function () { return Date.now() < deadline - SAFETY_MARGIN_MS; };
 
     while (true) {
       if (!timeLeft()) return Runner.pause_(job, config, 'TIME');
       const remaining = config.maxResults - job.rawSeen;
-      if (remaining <= 0) return Runner.finish_(job, config);
+      if (remaining <= 0) {
+        if (Runner.startOverturePhase_(job)) continue;
+        return Runner.finish_(job, config);
+      }
 
       // 1. Get one page of businesses
       let page;
@@ -196,11 +200,18 @@ const Runner = {
       const items = page.businesses;
       let i = job.pageIndex || 0;
       if (!job.pageCounted) { // count each page once, even if it is resumed
-        job.counters.total_discovered += items.length;
+        job.counters.total_discovered += items.length + (page.websitesSkipped || 0);
+        job.counters.websites_found += page.websitesSkipped || 0;
         job.pageCounted = true;
       }
       const out = { leads: [], reviews: [], index: [] };
       let stop = '';
+
+      // Fill missing phone / email / website from Overture Maps (one query per page)
+      if (Overture.enabled() && i < items.length) {
+        const ov = Overture.enrichBusinesses(items.slice(i));
+        if (ov.error) ExecutionLogger.addError(job, 'Overture: ' + ov.error);
+      }
 
       // 2. Process each business, isolating failures
       for (; i < items.length; i++) {
@@ -222,6 +233,8 @@ const Runner = {
           out.index.push({
             business_id: b.business_id, business_name: b.business_name, website_status: v.status,
             website_url: v.website_url, config_id: job.configId, checked_at: now,
+            lat: Number.isFinite(Number(b.lat)) && b.lat !== '' ? Number(b.lat) : '',
+            lon: Number.isFinite(Number(b.lon)) && b.lon !== '' ? Number(b.lon) : '',
           });
 
           if (v.status === S.FOUND) {
@@ -259,8 +272,26 @@ const Runner = {
       job.rawSeen += page.rawCount;
       Runner.saveJob_(job);
       ExecutionLogger.update(job, config, CONFIG.EXECUTION_STATUS.RUNNING);
-      if (page.done) return Runner.finish_(job, config);
+      if (page.done) {
+        if (Runner.startOverturePhase_(job)) continue;
+        return Runner.finish_(job, config);
+      }
     }
+  },
+
+  /**
+   * After OpenStreetMap, the same search runs on Overture Maps (up to
+   * max_results more businesses). Returns false when there is nothing to start.
+   */
+  startOverturePhase_(job) {
+    if (job.cursor && job.cursor.source === 'overture') return false;
+    if (!Overture.discoveryEnabled()) return false;
+    job.cursor = { source: 'overture', key: job.executionId };
+    job.rawSeen = 0;
+    job.pageIndex = 0;
+    job.pageCounted = false;
+    Runner.saveJob_(job);
+    return true;
   },
 
   pause_(job, config, reason) {
@@ -316,7 +347,7 @@ const Runner = {
       state: b.state, country: b.country, website_url: v.website_url, website_status: v.status,
       lead_priority: b.lead_priority, source: b.source, source_url: b.source_url,
       discovered_at: now, last_updated: now, lead_status: 'NEW',
-      find_contact_url: b.find_contact_url, verification_notes: v.notes,
+      find_contact_url: b.find_contact_url, verification_notes: Runner.notes_(b, v),
       social_links: (v.social_links || []).join(' '),
     };
   },
@@ -326,10 +357,14 @@ const Runner = {
       business_id: b.business_id, business_name: b.business_name, category: b.category,
       phone: b.phone, email: b.email, address: b.address, city: b.city, district: b.district,
       state: b.state, country: b.country, website_url: v.website_url || b.website_url,
-      website_status: v.status, verification_notes: v.notes, source: b.source, source_url: b.source_url,
+      website_status: v.status, verification_notes: Runner.notes_(b, v), source: b.source, source_url: b.source_url,
       discovered_at: now, last_updated: now, review_status: 'PENDING',
       find_contact_url: b.find_contact_url, social_links: (v.social_links || []).join(' '),
     };
+  },
+
+  notes_(b, v) {
+    return [b.enrichment_note, v.notes].filter(Boolean).join('; ');
   },
 
   summary_(t, finished, stopReason, jobLeft) {

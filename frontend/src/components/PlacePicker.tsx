@@ -19,7 +19,7 @@ export const PLACE_TYPE_LABELS: Record<PlaceOption["type"], string> = {
  * Type-to-search over every place in OpenStreetMap (via the backend, which
  * holds the Geoapify key). Calls onPick with the chosen place.
  */
-export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type a city, town, area, district or state…", autoFocus }: {
+export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any city, town, area, district or state in the world…", autoFocus }: {
   onPick: (place: PlaceOption) => void; pickedIds?: string[]; placeholder?: string; autoFocus?: boolean;
 }) {
   const [text, setText] = useState("");

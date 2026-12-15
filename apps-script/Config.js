@@ -69,6 +69,11 @@ const CONFIG = Object.freeze({
     USER_AGENT: 'USER_AGENT',
     ALLOWED_EMAILS: 'ALLOWED_EMAILS',     // set in a later phase
     GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID', // set in a later phase
+    OVERTURE_PROJECT_ID: 'OVERTURE_PROJECT_ID',             // Google Cloud project for BigQuery (Overture.js)
+    OVERTURE_ENABLED: 'OVERTURE_ENABLED',
+    OVERTURE_DISCOVERY: 'OVERTURE_DISCOVERY', // 'false': use Overture only to fill gaps, not to find businesses
+    OVERTURE_MAX_GB_PER_QUERY: 'OVERTURE_MAX_GB_PER_QUERY',
+    OVERTURE_MONTHLY_GB: 'OVERTURE_MONTHLY_GB',
   }),
 
   // Defaults written to Script Properties by setup() if missing
@@ -80,6 +85,8 @@ const CONFIG = Object.freeze({
     DAILY_CREDIT_BUDGET: '2500', // Geoapify free plan gives 3,000/day; keep a safety margin
     SEARCH_RADIUS_METERS: '10000', // used when a city has no boundary in OpenStreetMap
     USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
+    OVERTURE_MAX_GB_PER_QUERY: '20',
+    OVERTURE_MONTHLY_GB: '900', // BigQuery's free sandbox allows 1,024 GB a month
   }),
 
   // Sheet layouts. Columns are matched by header name, so order is flexible.
@@ -137,7 +144,8 @@ const CONFIG = Object.freeze({
       listColumns: {},
     },
     [SHEET_NAMES.INDEX]: {
-      columns: ['business_id', 'business_name', 'website_status', 'website_url', 'config_id', 'checked_at'],
+      // lat / lon added with Overture (appended): finds the same shop listed by both sources
+      columns: ['business_id', 'business_name', 'website_status', 'website_url', 'config_id', 'checked_at', 'lat', 'lon'],
       dateColumns: ['checked_at'],
       numberColumns: [],
       listColumns: {},

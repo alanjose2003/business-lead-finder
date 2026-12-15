@@ -21,9 +21,50 @@ Google can change these quotas at any time, so the system never promises continu
 | ⏹ Stop automatic schedule | Removes the triggers. Unfinished work is kept. |
 | ℹ Show automation status | Triggers, job in progress, credits used today |
 | ☎ Convert phone numbers to the new format | Rewrites phones already in Qualified Leads and Review Required (mobile 9082937498, landline 04842345678, several joined with ", ") and recalculates priority. Unreadable numbers are left as they are. Safe to run again. |
+| 7. Test Overture Maps | Read-only check of the Overture connection: query size (free dry run) and one small query near a known place. Changes no sheet. |
+| 🔎 Fill missing contacts from Overture Maps | Fills empty phone / email cells of existing rows (one query per town). A Qualified Lead still marked NEW for which Overture lists a real website moves to Review Required. Never overwrites a value. Safe to run again. |
 
 To change the schedule: edit `SCHEDULE` in **Project Settings → Script Properties**, then click **Start automatic schedule** again.
 The old trigger is replaced, never duplicated.
+
+## Overture Maps (extra phone / email / website source)
+
+Overture Maps is used two ways during every run:
+
+1. **Second source of businesses.** After the OpenStreetMap search of a
+   Search Config finishes, the same category and area are searched in
+   Overture (up to `max_results` more businesses, one BigQuery query).
+   Businesses that already list a real website are skipped (counted as
+   websites found). A shop that both sources list (similar name within
+   100 m) is checked only once. These rows have source "Overture Maps".
+2. **Filling gaps.** OpenStreetMap businesses that miss a phone, email or
+   website are looked up in Overture (one query per page, matched by name
+   within 150 m). It never replaces OpenStreetMap values. The source column
+   then says "OpenStreetMap (Geoapify) + Overture Maps" and the notes say
+   what was filled.
+
+`OVERTURE_DISCOVERY` = `false` keeps only use 2.
+
+Data: © Overture Maps Foundation, read from the free BigQuery public table
+`bigquery-public-data.overture_maps.place`.
+
+Setup (once):
+1. Google Cloud Console → pick your project (the one with the sign-in client)
+   → copy its **Project ID** from the dashboard.
+2. Open https://console.cloud.google.com/bigquery once with that project
+   selected. Without billing it runs as the free **BigQuery sandbox**
+   (no card, 1 TiB of queries a month).
+3. Apps Script → Project Settings → Script Properties → add
+   `OVERTURE_PROJECT_ID` = that Project ID.
+4. In the editor run `testOverture` and allow the new BigQuery permission.
+
+Limits (Script Properties, optional): `OVERTURE_MAX_GB_PER_QUERY` (default 20),
+`OVERTURE_MONTHLY_GB` (default 900). A query is sized first with a free dry run
+and skipped if it would pass either limit; the run carries on without it.
+`OVERTURE_ENABLED` = `false` turns Overture off.
+
+Foursquare is not used: its API terms forbid storing phone / email / website
+on free and pay-as-you-go plans.
 
 ## Updating code without losing anything
 
