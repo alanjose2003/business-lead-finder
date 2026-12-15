@@ -85,7 +85,7 @@ const CONFIG = Object.freeze({
     DAILY_CREDIT_BUDGET: '2500', // Geoapify free plan gives 3,000/day; keep a safety margin
     SEARCH_RADIUS_METERS: '10000', // used when a city has no boundary in OpenStreetMap
     USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
-    OVERTURE_MAX_GB_PER_QUERY: '20',
+    OVERTURE_MAX_GB_PER_QUERY: '100', // compared with BigQuery's worst-case estimate; real use is far lower
     OVERTURE_MONTHLY_GB: '900', // BigQuery's free sandbox allows 1,024 GB a month
   }),
 

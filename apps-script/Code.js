@@ -153,6 +153,7 @@ function testOverture() {
   Logger.log('Estimated size of one page query: ' + Overture.estimateGb(sample.lat, sample.lon) + ' GB (free dry run)');
 
   const rows = Overture.query_(Overture.pointsSql_([sample]), []).map(Overture.place_);
+  Logger.log('Real data read: ' + Overture.mb_(Overture.lastBytes) + ' MB');
   Logger.log('Overture places within ' + OVERTURE_MATCH_METERS + ' m: ' + rows.length);
   rows.slice(0, 10).forEach(function (p) {
     Logger.log('  ' + p.name + ' | phones ' + p.phones.join(', ') + ' | websites ' + p.websites.join(', ') +
@@ -178,7 +179,10 @@ function testOverture() {
       Logger.log('Search "' + config.category + '" in ' + config.locationLabel + ' (category pattern: ' + match.pattern + ')');
       Logger.log('Area: ' + (area.bbox ? 'bounding box' : 'circle of ' +
         Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000) + ' m (no bounding box saved)'));
+      Logger.log('Estimated size (worst case): ' + Overture.gb_(BigQuery.Jobs.query({ query: sql, useLegacySql: false,
+        parameterMode: 'NAMED', queryParameters: params, dryRun: true }, Settings.require(CONFIG.PROPS.OVERTURE_PROJECT_ID)).totalBytesProcessed) + ' GB');
       const found = Overture.query_(sql, params);
+      Logger.log('Real data read: ' + Overture.mb_(Overture.lastBytes) + ' MB');
       Logger.log('First ' + found.length + ' Overture businesses:');
       found.forEach(function (r) {
         const b = Overture.toBusiness_(Overture.place_(r), r, config);

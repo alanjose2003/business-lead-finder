@@ -58,7 +58,7 @@ Setup (once):
    `OVERTURE_PROJECT_ID` = that Project ID.
 4. In the editor run `testOverture` and allow the new BigQuery permission.
 
-Limits (Script Properties, optional): `OVERTURE_MAX_GB_PER_QUERY` (default 20),
+Limits (Script Properties, optional): `OVERTURE_MAX_GB_PER_QUERY` (default 100, compared with the worst-case estimate; real use is far lower because the table is sorted by location),
 `OVERTURE_MONTHLY_GB` (default 900). A query is sized first with a free dry run
 and skipped if it would pass either limit; the run carries on without it.
 `OVERTURE_ENABLED` = `false` turns Overture off.

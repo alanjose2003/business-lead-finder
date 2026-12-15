@@ -14,8 +14,11 @@
  * Apps Script reads it with the built-in BigQuery service. BigQuery's free
  * "sandbox" (no billing card) allows 1 TiB of query data per month, so:
  *   - every query is estimated first (a free "dry run"),
- *   - a query bigger than OVERTURE_MAX_GB_PER_QUERY is not run,
- *   - the month's total is capped by OVERTURE_MONTHLY_GB.
+ *   - a query whose estimate is over OVERTURE_MAX_GB_PER_QUERY is not run,
+ *   - the month's real total is capped by OVERTURE_MONTHLY_GB.
+ * The table is stored sorted by location, so a query of one area reads far
+ * less than the estimate (tested: estimate 19.8 GB, real use about 0.01 GB).
+ * The estimate is the worst case; the monthly total counts real use.
  *
  * Overture is only used to fill gaps: values found in OpenStreetMap are
  * never replaced. Any Overture problem is logged and the run carries on.
@@ -24,7 +27,7 @@
  *   OVERTURE_PROJECT_ID        your Google Cloud project ID (required to turn it on)
  *   OVERTURE_ENABLED           'false' turns it off (default on once the project ID is set)
  *   OVERTURE_DISCOVERY         'false' keeps only use 2 (filling gaps)
- *   OVERTURE_MAX_GB_PER_QUERY  default 20
+ *   OVERTURE_MAX_GB_PER_QUERY  default 100 (checked against the worst-case estimate)
  *   OVERTURE_MONTHLY_GB        default 900 (the free limit is 1,024)
  *
  * Data: © Overture Maps Foundation and its contributors.
@@ -526,7 +529,7 @@ const Overture = {
    */
   query_(sql, params) {
     const projectId = Settings.require('OVERTURE_PROJECT_ID');
-    const maxBytes = Settings.getNumber('OVERTURE_MAX_GB_PER_QUERY', 20) * 1073741824;
+    const maxBytes = Settings.getNumber('OVERTURE_MAX_GB_PER_QUERY', 100) * 1073741824;
     const request = {
       query: sql, useLegacySql: false, timeoutMs: 60000,
       maximumBytesBilled: String(Math.floor(maxBytes)),
@@ -539,7 +542,7 @@ const Overture = {
       throw new Error('Overture query would read ' + Overture.gb_(estimate) + ' GB, over the ' +
         Overture.gb_(maxBytes) + ' GB limit (OVERTURE_MAX_GB_PER_QUERY)');
     }
-    Overture.Usage.assertAvailable(estimate);
+    Overture.Usage.assertAvailable();
 
     let res = BigQuery.Jobs.query(request, projectId);
     const ref = res.jobReference || {};
@@ -549,7 +552,9 @@ const Overture = {
       Utilities.sleep(1000);
       res = BigQuery.Jobs.getQueryResults(projectId, ref.jobId, { location: ref.location, timeoutMs: 30000 });
     }
-    Overture.Usage.add(Number(res.totalBytesProcessed || estimate));
+    Overture.lastBytes = Number(res.totalBytesProcessed || estimate);
+    Overture.lastEstimate = estimate;
+    Overture.Usage.add(Overture.lastBytes);
 
     const fields = ((res.schema && res.schema.fields) || []).map(function (f) { return f.name; });
     let rows = res.rows || [];
@@ -575,6 +580,10 @@ const Overture = {
     return Overture.gb_(Number(dry.totalBytesProcessed || 0));
   },
 
+  mb_(bytes) {
+    return Math.round(Number(bytes || 0) / 1048576 * 10) / 10;
+  },
+
   gb_(bytes) {
     return Math.round(bytes / 1073741824 * 100) / 100;
   },
@@ -594,9 +603,10 @@ const Overture = {
       data.bytes += bytes;
       PropertiesService.getScriptProperties().setProperty(Overture.Usage.KEY, JSON.stringify(data));
     },
-    assertAvailable(bytes) {
+    /** Real use so far this month must be under the limit. */
+    assertAvailable() {
       const limit = Settings.getNumber('OVERTURE_MONTHLY_GB', 900) * 1073741824;
-      if (Overture.Usage.read_().bytes + bytes > limit) {
+      if (Overture.Usage.read_().bytes >= limit) {
         throw new Error('Monthly Overture limit reached (' + Overture.Usage.usedGb() +
           ' GB used of ' + Overture.gb_(limit) + ' GB, OVERTURE_MONTHLY_GB). Resumes next month.');
       }
