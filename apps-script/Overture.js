@@ -3,9 +3,10 @@
  * ---------------------------------------------------------------
  * Overture Maps (https://overturemaps.org) is a free, open map dataset.
  * It is used two ways:
- *   1. Second source of businesses: after the OpenStreetMap search of a
- *      Search Config, the same category and area are searched in Overture
- *      (up to max_results more). The same shop found by both is skipped.
+ *   1. Source of businesses. For searches made with the category list
+ *      (Categories.js) Overture is searched FIRST for each subcategory, then
+ *      OpenStreetMap. For older free-text searches it runs after
+ *      OpenStreetMap. The same shop found by both is skipped.
  *   2. Fills in missing phone numbers, emails, websites and social links of
  *      OpenStreetMap businesses.
  *
@@ -64,39 +65,74 @@ const Overture = {
    * The result is cached for 6 hours, so a run that is resumed later does
    * not pay for the query again.
    */
-  searchArea(config, cursor) {
-    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId);
-    const cached = Overture.cacheGet_(key);
+  searchArea(config, cursor, options) {
+    const opts = options || {};
+    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId + '|' + Util.str(cursor && cursor.sub));
+    const cached = opts.noCache ? null : Overture.cacheGet_(key);
     if (cached) return cached;
 
-    const page = { businesses: [], rawCount: 0, done: true, websitesSkipped: 0,
-      nextCursor: { source: 'overture', key: cursor && cursor.key, done: true }, debug: {} };
-    const match = BusinessDiscovery.overturePattern(config);
-    if (!match) { page.debug.note = 'category too short to search Overture'; return page; }
+    const page = { businesses: [], rawCount: 0, done: true, websitesSkipped: 0, websitePlaces: [],
+      nextCursor: { source: 'overture', key: cursor && cursor.key, sub: cursor && cursor.sub, done: true }, debug: {} };
+    const target = BusinessDiscovery.target(config, cursor);
+    if (!target.overture) { page.debug.note = 'category too short to search Overture'; return page; }
 
     const area = GeoapifyProvider.resolveArea(config);
-    const sql = Overture.areaSql_(area, match, config.maxResults);
-    const rows = Overture.query_(sql, [
-      { name: 'pattern', parameterType: { type: 'STRING' }, parameterValue: { value: match.pattern } },
-    ]);
+    const sql = Overture.areaSql_(area, opts.limit || config.maxResults, config.radiusMeters);
+    const rows = Overture.query_(sql, Overture.targetParams_(target.overture));
     page.rawCount = rows.length;
     rows.forEach(function (r) {
-      const b = Overture.toBusiness_(Overture.place_(r), r, config);
+      const b = Overture.toBusiness_(Overture.place_(r), r, config, target);
       if (!b) return;
-      if (b.website_url) { page.websitesSkipped++; return; }
+      if (b.website_url) {
+        page.websitesSkipped++;
+        page.websitePlaces.push({ business_id: b.business_id, business_name: b.business_name,
+          website_url: b.website_url, lat: b.lat, lon: b.lon });
+        return;
+      }
       page.businesses.push(b);
     });
-    page.debug = { filter: area.bbox ? 'bounding box of ' + area.name : 'circle around ' + area.name,
-      pattern: match.pattern, rows: rows.length };
-    Overture.cachePut_(key, page);
+    page.debug = {
+      filter: config.radiusMeters ? config.radiusMeters + ' m around ' + area.name
+        : area.bbox ? 'bounding box of ' + area.name : 'circle around ' + area.name,
+      categories: target.overture.ids, idPattern: target.overture.idPattern,
+      names: target.overture.names, rows: rows.length, mb: Overture.mb_(Overture.lastBytes),
+    };
+    if (!opts.noCache) Overture.cachePut_(key, page);
     return page;
   },
 
-  /** Numbers are written into the SQL (safe); the category pattern is a query parameter. */
-  areaSql_(area, match, limit) {
-    const radius = Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
+  /**
+   * Query parameters for one search target. Never empty arrays (BigQuery
+   * needs a type for them): '-' is a value that no category has.
+   */
+  targetParams_(t) {
+    const list = function (name, values) {
+      const v = values && values.length ? values : ['-'];
+      return { name: name, parameterType: { type: 'ARRAY', arrayType: { type: 'STRING' } },
+        parameterValue: { arrayValues: v.map(function (x) { return { value: String(x) }; }) } };
+    };
+    const text = function (name, value) {
+      return { name: name, parameterType: { type: 'STRING' }, parameterValue: { value: String(value) } };
+    };
+    return [
+      list('ids', t.ids),
+      text('idre', t.idPattern || '^-$'),
+      text('names', t.names || ''),
+      list('scope', t.scope),
+      { name: 'anyscope', parameterType: { type: 'BOOL' }, parameterValue: { value: t.anyScope ? 'true' : 'false' } },
+    ];
+  },
+
+  /**
+   * Numbers are written into the SQL (safe); all category and name values
+   * are query parameters. radiusMeters: search a circle of that size around
+   * the place's centre instead of its bounding box.
+   */
+  areaSql_(area, limit, radiusMeters) {
+    const radius = Number(radiusMeters) > 0 ? Number(radiusMeters)
+      : Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
     const lat = Number(area.lat), lon = Number(area.lon);
-    let box = area.bbox;
+    let box = Number(radiusMeters) > 0 ? null : area.bbox;
     let circle = '';
     if (!box) {
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Area has no coordinates: ' + area.name);
@@ -107,19 +143,22 @@ const Overture = {
         lat.toFixed(7) + '), ' + Math.round(radius) + ')\n';
     }
     const n = Math.max(1, Math.min(Util.int(limit, 100), CONFIG.MAX_RESULTS_LIMIT));
+    const cat = "LOWER(IFNULL(p.taxonomy.primary, ''))";
     return 'SELECT ' + Overture.COLUMNS_ + ', p.taxonomy.primary AS category\n' +
       'FROM ' + OVERTURE_TABLE + ' p\n' +
       'WHERE ST_INTERSECTSBOX(p.geometry, ' + box.map(function (v) { return Number(v).toFixed(7); }).join(', ') + ')\n' +
       circle +
-      "  AND (REGEXP_CONTAINS(LOWER(IFNULL(p.taxonomy.primary, '')), @pattern)" +
-      (match.names ? " OR REGEXP_CONTAINS(LOWER(IFNULL(p.names.primary, '')), @pattern)" : '') + ')\n' +
+      '  AND (' + cat + ' IN UNNEST(@ids)\n' +
+      '    OR REGEXP_CONTAINS(' + cat + ', @idre)\n' +
+      "    OR (@names != '' AND REGEXP_CONTAINS(LOWER(IFNULL(p.names.primary, '')), @names)\n" +
+      '        AND (@anyscope OR ' + cat + ' IN UNNEST(@scope))))\n' +
       '  AND (p.confidence IS NULL OR p.confidence >= 0.5)\n' +
       'ORDER BY p.id\n' +
       'LIMIT ' + n;
   },
 
   /** One Overture place → our standard business object (like GeoapifyProvider.normalize_). */
-  toBusiness_(p, r, config) {
+  toBusiness_(p, r, config, target) {
     if (!p.id || !GeoapifyProvider.isRealName_(p.name)) return null;
     const b = { phone: '', email: '', website_url: '', social_links: [], source: '' };
     Overture.merge_(b, p);
@@ -129,7 +168,9 @@ const Overture = {
     return {
       business_id: 'overture:' + p.id,
       business_name: p.name,
-      category: config.category,
+      category: target && target.fromList ? target.sub : config.category,
+      main_category: (target && target.main) || '',
+      subcategory: (target && target.sub) || '',
       phone: b.phone,
       phone_from_overture: Boolean(b.phone),
       email: b.email,
@@ -539,8 +580,10 @@ const Overture = {
     const dry = BigQuery.Jobs.query(Object.assign({}, request, { dryRun: true }), projectId);
     const estimate = Number(dry.totalBytesProcessed || 0);
     if (estimate > maxBytes) {
-      throw new Error('Overture query would read ' + Overture.gb_(estimate) + ' GB, over the ' +
+      const error = new Error('Overture query would read ' + Overture.gb_(estimate) + ' GB, over the ' +
         Overture.gb_(maxBytes) + ' GB limit (OVERTURE_MAX_GB_PER_QUERY)');
+      error.skipStep = true; // retrying cannot help: skip this Overture step
+      throw error;
     }
     Overture.Usage.assertAvailable();
 
@@ -607,8 +650,10 @@ const Overture = {
     assertAvailable() {
       const limit = Settings.getNumber('OVERTURE_MONTHLY_GB', 900) * 1073741824;
       if (Overture.Usage.read_().bytes >= limit) {
-        throw new Error('Monthly Overture limit reached (' + Overture.Usage.usedGb() +
+        const error = new Error('Monthly Overture limit reached (' + Overture.Usage.usedGb() +
           ' GB used of ' + Overture.gb_(limit) + ' GB, OVERTURE_MONTHLY_GB). Resumes next month.');
+        error.skipStep = true;
+        throw error;
       }
     },
   },

@@ -120,6 +120,12 @@ function RunDetails({ e }: { e: ExecutionLog }) {
         <span className="text-slate-500">Run ID</span><span className="font-mono text-xs">{e.execution_id}</span>
         <span className="text-slate-500">Search ID</span><span className="font-mono text-xs">{e.config_id || "—"}</span>
       </div>
+      {e.category_breakdown && (
+        <div>
+          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Results per business type</div>
+          <pre className="whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 font-sans text-xs leading-5 text-slate-700">{e.category_breakdown}</pre>
+        </div>
+      )}
       {e.error_message
         ? <p className="whitespace-pre-wrap rounded-lg bg-red-50 px-3 py-2 text-red-700">{e.error_message}</p>
         : <p className="text-slate-500">No errors.</p>}

@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "./api";
-import type { Settings } from "./types";
+import type { CategoryCatalog, Settings } from "./types";
 import { showError } from "../components/ui";
 
 export function useSettingsQuery() {
@@ -13,5 +13,14 @@ export function useRunNow() {
     mutationFn: () => api<{ queued: boolean; message: string }>("runNow"),
     onSuccess: (r) => toast.success(r.message),
     onError: showError,
+  });
+}
+
+/** The 10 main categories and their subcategories (fixed list from the backend). */
+export function useCategories() {
+  return useQuery({
+    queryKey: ["categories"],
+    queryFn: () => api<CategoryCatalog>("listCategories"),
+    staleTime: Infinity,
   });
 }

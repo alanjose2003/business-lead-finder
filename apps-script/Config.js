@@ -27,6 +27,8 @@ const CONFIG = Object.freeze({
   DEFAULT_COUNTRY: 'India',
   DEFAULT_MAX_RESULTS: 100,
   MAX_RESULTS_LIMIT: 500,
+  MIN_RADIUS_METERS: 500,
+  MAX_RADIUS_METERS: 50000,
 
   SHEETS: SHEET_NAMES,
 
@@ -98,8 +100,10 @@ const CONFIG = Object.freeze({
         'lead_priority', 'source', 'source_url', 'discovered_at', 'last_updated', 'lead_status',
         // Added in Phase 4 (appended, so existing data is not moved):
         'find_contact_url', 'verification_notes', 'social_links',
+        // Added with the category list (appended; "source" is the discovery source):
+        'main_category', 'subcategory', 'search_location', 'latitude', 'longitude', 'last_verified',
       ],
-      dateColumns: ['discovered_at', 'last_updated'],
+      dateColumns: ['discovered_at', 'last_updated', 'last_verified'],
       numberColumns: [],
       listColumns: {
         lead_status: ['NEW', 'CONTACTED', 'FOLLOW_UP', 'INTERESTED', 'NOT_INTERESTED', 'CONVERTED', 'INVALID'],
@@ -113,8 +117,10 @@ const CONFIG = Object.freeze({
         'verification_notes', 'source', 'source_url', 'discovered_at', 'last_updated', 'review_status',
         // Added in Phase 4:
         'find_contact_url', 'social_links',
+        // Added with the category list:
+        'main_category', 'subcategory', 'search_location', 'latitude', 'longitude', 'last_verified',
       ],
-      dateColumns: ['discovered_at', 'last_updated'],
+      dateColumns: ['discovered_at', 'last_updated', 'last_verified'],
       numberColumns: [],
       listColumns: {
         review_status: ['PENDING', 'CONFIRMED_NO_WEBSITE', 'HAS_WEBSITE', 'DISCARDED'],
@@ -124,9 +130,11 @@ const CONFIG = Object.freeze({
       columns: [
         'config_id', 'business_category', 'target_city', 'target_district', 'target_state',
         'country', 'search_keywords', 'max_results', 'enabled', 'last_executed', 'next_execution',
+        // Added with the category list (names from Categories.js, comma-separated):
+        'main_categories', 'subcategories', 'radius_meters',
       ],
       dateColumns: ['last_executed', 'next_execution'],
-      numberColumns: ['max_results'],
+      numberColumns: ['max_results', 'radius_meters'],
       listColumns: { enabled: ['TRUE', 'FALSE'] },
     },
     [SHEET_NAMES.LOGS]: {
@@ -135,6 +143,7 @@ const CONFIG = Object.freeze({
         'total_discovered', 'total_processed', 'websites_found', 'no_website_found',
         'review_required', 'new_leads_inserted', 'duplicates_skipped', 'failed_records',
         'execution_status', 'config_id', 'error_message',
+        'category_breakdown', // added with the category list: results per subcategory and source
       ],
       dateColumns: ['execution_start', 'execution_end'],
       numberColumns: [
@@ -323,7 +332,13 @@ const ConfigurationManager = {
 
   validate(config) {
     const errors = [];
-    if (!config.category) errors.push('business_category is empty');
+    if (!config.category && !config.subcategories.length) errors.push('choose categories, or type a business_category');
+    if (config.unknownCategories.length) {
+      errors.push('unknown categories: ' + config.unknownCategories.join(', ') + ' (use the names from the dashboard list)');
+    }
+    if (config.radiusMeters && (config.radiusMeters < CONFIG.MIN_RADIUS_METERS || config.radiusMeters > CONFIG.MAX_RADIUS_METERS)) {
+      errors.push('radius_meters must be empty or between ' + CONFIG.MIN_RADIUS_METERS + ' and ' + CONFIG.MAX_RADIUS_METERS);
+    }
     if (!config.city && !config.district && !config.state) {
       errors.push('set at least one of target_city, target_district or target_state');
     }
@@ -347,7 +362,16 @@ const ConfigurationManager = {
       enabled: Util.bool(row.enabled),
       lastExecuted: Util.date(row.last_executed),
       nextExecution: Util.date(row.next_execution),
+      radiusMeters: Math.max(Util.int(row.radius_meters, 0), 0),
     };
+    // Category list (main_categories / subcategories columns). Empty: the
+    // free-text business_category is searched, as before.
+    const selection = Categories.expand(row.main_categories, row.subcategories);
+    config.mainCategories = selection.mains;
+    config.subcategories = selection.subs;
+    config.allCategories = selection.all;
+    config.unknownCategories = selection.unknown;
+    if (selection.subs.length) config.category = Categories.label(selection); // always matches the list
     config.locationLabel = [config.city, config.district, config.state, config.country]
       .filter(Boolean).join(', ');
     config.errors = ConfigurationManager.validate(config);

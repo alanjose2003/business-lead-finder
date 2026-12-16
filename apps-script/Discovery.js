@@ -94,6 +94,38 @@ const BusinessDiscovery = {
   },
 
   /**
+   * What to search for this step:
+   *   { main, sub, label, osm: { keys, exact, names, broad }, overture: { ids, idPattern, names, scope, anyScope } }
+   * cursor.sub (a subcategory id from Categories.js) uses the category list;
+   * without it the free-text business_category is used, as before.
+   */
+  target(config, cursor) {
+    const subId = cursor && cursor.sub;
+    if (subId) {
+      const f = Categories.find(subId);
+      if (!f) throw new Error('Unknown subcategory "' + subId + '"');
+      const ov = f.sub.overture;
+      return {
+        main: f.main.name, sub: f.sub.name, label: f.sub.name, fromList: true,
+        osm: { keys: f.sub.osm.keys, exact: f.sub.osm.exact || [], names: f.sub.osm.names || '', broad: false },
+        overture: { ids: ov.ids, idPattern: ov.idPattern || '', names: ov.names || '',
+          scope: ov.scope || [], anyScope: !(ov.scope && ov.scope.length) },
+      };
+    }
+    // Free-text category (rows made before the category list existed)
+    const guess = Categories.classifyText(config.category);
+    const resolved = BusinessDiscovery.resolveCategories(config.category);
+    const match = BusinessDiscovery.overturePattern(config);
+    return {
+      main: guess.main, sub: guess.sub, label: config.category,
+      osm: { keys: resolved.categories, exact: [], names: '', broad: resolved.broad },
+      overture: match
+        ? { ids: [], idPattern: match.pattern, names: match.names ? match.pattern : '', scope: [], anyScope: true }
+        : null,
+    };
+  },
+
+  /**
    * Regular expression (RE2, lower case) for Overture's category names, e.g.
    * "coffee_shop". { pattern, names: true } when it should also match
    * business names (own categories that are not one of the suggestions).
@@ -177,36 +209,49 @@ const GeoapifyProvider = {
    */
   searchPage(config, cursor, pageSize) {
     const area = GeoapifyProvider.resolveArea(config);
-    const resolved = BusinessDiscovery.resolveCategories(config.category);
-    const state = cursor || { offset: 0, mode: 'place' };
+    const target = BusinessDiscovery.target(config, cursor);
+    const sub = cursor && cursor.sub;
+    // A radius set on the search: a circle around the place. Otherwise the place's boundary.
+    const state = cursor && cursor.mode ? cursor : { offset: 0, mode: config.radiusMeters ? 'circle' : 'place' };
     const limit = Math.max(1, Math.min(pageSize || 100, 500));
-    const radius = Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
+    const radius = config.radiusMeters || Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
 
     const filter = state.mode === 'circle'
       ? 'circle:' + area.lon + ',' + area.lat + ',' + radius
       : 'place:' + area.placeId;
 
     const json = GeoapifyProvider.call_('/v2/places', {
-      categories: resolved.categories.join(','),
+      categories: target.osm.keys.join(','),
       filter: filter,
       limit: limit,
-      offset: state.offset,
+      offset: state.offset || 0,
       lang: 'en',
     }, 'Geoapify places search', Math.ceil(limit / 20));
 
     const features = (json && json.features) || [];
     CreditTracker.add(Math.max(1, Math.ceil(features.length / 20)));
 
-    if (features.length === 0 && state.offset === 0 && state.mode === 'place') {
-      return GeoapifyProvider.searchPage(config, { offset: 0, mode: 'circle' }, pageSize);
+    if (features.length === 0 && !state.offset && state.mode === 'place') {
+      return GeoapifyProvider.searchPage(config, { source: 'osm', sub: sub, offset: 0, mode: 'circle' }, pageSize);
     }
 
     let businesses = features
-      .map(function (f) { return GeoapifyProvider.normalize_(f, config); })
+      .map(function (f) { return GeoapifyProvider.normalize_(f, config, target); })
       .filter(Boolean);
+    const found = businesses.length;
+
+    // Subcategories without an exact OpenStreetMap category: keep matching names only
+    if (target.osm.names) {
+      const re = new RegExp(target.osm.names, 'i');
+      const exact = target.osm.exact;
+      businesses = businesses.filter(function (b) {
+        const exactHit = (b.osm_categories || []).some(function (c) { return exact.indexOf(c) !== -1; });
+        return exactHit || re.test(b.business_name);
+      });
+    }
 
     // With the broad fallback category, keep only names that contain a keyword
-    if (resolved.broad && config.keywords.length) {
+    if (target.osm.broad && config.keywords.length) {
       const words = config.keywords.map(function (k) { return k.toLowerCase(); });
       businesses = businesses.filter(function (b) {
         const name = b.business_name.toLowerCase();
@@ -219,10 +264,12 @@ const GeoapifyProvider = {
       businesses: businesses,
       rawCount: features.length,
       done: features.length < limit,
-      nextCursor: { offset: state.offset + features.length, mode: state.mode },
+      nextCursor: { source: 'osm', sub: sub, offset: (state.offset || 0) + features.length, mode: state.mode },
       debug: {
         filter: state.mode === 'circle' ? filter : 'place boundary of ' + area.name,
-        categories: resolved.categories,
+        categories: target.osm.keys,
+        nameFilter: target.osm.names || '',
+        keptAfterNameFilter: businesses.length + ' of ' + found,
         propertyKeys: Object.keys(firstProps),
         rawKeys: Object.keys((firstProps.datasource && firstProps.datasource.raw) || {}),
       },
@@ -262,7 +309,7 @@ const GeoapifyProvider = {
   },
 
   /** Converts one Geoapify feature into our standard business object. */
-  normalize_(feature, config) {
+  normalize_(feature, config, target) {
     const p = (feature && feature.properties) || {};
     const raw = (p.datasource && p.datasource.raw) || {};
     // Use the first candidate that looks like a real name (at least 2 letters).
@@ -280,10 +327,14 @@ const GeoapifyProvider = {
       : 'https://www.openstreetmap.org/?mlat=' + p.lat + '&mlon=' + p.lon + '#map=19/' + p.lat + '/' + p.lon;
     const contact = p.contact || {};
 
+    const t = target || {};
     return {
       business_id: businessId,
       business_name: name,
-      category: config.category,
+      category: t.fromList ? t.sub : config.category,
+      main_category: t.main || '',
+      subcategory: t.sub || '',
+      osm_categories: Array.isArray(p.categories) ? p.categories : [],
       phone: GeoapifyProvider.phones_(p, raw, ''),
       email: Util.firstNonEmpty(contact.email, raw.email, raw['contact:email']),
       address: Util.firstNonEmpty(p.formatted,
@@ -382,6 +433,77 @@ const CreditTracker = {
         ' used). Work continues automatically after midnight UTC (5:30 AM IST).');
       error.budgetExhausted = true;
       throw error;
+    }
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* CategoryTester: live check of one main category, writes nothing     */
+/* ------------------------------------------------------------------ */
+// For each subcategory: one small Overture query (about 0.01 GB of the free
+// BigQuery allowance) and one Geoapify page of 20 (1 credit). Nothing is
+// written to the sheets. Real results only: an empty result is reported
+// as 0, never filled in.
+const CategoryTester = {
+  run(config, mainId, deadlineMs) {
+    const main = CATEGORY_CATALOG.find(function (m) { return m.id === mainId; });
+    if (!main) throw new Error('Unknown main category "' + mainId + '"');
+    const results = [];
+    const subs = main.subs;
+    for (let i = 0; i < subs.length; i++) {
+      const sub = subs[i];
+      if (deadlineMs && Date.now() > deadlineMs) {
+        results.push({ sub: sub.id, name: sub.name, skipped: 'not tested: time limit reached, test this category again' });
+        continue;
+      }
+      results.push({
+        sub: sub.id, name: sub.name,
+        overture: CategoryTester.overture_(config, sub),
+        osm: CategoryTester.osm_(config, sub),
+      });
+    }
+    return {
+      main: main.id, name: main.name, location: config.locationLabel,
+      radius_meters: config.radiusMeters || 0, results: results,
+    };
+  },
+
+  overture_(config, sub) {
+    if (!Overture.enabled()) return { ok: false, error: 'Overture is off (set OVERTURE_PROJECT_ID)' };
+    try {
+      const page = Overture.searchArea(config, { source: 'overture', key: 'test', sub: sub.id }, { noCache: true, limit: 20 });
+      console.log('TEST ' + sub.name + ' / Overture: ' + page.rawCount + ' rows, ' + page.websitesSkipped +
+        ' with website, ' + Overture.mb_(Overture.lastBytes) + ' MB');
+      return {
+        ok: true, rows: page.rawCount, with_website: page.websitesSkipped, candidates: page.businesses.length,
+        with_phone: page.businesses.filter(function (b) { return Util.str(b.phone); }).length,
+        mb: Overture.mb_(Overture.lastBytes),
+        samples: page.businesses.slice(0, 5).map(function (b) {
+          return { name: b.business_name, phone: b.phone || '', note: b.enrichment_note || '' };
+        }),
+      };
+    } catch (err) {
+      console.error('TEST ' + sub.name + ' / Overture failed: ' + err.message);
+      return { ok: false, error: Http.redact(err.message) };
+    }
+  },
+
+  osm_(config, sub) {
+    try {
+      const page = GeoapifyProvider.searchPage(config, { source: 'osm', sub: sub.id }, 20);
+      console.log('TEST ' + sub.name + ' / OSM: ' + page.rawCount + ' rows, kept ' + page.businesses.length);
+      return {
+        ok: true, rows: page.rawCount, candidates: page.businesses.length,
+        with_website: page.businesses.filter(function (b) { return Util.str(b.website_url); }).length,
+        with_phone: page.businesses.filter(function (b) { return Util.str(b.phone); }).length,
+        name_filter: sub.osm.names || '',
+        samples: page.businesses.slice(0, 5).map(function (b) {
+          return { name: b.business_name, phone: b.phone || '', note: (b.osm_categories || []).slice(0, 2).join(', ') };
+        }),
+      };
+    } catch (err) {
+      console.error('TEST ' + sub.name + ' / OSM failed: ' + err.message);
+      return { ok: false, error: Http.redact(err.message) };
     }
   },
 };

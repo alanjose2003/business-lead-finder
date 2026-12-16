@@ -23,6 +23,7 @@ Google can change these quotas at any time, so the system never promises continu
 | ☎ Convert phone numbers to the new format | Rewrites phones already in Qualified Leads and Review Required (mobile 9082937498, landline 04842345678, several joined with ", ") and recalculates priority. Unreadable numbers are left as they are. Safe to run again. |
 | 7. Test Overture Maps | Read-only check of the Overture connection: query size (free dry run) and one small query near a known place. Changes no sheet. |
 | 🔎 Fill missing contacts from Overture Maps | Fills empty phone / email cells of existing rows (one query per town). A Qualified Lead still marked NEW for which Overture lists a real website moves to Review Required. Never overwrites a value. Safe to run again. |
+| 8. Test categories | Live, read-only test of the 10 main categories on the place of the first enabled Search Config: each subcategory searched once in Overture and OpenStreetMap. Stops before 6 minutes; run again to continue. See [categories.md](categories.md). |
 
 To change the schedule: edit `SCHEDULE` in **Project Settings → Script Properties**, then click **Start automatic schedule** again.
 The old trigger is replaced, never duplicated.
@@ -95,7 +96,7 @@ git push
 |---|---|
 | Qualified Leads | NO_WEBSITE_FOUND businesses. Type a phone number (from the `find_contact_url` link) to update `lead_priority` automatically. |
 | Review Required | NOT_VERIFIED businesses, with `verification_notes` explaining why |
-| Search Config | One row per category and location. Set `enabled` to TRUE. |
+| Search Config | One row per search: business types (`main_categories`, `subcategories`, or a typed `business_category`), location, optional `radius_meters`. Set `enabled` to TRUE. See [categories.md](categories.md). |
 | Execution Logs | One row per job: counts, status and errors |
 | Processed Index (hidden) | Every business already checked, so it is never checked twice. Do not edit. |
 

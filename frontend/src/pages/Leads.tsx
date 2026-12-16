@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import type { Lead, ListParams, Paged } from "../lib/types";
 import { downloadText, formatDate, humanize, safeUrl, splitLinks, splitPhones } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
+import { useCategories } from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState, ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
@@ -21,6 +22,9 @@ export default function Leads() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [mainCategory, setMainCategory] = useState("");
+  const [subcategory, setSubcategory] = useState("");
+  const catalog = useCategories();
   const [city, setCity] = useState("");
   const [priority, setPriority] = useState("");
   const [status, setStatus] = useState("");
@@ -31,9 +35,9 @@ export default function Leads() {
   const debouncedSearch = useDebounced(search, 400);
 
   // Any filter change goes back to page 1
-  useEffect(() => { setPage(1); }, [debouncedSearch, category, city, priority, status, sortBy, sortDir]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, category, mainCategory, subcategory, city, priority, status, sortBy, sortDir]);
 
-  const filters: ListParams = { search: debouncedSearch.trim(), category, city, priority, status };
+  const filters: ListParams = { search: debouncedSearch.trim(), category, main_category: mainCategory, subcategory, city, priority, status };
   const params: ListParams = { ...filters, sortBy, sortDir, page, pageSize: PAGE_SIZE };
 
   const q = useQuery({
@@ -52,8 +56,13 @@ export default function Leads() {
   });
 
   const facets = q.data?.facets;
-  const hasFilters = Boolean(search || category || city || priority || status);
-  const clearFilters = () => { setSearch(""); setCategory(""); setCity(""); setPriority(""); setStatus(""); };
+  const hasFilters = Boolean(search || category || mainCategory || subcategory || city || priority || status);
+  const clearFilters = () => { setSearch(""); setCategory(""); setMainCategory(""); setSubcategory(""); setCity(""); setPriority(""); setStatus(""); };
+  // Main categories: the fixed list; subcategories: only those of the chosen main category
+  const mainOptions = catalog.data?.mains.map(m => m.name) ?? facets?.main_categories ?? [];
+  const subOptions = mainCategory
+    ? catalog.data?.mains.find(m => m.name === mainCategory)?.subs.map(s => s.name) ?? []
+    : catalog.data?.mains.flatMap(m => m.subs.map(s => s.name)) ?? facets?.subcategories ?? [];
 
   const toggleSort = (key: SortKey) => {
     if (sortBy === key) setSortDir(d => (d === "asc" ? "desc" : "asc"));
@@ -89,13 +98,21 @@ export default function Leads() {
       />
 
       <Card className="mb-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_1fr_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input className="pl-9" placeholder="Search name, phone, address…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search leads" />
           </div>
-          <Select value={category} onChange={e => setCategory(e.target.value)} aria-label="Category">
-            <option value="">All categories</option>
+          <Select value={mainCategory} onChange={e => { setMainCategory(e.target.value); setSubcategory(""); }} aria-label="Main category">
+            <option value="">All main categories</option>
+            {mainOptions.map(c => <option key={c} value={c}>{c}</option>)}
+          </Select>
+          <Select value={subcategory} onChange={e => setSubcategory(e.target.value)} aria-label="Subcategory">
+            <option value="">All subcategories</option>
+            {subOptions.map(c => <option key={c} value={c}>{c}</option>)}
+          </Select>
+          <Select value={category} onChange={e => setCategory(e.target.value)} aria-label="Category as searched">
+            <option value="">Any search category</option>
             {facets?.categories.map(c => <option key={c} value={c}>{c}</option>)}
           </Select>
           <Select value={city} onChange={e => setCity(e.target.value)} aria-label="City">
@@ -141,7 +158,10 @@ export default function Leads() {
                   {q.data.items.map(lead => (
                     <tr key={lead.business_id} onClick={() => setSelected(lead)} className="cursor-pointer hover:bg-indigo-50/40">
                       <td className="max-w-64 truncate px-4 py-3 font-medium text-slate-900">{lead.business_name}</td>
-                      <td className="max-w-48 truncate px-4 py-3 text-slate-600">{lead.category || "—"}</td>
+                      <td className="max-w-48 px-4 py-3 text-slate-600">
+                        <div className="truncate">{lead.subcategory || lead.category || "—"}</div>
+                        {lead.main_category && <div className="truncate text-xs text-slate-400">{lead.main_category}</div>}
+                      </td>
                       <td className="px-4 py-3 text-slate-600">{lead.city || "—"}</td>
                       <td className="px-4 py-3 text-slate-600">
                         {lead.phone ? splitPhones(lead.phone).map(n => <div key={n} className="whitespace-nowrap">{n}</div>) : <span className="text-slate-400">—</span>}
@@ -164,7 +184,7 @@ export default function Leads() {
                       <span className="font-medium text-slate-900">{lead.business_name}</span>
                       <PriorityBadge value={lead.lead_priority} />
                     </div>
-                    <div className="mt-1 text-xs text-slate-500">{[lead.category, lead.city].filter(Boolean).join(" · ")}</div>
+                    <div className="mt-1 text-xs text-slate-500">{[lead.subcategory || lead.category, lead.city].filter(Boolean).join(" · ")}</div>
                     <div className="mt-2 flex items-center justify-between text-xs">
                       <span className="text-slate-600">{lead.phone || "No phone yet"}</span>
                       <StatusBadge value={lead.lead_status} />
@@ -288,6 +308,11 @@ function LeadDrawer({ lead, statuses, onClose, onSaved }: {
           <Detail label="Address">{address}</Detail>
           <Detail label="Country">{lead.country}</Detail>
           <Detail label="Website status">{humanize(lead.website_status)}</Detail>
+          <Detail label="Main category">{lead.main_category}</Detail>
+          <Detail label="Subcategory">{lead.subcategory}</Detail>
+          <Detail label="Searched in">{lead.search_location}</Detail>
+          <Detail label="Coordinates">{lead.latitude !== undefined && lead.latitude !== "" && lead.longitude !== undefined && lead.longitude !== "" ? `${lead.latitude}, ${lead.longitude}` : ""}</Detail>
+          <Detail label="Last verified">{lead.last_verified ? formatDate(lead.last_verified) : ""}</Detail>
           <Detail label="Social links">
             {socials.length > 0 && (
               <ul className="space-y-1">
@@ -296,7 +321,7 @@ function LeadDrawer({ lead, statuses, onClose, onSaved }: {
             )}
           </Detail>
           <Detail label="Verification notes"><span className="whitespace-pre-wrap text-slate-600">{lead.verification_notes}</span></Detail>
-          <Detail label="Source">{lead.source}</Detail>
+          <Detail label="Discovery source">{lead.source}</Detail>
           <Detail label="Discovered">{formatDate(lead.discovered_at)}</Detail>
           <Detail label="Last updated">{formatDate(lead.last_updated)}</Detail>
           <Detail label="ID"><span className="font-mono text-xs text-slate-500">{lead.business_id}</span></Detail>

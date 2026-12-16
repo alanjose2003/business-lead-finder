@@ -6,6 +6,9 @@ export type Lead = {
   website_status: string; lead_priority: Priority; source: string; source_url: string;
   discovered_at: string; last_updated: string; lead_status: string; find_contact_url: string;
   verification_notes: string; social_links: string;
+  // Added with the category list (empty on older leads)
+  main_category?: string; subcategory?: string; search_location?: string;
+  latitude?: number | ""; longitude?: number | ""; last_verified?: string;
 };
 
 export type ReviewItem = Omit<Lead, "lead_priority" | "lead_status"> & { review_status: string };
@@ -14,6 +17,28 @@ export type SearchConfig = {
   config_id: string; business_category: string; target_city: string; target_district: string;
   target_state: string; country: string; search_keywords: string; max_results: number; enabled: boolean;
   last_executed: string | null; next_execution: string | null; errors: string[];
+  /** Category list (Categories.js). Empty subcategories: a free-text business_category search. */
+  all_categories: boolean; main_categories: string[]; subcategories: string[];
+  /** 0 = the place's own boundary */
+  radius_meters: number;
+};
+
+export type CategorySub = {
+  id: string; name: string; osm_keys: string[]; osm_names: string;
+  overture_ids: string[]; overture_pattern: string; overture_names: string;
+};
+export type CategoryMain = { id: string; name: string; subs: CategorySub[] };
+export type CategoryCatalog = { all_label: string; mains: CategoryMain[] };
+
+type SourceTest =
+  | { ok: true; rows: number; candidates: number; with_website: number; with_phone: number; mb?: number; name_filter?: string;
+      samples: { name: string; phone: string; note: string }[] }
+  | { ok: false; error: string };
+
+export type CategoryTestResult = {
+  main: string; name: string; location: string; radius_meters: number; seconds: number;
+  credits_used_today: number; overture_gb_this_month: number | null;
+  results: { sub: string; name: string; skipped?: string; overture?: SourceTest; osm?: SourceTest }[];
 };
 
 export type ExecutionStatus = "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED";
@@ -23,6 +48,7 @@ export type ExecutionLog = {
   location: string; total_discovered: number; total_processed: number; websites_found: number;
   no_website_found: number; review_required: number; new_leads_inserted: number; duplicates_skipped: number;
   failed_records: number; execution_status: ExecutionStatus; config_id: string; error_message: string;
+  category_breakdown?: string;
 };
 
 export type Automation = {
@@ -40,17 +66,26 @@ export type Overview = {
   executions: { total: number; success: number; partial: number; failed: number; running: number };
   latest_execution: ExecutionLog | null;
   automation: Automation;
+  reports?: Reports;
+};
+
+export type Reports = {
+  total_leads: number; without_website: number; with_valid_phone: number; with_public_email: number;
+  by_main_category: { name: string; count: number }[];
+  by_subcategory: { main_category: string; name: string; count: number }[];
+  by_location: { name: string; count: number }[];
 };
 
 export type Facets = {
   categories: string[]; cities: string[]; priorities: string[];
   lead_statuses: string[]; review_statuses: string[];
+  main_categories?: string[]; subcategories?: string[];
 };
 
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number; facets: Facets };
 
 export type ListParams = {
-  search?: string; category?: string; city?: string; priority?: string; status?: string;
+  search?: string; category?: string; main_category?: string; subcategory?: string; city?: string; priority?: string; status?: string;
   review_status?: string; sortBy?: string; sortDir?: "asc" | "desc"; page?: number; pageSize?: number;
 };
 

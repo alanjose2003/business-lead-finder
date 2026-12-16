@@ -12,6 +12,10 @@
  *      Search Config row.
  *   4. For each page of businesses: clean → duplicate check → website check
  *      → score → write to the sheets → save progress.
+ *      A search made with the category list (Categories.js) is split into
+ *      steps, one per subcategory and source, Overture Maps first:
+ *      "ov:bakery", "osm:bakery", "ov:cafe", ... A step that keeps failing
+ *      is skipped (logged) and the search goes on with the next one.
  *   5. About 4.5 minutes in, it stops safely. If work is left, a one-off
  *      "continuation" trigger runs again a minute later.
  *   6. When a config is finished, its last_executed and next_execution are set.
@@ -116,6 +120,7 @@ const Runner = {
         return { status: 'SKIPPED', message: 'Automation is turned off.' };
       }
       Settings.require(CONFIG.PROPS.GEOAPIFY_API_KEY);
+      Runner.ensureColumns_();
 
       let allowForcedPick = manual;
       while (Date.now() < deadline - SAFETY_MARGIN_MS) {
@@ -171,8 +176,11 @@ const Runner = {
   work_(job, config, deadline) {
     const S = CONFIG.WEBSITE_STATUS;
     job.note = ''; // a pause note from an earlier run no longer applies
-    SheetsManager.addMissingColumns(CONFIG.SHEETS.INDEX); // lat / lon (added with Overture)
     DuplicateChecker.load(SheetsManager.readObjects(CONFIG.SHEETS.INDEX));
+    if (config.subcategories.length && !job.steps) {
+      Runner.planSteps_(job, config);
+      if (!Runner.nextStep_(job, config)) return Runner.finish_(job, config);
+    }
     const pageSize = Math.max(1, Math.min(Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20), 100));
     const timeLeft = function () { return Date.now() < deadline - SAFETY_MARGIN_MS; };
 
@@ -180,7 +188,7 @@ const Runner = {
       if (!timeLeft()) return Runner.pause_(job, config, 'TIME');
       const remaining = config.maxResults - job.rawSeen;
       if (remaining <= 0) {
-        if (Runner.startOverturePhase_(job)) continue;
+        if (Runner.nextStep_(job, config)) continue;
         return Runner.finish_(job, config);
       }
 
@@ -191,7 +199,22 @@ const Runner = {
       } catch (err) {
         if (err.budgetExhausted) { job.note = err.message; return Runner.pause_(job, config, 'BUDGET'); }
         job.failures = (job.failures || 0) + 1;
-        ExecutionLogger.addError(job, 'Discovery: ' + err.message);
+        ExecutionLogger.addError(job, 'Discovery' + (job.steps ? ' [' + Runner.stepLabel_(job) + ']' : '') + ': ' + err.message);
+        console.error('Discovery failed' + (job.steps ? ' at ' + Runner.stepLabel_(job) : '') + ': ' + err.message);
+        if (job.steps && (err.skipStep || job.failures >= 3)) {
+          // One subcategory or source failing must not stop the others. The
+          // source is not tried again in this search: when it is down, every
+          // step would otherwise wait for 3 failed runs.
+          const src = job.steps[job.step].split(':')[0];
+          job.downSources = (job.downSources || []).concat([src]);
+          ExecutionLogger.addError(job, (src === 'ov' ? 'Overture Maps' : 'OpenStreetMap') +
+            ' skipped for the rest of this search after repeated errors');
+          job.skippedSteps = (job.skippedSteps || 0) + 1;
+          Runner.tally_(job, 5, 1);
+          if (Runner.nextStep_(job, config)) continue;
+          return Runner.finish_(job, config);
+        }
+        if (err.skipStep && job.cursor && job.cursor.source === 'overture') return Runner.finish_(job, config);
         if (job.failures >= 3) return Runner.finish_(job, config, CONFIG.EXECUTION_STATUS.FAILED);
         return Runner.pause_(job, config, 'ERROR');
       }
@@ -199,12 +222,15 @@ const Runner = {
 
       const items = page.businesses;
       let i = job.pageIndex || 0;
+      const out = { leads: [], reviews: [], index: [] };
       if (!job.pageCounted) { // count each page once, even if it is resumed
-        job.counters.total_discovered += items.length + (page.websitesSkipped || 0);
-        job.counters.websites_found += page.websitesSkipped || 0;
+        const sites = Runner.newWebsitePlaces_(page, job, out);
+        job.counters.total_discovered += items.length + sites;
+        job.counters.websites_found += sites;
+        Runner.tally_(job, 0, items.length + sites);
+        Runner.tally_(job, 3, sites);
         job.pageCounted = true;
       }
-      const out = { leads: [], reviews: [], index: [] };
       let stop = '';
 
       // Fill missing phone / email / website from Overture Maps (one query per page)
@@ -220,7 +246,7 @@ const Runner = {
         try {
           const b = BusinessDataProcessor.process(BusinessDiscovery.enrich(raw));
           const dup = DuplicateChecker.check(b);
-          if (dup.duplicate) { job.counters.duplicates_skipped++; continue; }
+          if (dup.duplicate) { job.counters.duplicates_skipped++; Runner.tally_(job, 4, 1); continue; }
 
           const v = WebsiteVerification.verify(b, { deadlineMs: deadline - SAFETY_MARGIN_MS });
           if (v.timedOut) { stop = 'TIME'; break; } // retry this business next run
@@ -239,14 +265,17 @@ const Runner = {
 
           if (v.status === S.FOUND) {
             job.counters.websites_found++;
+            Runner.tally_(job, 3, 1);
           } else if (v.status === S.NONE) {
             b.lead_priority = LeadScoring.score(b);
-            out.leads.push(Runner.leadRow_(b, v, now));
+            out.leads.push(Runner.leadRow_(b, v, now, config));
             job.counters.no_website_found++;
             job.counters.new_leads_inserted++;
+            Runner.tally_(job, 1, 1);
           } else {
-            out.reviews.push(Runner.reviewRow_(b, v, now));
+            out.reviews.push(Runner.reviewRow_(b, v, now, config));
             job.counters.review_required++;
+            Runner.tally_(job, 2, 1);
           }
           DuplicateChecker.register(b);
         } catch (err) {
@@ -273,15 +302,109 @@ const Runner = {
       Runner.saveJob_(job);
       ExecutionLogger.update(job, config, CONFIG.EXECUTION_STATUS.RUNNING);
       if (page.done) {
-        if (Runner.startOverturePhase_(job)) continue;
+        if (Runner.nextStep_(job, config)) continue;
         return Runner.finish_(job, config);
       }
     }
   },
 
   /**
+   * Overture places left out because they list a website: each is counted
+   * once and saved in the Processed Index as WEBSITE_FOUND, so another
+   * subcategory or a later run does not count it again. Returns how many are new.
+   */
+  newWebsitePlaces_(page, job, out) {
+    const places = page.websitePlaces;
+    if (!places) return page.websitesSkipped || 0; // older cached page
+    let count = 0;
+    const now = new Date();
+    places.forEach(function (p) {
+      if (DuplicateChecker.check(p).duplicate) return;
+      DuplicateChecker.register(p);
+      count++;
+      out.index.push({
+        business_id: p.business_id, business_name: p.business_name, website_status: CONFIG.WEBSITE_STATUS.FOUND,
+        website_url: p.website_url, config_id: job.configId, checked_at: now,
+        lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : '', lon: Number.isFinite(Number(p.lon)) ? Number(p.lon) : '',
+      });
+    });
+    return count;
+  },
+
+  /** New columns are added at the end of existing sheets; data is never moved. */
+  ensureColumns_() {
+    [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW, CONFIG.SHEETS.SEARCH_CONFIG, CONFIG.SHEETS.LOGS, CONFIG.SHEETS.INDEX]
+      .forEach(function (name) {
+        const added = SheetsManager.addMissingColumns(name);
+        if (added.length) console.log(name + ': added columns ' + added.join(', '));
+      });
+  },
+
+  /**
+   * Category-list searches: one step per subcategory and source, Overture
+   * Maps first (when it is turned on), e.g. ["ov:bakery", "osm:bakery", ...].
+   */
+  planSteps_(job, config) {
+    const overture = Overture.discoveryEnabled();
+    job.steps = [];
+    config.subcategories.forEach(function (id) {
+      if (overture) job.steps.push('ov:' + id);
+      job.steps.push('osm:' + id);
+    });
+    job.step = -1;
+    job.bySub = {};
+    console.log('Search ' + config.configId + ': ' + config.subcategories.length + ' subcategories, ' +
+      job.steps.length + ' steps' + (overture ? ' (Overture Maps first, then OpenStreetMap)' : ' (OpenStreetMap only)'));
+  },
+
+  /** Moves to the next step. Returns false when there is none left. */
+  nextStep_(job, config) {
+    if (!job.steps) return Runner.startOverturePhase_(job);
+    job.step = (job.step === undefined ? -1 : job.step) + 1;
+    job.failures = 0;
+    job.rawSeen = 0;
+    job.pageIndex = 0;
+    job.pageCounted = false;
+    // Skip steps of a source that is down in this search
+    while (job.step < job.steps.length && (job.downSources || []).indexOf(job.steps[job.step].split(':')[0]) !== -1) {
+      job.skippedSteps = (job.skippedSteps || 0) + 1;
+      Runner.tally_(job, 5, 1);
+      job.step++;
+    }
+    if (job.step >= job.steps.length) return false;
+    const parts = job.steps[job.step].split(':');
+    job.cursor = parts[0] === 'ov'
+      ? { source: 'overture', key: job.executionId, sub: parts[1] }
+      : { source: 'osm', sub: parts[1] };
+    Runner.saveJob_(job);
+    console.log('Step ' + (job.step + 1) + '/' + job.steps.length + ': ' + Runner.stepLabel_(job) +
+      ' in ' + config.locationLabel);
+    return true;
+  },
+
+  /** "Bakeries via Overture Maps" for the current step. */
+  stepLabel_(job) {
+    const key = job.steps && job.steps[job.step];
+    if (!key) return '';
+    const parts = key.split(':');
+    const f = Categories.find(parts[1]);
+    return (f ? f.sub.name : parts[1]) + ' via ' + (parts[0] === 'ov' ? 'Overture Maps' : 'OpenStreetMap');
+  },
+
+  /** Per-step counts [found, leads, review, websites, duplicates, skipped], shown in the execution log. */
+  tally_(job, index, n) {
+    if (!job.steps || !n) return;
+    const key = job.steps[job.step];
+    if (!key) return;
+    job.bySub = job.bySub || {};
+    const t = job.bySub[key] || (job.bySub[key] = [0, 0, 0, 0, 0, 0]);
+    t[index] += n;
+  },
+
+  /**
    * After OpenStreetMap, the same search runs on Overture Maps (up to
-   * max_results more businesses). Returns false when there is nothing to start.
+   * max_results more businesses). Free-text searches only.
+   * Returns false when there is nothing to start.
    */
   startOverturePhase_(job) {
     if (job.cursor && job.cursor.source === 'overture') return false;
@@ -304,7 +427,8 @@ const Runner = {
     const now = new Date();
     job.endedAt = now.getTime();
     const finalStatus = status ||
-      (job.counters.failed_records > 0 ? CONFIG.EXECUTION_STATUS.PARTIAL : CONFIG.EXECUTION_STATUS.SUCCESS);
+      (job.counters.failed_records > 0 || job.skippedSteps > 0
+        ? CONFIG.EXECUTION_STATUS.PARTIAL : CONFIG.EXECUTION_STATUS.SUCCESS);
     job.finalStatus = finalStatus;
     ConfigurationManager.markExecuted(config.configId, now, ConfigurationManager.computeNextExecution(now));
     ExecutionLogger.update(job, config, finalStatus);
@@ -340,8 +464,18 @@ const Runner = {
     };
   },
 
-  leadRow_(b, v, now) {
+  /** Category, place and position columns shared by leads and review rows. */
+  categoryFields_(b, config, now) {
+    const num = function (v) { return v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : ''; };
     return {
+      main_category: b.main_category || '', subcategory: b.subcategory || '',
+      search_location: config ? config.locationLabel : '',
+      latitude: num(b.lat), longitude: num(b.lon), last_verified: now,
+    };
+  },
+
+  leadRow_(b, v, now, config) {
+    return Object.assign(Runner.categoryFields_(b, config, now), {
       business_id: b.business_id, business_name: b.business_name, category: b.category,
       phone: b.phone, email: b.email, address: b.address, city: b.city, district: b.district,
       state: b.state, country: b.country, website_url: v.website_url, website_status: v.status,
@@ -349,18 +483,18 @@ const Runner = {
       discovered_at: now, last_updated: now, lead_status: 'NEW',
       find_contact_url: b.find_contact_url, verification_notes: Runner.notes_(b, v),
       social_links: (v.social_links || []).join(' '),
-    };
+    });
   },
 
-  reviewRow_(b, v, now) {
-    return {
+  reviewRow_(b, v, now, config) {
+    return Object.assign(Runner.categoryFields_(b, config, now), {
       business_id: b.business_id, business_name: b.business_name, category: b.category,
       phone: b.phone, email: b.email, address: b.address, city: b.city, district: b.district,
       state: b.state, country: b.country, website_url: v.website_url || b.website_url,
       website_status: v.status, verification_notes: Runner.notes_(b, v), source: b.source, source_url: b.source_url,
       discovered_at: now, last_updated: now, review_status: 'PENDING',
       find_contact_url: b.find_contact_url, social_links: (v.social_links || []).join(' '),
-    };
+    });
   },
 
   notes_(b, v) {

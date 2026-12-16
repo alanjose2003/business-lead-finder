@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Building2, CheckCircle2, ClipboardCheck, Globe, Play, RefreshCw, Search, Users } from "lucide-react";
+import { Building2, CheckCircle2, ClipboardCheck, Globe, Mail, Phone, Play, RefreshCw, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import type { Overview as OverviewData } from "../lib/types";
+import type { Overview as OverviewData, Reports } from "../lib/types";
 import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/format";
 import { Badge, Button, Card, ErrorState, ExecutionBadge, PageHeader, Skeleton, StatusBadge } from "../components/ui";
 import { useRunNow, useSettingsQuery } from "../lib/queries";
@@ -27,6 +27,73 @@ function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
       <span className="text-slate-500">{label}</span>
       <span className="text-right font-medium text-slate-800">{value}</span>
     </div>
+  );
+}
+
+/** Horizontal bars: name and count, longest first. */
+function Bars({ rows, empty }: { rows: { name: string; count: number; hint?: string }[]; empty: string }) {
+  if (!rows.length) return <p className="text-sm text-slate-500">{empty}</p>;
+  const max = Math.max(1, ...rows.map(r => r.count));
+  return (
+    <div className="space-y-3">
+      {rows.map(r => (
+        <div key={r.name + (r.hint ?? "")}>
+          <div className="mb-1 flex justify-between gap-3 text-sm">
+            <span className="truncate font-medium text-slate-700" title={r.hint ? `${r.name} (${r.hint})` : r.name}>
+              {r.name}{r.hint && <span className="font-normal text-slate-400"> · {r.hint}</span>}
+            </span>
+            <span className="shrink-0 text-slate-500">{formatNumber(r.count)}</span>
+          </div>
+          <div className="h-2 rounded-full bg-slate-100">
+            <div className="h-2 rounded-full bg-indigo-500" style={{ width: `${(r.count / max) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function pct(n: number, total: number) {
+  return total ? ` (${Math.round((n / total) * 100)}%)` : "";
+}
+
+/** Lead reports by category and location, and contact coverage. */
+function ReportsSection({ r }: { r?: Reports }) {
+  return (
+    <>
+      <h2 className="mb-3 mt-8 text-base font-semibold text-slate-900">Lead reports</h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {!r ? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-[86px] rounded-xl" />) : <>
+          <Stat label={`Leads without a website${pct(r.without_website, r.total_leads)}`} value={r.without_website} icon={<CheckCircle2 className="h-5 w-5" />} to="/leads" />
+          <Stat label={`Leads with a valid phone${pct(r.with_valid_phone, r.total_leads)}`} value={r.with_valid_phone} icon={<Phone className="h-5 w-5" />} />
+          <Stat label={`Leads with a public email${pct(r.with_public_email, r.total_leads)}`} value={r.with_public_email} icon={<Mail className="h-5 w-5" />} />
+        </>}
+      </div>
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card title="Leads by main category">
+          {!r ? <Skeleton className="h-40" /> : <Bars rows={r.by_main_category} empty="No leads yet." />}
+        </Card>
+        <Card title="Leads by subcategory">
+          {!r ? <Skeleton className="h-40" /> : (
+            <div className="max-h-96 overflow-y-auto pr-1">
+              <Bars rows={r.by_subcategory.map(x => ({ name: x.name, count: x.count, hint: x.main_category }))} empty="No leads with a subcategory yet." />
+            </div>
+          )}
+        </Card>
+        <Card title="Leads by location">
+          {!r ? <Skeleton className="h-40" /> : (
+            <div className="max-h-96 overflow-y-auto pr-1">
+              <Bars rows={r.by_location} empty="No leads yet." />
+            </div>
+          )}
+        </Card>
+      </div>
+      {r && r.by_main_category.some(x => x.name === "(not categorised)") && (
+        <p className="mt-3 text-xs text-slate-500">
+          Older leads are counted under the category worked out from their old category text. “(not categorised)” means it could not be matched. The sheet is not changed.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -158,6 +225,8 @@ export default function Overview() {
           )}
         </Card>
       </div>
+
+      {(q.isPending || d?.reports) && <ReportsSection r={d?.reports} />}
     </>
   );
 }

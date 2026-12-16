@@ -43,6 +43,8 @@ function onOpen() {
       .addSeparator()
       .addItem('7. Test Overture Maps (free, read-only)', 'testOverture')
       .addItem('🔎 Fill missing contacts from Overture Maps', 'fillContactsFromOverture')
+      .addSeparator()
+      .addItem('8. Test categories (live, read-only; run again to continue)', 'testCategories')
       .addToUi();
   } catch (e) {
     Logger.log('onOpen only adds a menu when the spreadsheet is opened. ' +
@@ -171,23 +173,21 @@ function testOverture() {
   // Finding businesses: the first enabled Search Config, at most 5 results
   const config = ConfigurationManager.getEnabledConfigs()[0];
   if (config) {
-    const match = BusinessDiscovery.overturePattern(config);
-    const area = GeoapifyProvider.resolveArea(config);
-    if (match) {
-      const sql = Overture.areaSql_(area, match, 5);
-      const params = [{ name: 'pattern', parameterType: { type: 'STRING' }, parameterValue: { value: match.pattern } }];
-      Logger.log('Search "' + config.category + '" in ' + config.locationLabel + ' (category pattern: ' + match.pattern + ')');
-      Logger.log('Area: ' + (area.bbox ? 'bounding box' : 'circle of ' +
-        Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000) + ' m (no bounding box saved)'));
-      Logger.log('Estimated size (worst case): ' + Overture.gb_(BigQuery.Jobs.query({ query: sql, useLegacySql: false,
-        parameterMode: 'NAMED', queryParameters: params, dryRun: true }, Settings.require(CONFIG.PROPS.OVERTURE_PROJECT_ID)).totalBytesProcessed) + ' GB');
-      const found = Overture.query_(sql, params);
-      Logger.log('Real data read: ' + Overture.mb_(Overture.lastBytes) + ' MB');
-      Logger.log('First ' + found.length + ' Overture businesses:');
-      found.forEach(function (r) {
-        const b = Overture.toBusiness_(Overture.place_(r), r, config);
-        if (b) Logger.log('  ' + b.business_name + ' | ' + r.category + ' | phone ' + (b.phone || '—') +
-          ' | email ' + (b.email || '—') + ' | website ' + (b.website_url || 'none (possible lead)'));
+    const sub = config.subcategories[0] || '';
+    const cursor = { source: 'overture', key: 'test', sub: sub };
+    const target = BusinessDiscovery.target(config, cursor);
+    if (target.overture) {
+      Logger.log('Search "' + target.label + '" in ' + config.locationLabel +
+        ' | Overture categories: ' + (target.overture.ids.join(', ') || '—') +
+        (target.overture.idPattern ? ' | pattern ' + target.overture.idPattern : '') +
+        (target.overture.names ? ' | names ' + target.overture.names : ''));
+      const page = Overture.searchArea(config, cursor, { noCache: true, limit: 5 });
+      Logger.log('Estimated size (worst case): ' + Overture.gb_(Overture.lastEstimate) + ' GB | real data read: ' +
+        Overture.mb_(Overture.lastBytes) + ' MB | area: ' + page.debug.filter);
+      Logger.log(page.rawCount + ' Overture businesses, ' + page.websitesSkipped + ' list a website (skipped):');
+      page.businesses.forEach(function (b) {
+        Logger.log('  ' + b.business_name + ' | ' + b.enrichment_note + ' | phone ' + (b.phone || '—') +
+          ' | email ' + (b.email || '—'));
       });
     } else {
       Logger.log('Search config "' + config.category + '": category too short to search Overture.');
@@ -198,6 +198,52 @@ function testOverture() {
   Logger.log('Used this month now: ' + Overture.Usage.usedGb() + ' GB of ' +
     Settings.getNumber(CONFIG.PROPS.OVERTURE_MONTHLY_GB, 900) + ' GB');
   notify_('Overture test finished. See Apps Script → Executions for details.');
+}
+
+/** First OpenStreetMap step of a search made with the category list, or null (free-text search). */
+function firstOsmCursor_(config) {
+  return config.subcategories && config.subcategories.length ? { source: 'osm', sub: config.subcategories[0] } : null;
+}
+
+/**
+ * Tests the 10 main categories one at a time on the place of the first
+ * enabled Search Config: each subcategory is searched once in Overture Maps
+ * and once in OpenStreetMap (1 Geoapify credit each). Writes nothing to the
+ * sheets. Stops before Google's 6-minute limit: run it again to continue
+ * with the next main category. Results: Apps Script → Executions.
+ */
+function testCategories() {
+  const props = PropertiesService.getScriptProperties();
+  const config = ConfigurationManager.getEnabledConfigs()[0];
+  if (!config) throw new Error('Add and enable at least one Search Config first: its place is used for the test.');
+  const started = Date.now();
+  let next = Util.int(props.getProperty('TEST_CATEGORIES_NEXT'), 0);
+  if (next >= CATEGORY_CATALOG.length) next = 0;
+  Logger.log('=== CATEGORY TEST in ' + config.locationLabel +
+    (config.radiusMeters ? ' (' + config.radiusMeters + ' m radius)' : ' (whole place)') + ' ===');
+  let failures = 0;
+  for (; next < CATEGORY_CATALOG.length; next++) {
+    if (Date.now() - started > 200 * 1000) break; // leave time for one more category
+    const r = CategoryTester.run(config, CATEGORY_CATALOG[next].id, started + 320 * 1000);
+    Logger.log('--- ' + (next + 1) + '/10 ' + r.name + ' ---');
+    r.results.forEach(function (x) {
+      if (x.skipped) { Logger.log('  ' + x.name + ': ' + x.skipped); return; }
+      const o = x.overture, m = x.osm;
+      if ((o && !o.ok) || !m.ok) failures++;
+      Logger.log('  ' + x.name + ' | Overture: ' + (o.ok ? o.rows + ' found, ' + o.with_website + ' with website, ' +
+        o.candidates + ' possible leads (' + o.mb + ' MB)' : 'ERROR ' + o.error) +
+        ' | OSM: ' + (m.ok ? m.rows + ' found, ' + m.candidates + ' kept' : 'ERROR ' + m.error));
+      const names = (o.samples || []).concat(m.samples || []).slice(0, 4).map(function (s) { return s.name; });
+      if (names.length) Logger.log('      e.g. ' + names.join(' · '));
+    });
+  }
+  props.setProperty('TEST_CATEGORIES_NEXT', String(next));
+  const done = next >= CATEGORY_CATALOG.length;
+  if (done) props.deleteProperty('TEST_CATEGORIES_NEXT');
+  Logger.log((done ? 'All 10 main categories tested.' : 'Tested up to ' + next + '/10: run testCategories again to continue.') +
+    ' Sources with errors: ' + failures + '. Geoapify credits used today: ' + CreditTracker.used() +
+    (Overture.enabled() ? ' | BigQuery this month: ' + Overture.Usage.usedGb() + ' GB' : ''));
+  notify_(done ? 'Category test finished. See Apps Script → Executions.' : 'Category test paused at ' + next + '/10: run it again to continue.');
 }
 
 /** Fills empty phone / email cells of existing rows from Overture Maps. Safe to run again. */
@@ -414,7 +460,7 @@ function testPipeline() {
   if (!config) throw new Error('Search Config has no rows.');
 
   Logger.log('=== PIPELINE DRY RUN: ' + config.category + ' in ' + config.locationLabel + ' ===');
-  const page = BusinessDiscovery.discoverPage(config, null, 20);
+  const page = BusinessDiscovery.discoverPage(config, firstOsmCursor_(config), 20);
   DuplicateChecker.load();
 
   const counts = { found: 0, none: 0, review: 0, duplicate: 0, failed: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
@@ -564,7 +610,7 @@ function testDiscovery() {
   const area = GeoapifyProvider.resolveArea(config);
   Logger.log('Area found: ' + area.name + ' (type: ' + area.resultType + ', centre ' + area.lat + ', ' + area.lon + ')');
 
-  const page = BusinessDiscovery.discoverPage(config, null, 20);
+  const page = BusinessDiscovery.discoverPage(config, firstOsmCursor_(config), 20);
   Logger.log('Search: ' + page.debug.filter + ' | categories: ' + page.debug.categories.join(', '));
   Logger.log('Results: ' + page.rawCount + ' from Geoapify, ' + page.businesses.length + ' usable (named)');
   Logger.log('More pages available: ' + !page.done + ' | next cursor: ' + JSON.stringify(page.nextCursor));

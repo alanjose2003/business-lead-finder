@@ -152,6 +152,8 @@ const DashboardAPI = {
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
     runNow: function () { return DashboardAPI.queueRun_(); },
+    listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
+    testCategory: function (p) { return DashboardAPI.testCategory_(p); },
   },
 
   /* ------------------------- overview ------------------------- */
@@ -196,7 +198,58 @@ const DashboardAPI = {
       },
       latest_execution: latest ? DashboardAPI.clean_(latest) : null,
       automation: DashboardAPI.automationSummary_(),
+      reports: DashboardAPI.reports_(leads),
     };
+  },
+
+  /**
+   * Lead counts for the dashboard. Leads made before the category list have
+   * no main_category / subcategory: theirs are worked out from the old
+   * "category" text, for display only (the sheet is not changed).
+   */
+  reports_(leads) {
+    const S = CONFIG.WEBSITE_STATUS;
+    const rows = leads.map(DashboardAPI.withCategory_);
+    const top = function (counts, limit) {
+      return Object.keys(counts).map(function (k) { return { name: k, count: counts[k] }; })
+        .sort(function (a, b) { return b.count - a.count || (a.name > b.name ? 1 : -1); })
+        .slice(0, limit || 100);
+    };
+    const byMain = {}, bySub = {}, byLocation = {};
+    let noWebsite = 0, phone = 0, email = 0;
+    rows.forEach(function (r) {
+      const main = r.main_category || '(not categorised)';
+      byMain[main] = (byMain[main] || 0) + 1;
+      if (r.subcategory) {
+        const k = main + '\u0000' + r.subcategory;
+        bySub[k] = (bySub[k] || 0) + 1;
+      }
+      const loc = Util.str(r.search_location) || [r.city, r.state].map(Util.str).filter(Boolean).join(', ') || '(no location)';
+      byLocation[loc] = (byLocation[loc] || 0) + 1;
+      if (Util.str(r.website_status) === S.NONE) noWebsite++;
+      if (BusinessDataProcessor.normalizePhone(r.phone, r.country).valid) phone++;
+      if (BusinessDataProcessor.normalizeEmail(r.email).valid) email++;
+    });
+    return {
+      total_leads: rows.length,
+      without_website: noWebsite,
+      with_valid_phone: phone,
+      with_public_email: email,
+      by_main_category: top(byMain),
+      by_subcategory: top(bySub).map(function (x) {
+        const parts = x.name.split('\u0000');
+        return { main_category: parts[0], name: parts[1], count: x.count };
+      }),
+      by_location: top(byLocation, 25),
+    };
+  },
+
+  /** Adds main_category / subcategory guessed from "category" when they are empty (not saved). */
+  withCategory_(row) {
+    if (Util.str(row.main_category)) return row;
+    const guess = Categories.classifyText(row.category);
+    if (!guess.main) return row;
+    return Object.assign({}, row, { main_category: guess.main, subcategory: Util.str(row.subcategory) || guess.sub });
   },
 
   /* ------------------------- leads and review ------------------------- */
@@ -206,7 +259,7 @@ const DashboardAPI = {
    *         sortBy, sortDir ('asc'|'desc'), page (1-based), pageSize (max 100)
    */
   listRows_(sheetName, params) {
-    const all = SheetsManager.readObjects(sheetName).map(DashboardAPI.clean_);
+    const all = SheetsManager.readObjects(sheetName).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_);
     const filtered = DashboardAPI.filter_(all, params);
 
     const sortBy = Util.str(params.sortBy) || 'discovered_at';
@@ -240,6 +293,8 @@ const DashboardAPI = {
       facets: {
         categories: distinct('category'),
         cities: distinct('city'),
+        main_categories: distinct('main_category'),
+        subcategories: distinct('subcategory'),
         priorities: ['HIGH', 'MEDIUM', 'LOW'],
         lead_statuses: CONFIG.LEAD_STATUSES,
         review_statuses: CONFIG.REVIEW_STATUSES,
@@ -252,12 +307,15 @@ const DashboardAPI = {
     const eq = function (a, b) { return Util.str(a).toLowerCase() === Util.str(b).toLowerCase(); };
     return rows.filter(function (r) {
       if (p.category && !eq(r.category, p.category)) return false;
+      if (p.main_category && !eq(r.main_category, p.main_category)) return false;
+      if (p.subcategory && !eq(r.subcategory, p.subcategory)) return false;
       if (p.city && !eq(r.city, p.city)) return false;
       if (p.priority && !eq(r.lead_priority, p.priority)) return false;
       if (p.status && !eq(r.lead_status, p.status)) return false;
       if (p.review_status && !eq(r.review_status, p.review_status)) return false;
       if (search) {
-        const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id]
+        const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id,
+          r.main_category, r.subcategory, r.search_location]
           .join(' ').toLowerCase();
         if (haystack.indexOf(search) === -1) return false;
       }
@@ -355,7 +413,8 @@ const DashboardAPI = {
   /** Same filters as listLeads; returns CSV text (max 5,000 rows). */
   exportCsv_(params) {
     const rows = DashboardAPI.filter_(
-      SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.clean_), params).slice(0, 5000);
+      SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_), params)
+      .slice(0, 5000);
     const columns = CONFIG.SCHEMAS[CONFIG.SHEETS.LEADS].columns;
     const lines = [columns.join(',')].concat(rows.map(function (r) {
       return columns.map(function (c) {
@@ -388,6 +447,8 @@ const DashboardAPI = {
         target_district: c.district, target_state: c.state, country: c.country,
         search_keywords: c.keywords.join(', '), max_results: c.maxResults, enabled: c.enabled,
         last_executed: c.lastExecuted, next_execution: c.nextExecution, errors: c.errors,
+        all_categories: c.allCategories, main_categories: c.mainCategories, subcategories: c.subcategories,
+        radius_meters: c.radiusMeters || 0,
       };
     });
   },
@@ -473,10 +534,27 @@ const DashboardAPI = {
     return true;
   },
 
-  /** Creates (no config_id) or updates (with config_id) a Search Config row. */
+  /**
+   * Creates (no config_id) or updates (with config_id) a Search Config row.
+   * Categories: main_categories / subcategories (ids or names; "All categories"
+   * for everything), or a free-text business_category when both are empty.
+   * radius_meters: empty or 0 searches the place's own boundary.
+   */
   saveConfig_(p) {
+    const selection = Categories.expand(p.main_categories, p.subcategories);
+    if (selection.unknown.length) throw apiError_('INVALID_INPUT', 'Unknown categories: ' + selection.unknown.join(', '));
+    const usingList = selection.subs.length > 0;
+    const cells = usingList ? Categories.cells(selection) : { main_categories: '', subcategories: '' };
+    const radius = Util.int(p.radius_meters, 0);
+    if (radius && (radius < CONFIG.MIN_RADIUS_METERS || radius > CONFIG.MAX_RADIUS_METERS)) {
+      throw apiError_('INVALID_INPUT', 'Radius must be between ' + CONFIG.MIN_RADIUS_METERS / 1000 + ' and ' +
+        CONFIG.MAX_RADIUS_METERS / 1000 + ' km, or empty for the whole place.');
+    }
     const values = {
-      business_category: Util.str(p.business_category),
+      business_category: usingList ? Categories.label(selection) : Util.str(p.business_category),
+      main_categories: cells.main_categories,
+      subcategories: cells.subcategories,
+      radius_meters: radius > 0 ? radius : '',
       target_city: Util.str(p.target_city),
       target_district: Util.str(p.target_district),
       target_state: Util.str(p.target_state),
@@ -491,6 +569,7 @@ const DashboardAPI = {
 
     return DashboardAPI.withLock_(function () {
       const sheet = CONFIG.SHEETS.SEARCH_CONFIG;
+      SheetsManager.addMissingColumns(sheet); // main_categories, subcategories, radius_meters
       let id = Util.str(p.config_id);
       if (id) {
         if (!SheetsManager.updateRowByKey(sheet, 'config_id', id, values)) {
@@ -502,6 +581,26 @@ const DashboardAPI = {
       }
       return DashboardAPI.listConfigs_().find(function (c) { return c.config_id === id; });
     });
+  },
+
+  /**
+   * Live test of one main category for one saved search's place: every
+   * subcategory is searched once in each source (small pages). Nothing is
+   * written to the sheets. params: config_id, main_category (id).
+   */
+  testCategory_(p) {
+    const config = ConfigurationManager.getConfigById(p.config_id);
+    if (!config) throw apiError_('NOT_FOUND', 'Search config not found: ' + Util.str(p.config_id));
+    const mainId = Util.str(p.main_category);
+    if (!CATEGORY_CATALOG.some(function (m) { return m.id === mainId; })) {
+      throw apiError_('INVALID_INPUT', 'Unknown main category: ' + mainId);
+    }
+    const started = Date.now();
+    const result = CategoryTester.run(config, mainId, started + 240 * 1000);
+    result.seconds = Math.round((Date.now() - started) / 1000);
+    result.credits_used_today = CreditTracker.used();
+    result.overture_gb_this_month = Overture.enabled() ? Overture.Usage.usedGb() : null;
+    return result;
   },
 
   deleteConfig_(p) {

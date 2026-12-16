@@ -52,6 +52,30 @@ const ExecutionLogger = {
       error_message: (job.errors || []).join(' | ') + (job.note ? (job.errors && job.errors.length ? ' | ' : '') + job.note : ''),
     };
     COUNTER_FIELDS.forEach(function (f) { fields[f] = (job.counters && job.counters[f]) || 0; });
+    fields.category_breakdown = ExecutionLogger.breakdown_(job);
     return fields;
+  },
+
+  /**
+   * Results per subcategory and source, e.g.
+   * "Bakeries: Overture 20 found, 8 leads, 2 review, 9 websites, 1 known | OSM 15 found, ..."
+   */
+  breakdown_(job) {
+    if (!job.steps || !job.bySub) return '';
+    const lines = [];
+    const bySub = {};
+    job.steps.forEach(function (key) {
+      const parts = key.split(':');
+      const t = job.bySub[key];
+      if (!t) return;
+      const f = Categories.find(parts[1]);
+      const name = f ? f.sub.name : parts[1];
+      if (!bySub[name]) { bySub[name] = []; lines.push(name); }
+      bySub[name].push((parts[0] === 'ov' ? 'Overture ' : 'OSM ') + t[0] + ' found, ' + t[1] + ' leads, ' +
+        t[2] + ' review, ' + t[3] + ' websites, ' + t[4] + ' known' + (t[5] ? ' (SKIPPED after errors)' : ''));
+    });
+    const done = job.step >= 0 ? Math.min(job.step + 1, job.steps.length) : 0;
+    return ('Step ' + done + '/' + job.steps.length + '\n' +
+      lines.map(function (n) { return n + ': ' + bySub[n].join(' | '); }).join('\n')).slice(0, 45000);
   },
 };
