@@ -154,18 +154,10 @@ const DashboardAPI = {
     runNow: function () { return DashboardAPI.queueRun_(); },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
 
-    // User-specific custom lead statuses
-    listMyLeadStatuses: function (p, email) {
-      return DashboardAPI.listMyLeadStatuses_(email);
-    },
-
-    addMyLeadStatus: function (p, email) {
-      return DashboardAPI.addMyLeadStatus_(p, email);
-    },
-
-    testCategory: function (p) {
-      return DashboardAPI.testCategory_(p);
-    },
+    listMyLeadStatuses: function (p, email) { return DashboardAPI.listMyLeadStatuses_(email); },
+    addMyLeadStatus: function (p, email) { return DashboardAPI.addMyLeadStatus_(p, email); },
+    deleteMyLeadStatus: function (p, email) { return DashboardAPI.deleteMyLeadStatus_(p, email); },
+    testCategory: function (p) { return DashboardAPI.testCategory_(p); },
   },
 
   /* ------------------------- overview ------------------------- */
@@ -264,75 +256,110 @@ const DashboardAPI = {
     return Object.assign({}, row, { main_category: guess.main, subcategory: Util.str(row.subcategory) || guess.sub });
   },
   /* ------------------------- custom lead statuses ------------------------- */
+  // Status options are private to each user; statuses assigned to leads stay shared.
 
   /**
-   * Returns only the custom statuses belonging to the logged-in user.
+   * Makes sure the custom status sheet can be used.
+   * create=false: returns false when the sheet (or its header row) is missing.
+   * create=true: creates the sheet or adds missing headers. Never deletes data.
    */
-  listMyLeadStatuses_(email) {
-    const userEmail = Util.str(email).toLowerCase();
-
-    if (!userEmail) {
-      throw apiError_('UNAUTHENTICATED', 'User email is required.');
+  customStatusSheet_(create) {
+    const name = CONFIG.SHEETS.CUSTOM_STATUSES;
+    const ss = SheetsManager.getSpreadsheet();
+    const sheet = ss.getSheetByName(name);
+    if (sheet && sheet.getLastColumn() > 0) {
+      if (create) SheetsManager.addMissingColumns(name);
+      return true;
     }
+    if (!create) return false;
+    SheetsManager.ensureSheet_(ss, name, CONFIG.SCHEMAS[name]);
+    return true;
+  },
 
-    return SheetsManager.readObjects(CONFIG.SHEETS.CUSTOM_STATUSES)
-      .filter(function (row) {
-        return Util.str(row.user_email).toLowerCase() === userEmail;
-      })
-      .map(function (row) {
-        return Util.str(row.status);
-      })
-      .filter(Boolean)
-      .filter(function (status, index, arr) {
-        return arr.indexOf(status) === index;
-      })
+  /** Checks a status name and returns it in the stored form (FOLLOW UP -> FOLLOW_UP). */
+  normalizeStatus_(value) {
+    const raw = Util.str(value).trim();
+    if (!raw) throw apiError_('INVALID_INPUT', 'Please enter a status name.');
+    if (!/^[A-Za-z0-9 _-]+$/.test(raw)) {
+      throw apiError_('INVALID_INPUT', 'Use only letters, numbers, spaces, hyphens and underscores.');
+    }
+    const status = raw.toUpperCase().replace(/[\s-]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+    if (!status) throw apiError_('INVALID_INPUT', 'Please enter a status name.');
+    if (status.length > 40) throw apiError_('INVALID_INPUT', 'Status name cannot exceed 40 characters.');
+    return status;
+  },
+
+  userEmail_(email) {
+    const userEmail = Util.str(email).toLowerCase();
+    if (!userEmail) throw apiError_('UNAUTHENTICATED', 'Please sign in.');
+    return userEmail;
+  },
+
+  /** Rows of the custom status sheet that belong to the signed-in user. */
+  myStatusRows_(userEmail) {
+    if (!DashboardAPI.customStatusSheet_(false)) return [];
+    return SheetsManager.readObjects(CONFIG.SHEETS.CUSTOM_STATUSES).filter(function (row) {
+      return Util.str(row.user_email).toLowerCase() === userEmail;
+    });
+  },
+
+  /** Returns only the custom statuses belonging to the signed-in user. */
+  listMyLeadStatuses_(email) {
+    const userEmail = DashboardAPI.userEmail_(email);
+    return DashboardAPI.myStatusRows_(userEmail)
+      .map(function (row) { return Util.str(row.status); })
+      .filter(function (status, index, arr) { return status && arr.indexOf(status) === index; })
       .sort();
   },
 
-  /**
-   * Adds a custom status for the logged-in user.
-   */
+  /** Adds a custom status for the signed-in user. */
   addMyLeadStatus_(p, email) {
-    const userEmail = Util.str(email).toLowerCase();
-
-    if (!userEmail) {
-      throw apiError_('UNAUTHENTICATED', 'User email is required.');
-    }
-
-    const status = Util.str(p.status)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
-
-    if (!status) {
-      throw apiError_('INVALID_INPUT', 'Please enter a status name.');
-    }
-
-    if (status.length > 40) {
-      throw apiError_('INVALID_INPUT', 'Status name cannot exceed 40 characters.');
-    }
-
+    const userEmail = DashboardAPI.userEmail_(email);
+    const status = DashboardAPI.normalizeStatus_(p.status);
     if (CONFIG.LEAD_STATUSES.indexOf(status) !== -1) {
-      throw apiError_('INVALID_INPUT', 'This status already exists as a default status.');
+      throw apiError_('INVALID_INPUT', '"' + status + '" is already a default status.');
     }
 
     return DashboardAPI.withLock_(function () {
-      const existing = DashboardAPI.listMyLeadStatuses_(userEmail);
-
-      if (existing.indexOf(status) !== -1) {
-        throw apiError_('INVALID_INPUT', 'You have already added this status.');
+      if (DashboardAPI.listMyLeadStatuses_(userEmail).indexOf(status) !== -1) {
+        throw apiError_('INVALID_INPUT', 'You have already added "' + status + '".');
       }
-
+      DashboardAPI.customStatusSheet_(true);
       SheetsManager.appendObjects(CONFIG.SHEETS.CUSTOM_STATUSES, [{
         user_email: userEmail,
         status: status,
         created_at: new Date(),
       }]);
+      return { status: status, statuses: DashboardAPI.listMyLeadStatuses_(userEmail) };
+    });
+  },
 
-      return {
-        status: status,
-        statuses: DashboardAPI.listMyLeadStatuses_(userEmail),
-      };
+  /**
+   * Deletes one of the signed-in user's custom statuses.
+   * Refused while any lead is assigned that status, so no assignment becomes invalid.
+   */
+  deleteMyLeadStatus_(p, email) {
+    const userEmail = DashboardAPI.userEmail_(email);
+    const status = DashboardAPI.normalizeStatus_(p.status);
+
+    return DashboardAPI.withLock_(function () {
+      const rows = DashboardAPI.myStatusRows_(userEmail)
+        .filter(function (row) { return Util.str(row.status) === status; });
+      if (!rows.length) throw apiError_('NOT_FOUND', 'You do not have a custom status "' + status + '".');
+
+      const inUse = SheetsManager.getColumnValues(CONFIG.SHEETS.LEADS, 'lead_status')
+        .filter(function (v) { return Util.str(v) === status; }).length;
+      if (inUse) {
+        throw apiError_('IN_USE', '"' + status + '" is assigned to ' + inUse + ' lead' + (inUse === 1 ? '' : 's') +
+          '. Change ' + (inUse === 1 ? 'that lead' : 'those leads') + ' to another status before deleting it.');
+      }
+
+      // Delete from the bottom up so row numbers stay correct.
+      rows.map(function (row) { return row._row; })
+        .sort(function (a, b) { return b - a; })
+        .forEach(function (rowNumber) { SheetsManager.deleteRow(CONFIG.SHEETS.CUSTOM_STATUSES, rowNumber); });
+
+      return { status: status, statuses: DashboardAPI.listMyLeadStatuses_(userEmail) };
     });
   },
   /* ------------------------- leads and review ------------------------- */
@@ -380,6 +407,8 @@ const DashboardAPI = {
         subcategories: distinct('subcategory'),
         priorities: ['HIGH', 'MEDIUM', 'LOW'],
         lead_statuses: CONFIG.LEAD_STATUSES,
+        // Every status currently on a lead (shared, includes other users' custom statuses).
+        assigned_lead_statuses: distinct('lead_status'),
         review_statuses: CONFIG.REVIEW_STATUSES,
       },
     };
@@ -433,13 +462,12 @@ const DashboardAPI = {
         const requestedStatus = Util.str(p.lead_status);
         const currentStatus = Util.str(current.lead_status);
 
-        if (requestedStatus !== currentStatus) {
+        // Default statuses are accepted without reading the custom status sheet.
+        if (requestedStatus !== currentStatus &&
+            CONFIG.LEAD_STATUSES.indexOf(requestedStatus) === -1) {
           const customStatuses = DashboardAPI.listMyLeadStatuses_(email);
 
-          if (
-            CONFIG.LEAD_STATUSES.indexOf(requestedStatus) === -1 &&
-            customStatuses.indexOf(requestedStatus) === -1
-          ) {
+          if (customStatuses.indexOf(requestedStatus) === -1) {
             throw apiError_(
               'INVALID_INPUT',
               'You can only assign default statuses or your own custom statuses.'

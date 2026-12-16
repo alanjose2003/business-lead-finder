@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  MapPin, MessageCircle, Phone, Search, X, Plus,
+  MapPin, MessageCircle, Phone, Search, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, Paged } from "../lib/types";
@@ -13,7 +13,7 @@ import {
   splitLinks, splitPhones,
 } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
-import { useCategories } from "../lib/queries";
+import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses } from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
@@ -23,22 +23,7 @@ import {
 
 const PAGE_SIZE = 25;
 
-const DEFAULT_LEAD_STATUSES = [
-  "NEW",
-  "CONTACTED",
-  "FOLLOW_UP",
-  "INTERESTED",
-  "NOT_INTERESTED",
-  "CONVERTED",
-  "INVALID",
-];
-
 type SortKey = "business_name" | "discovered_at" | "lead_priority";
-
-type AddStatusResponse = {
-  status: string;
-  statuses: string[];
-};
 
 export default function Leads() {
   const queryClient = useQueryClient();
@@ -55,46 +40,17 @@ export default function Leads() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Lead | null>(null);
 
-  // Custom status input
-  const [newStatus, setNewStatus] = useState("");
-
   const debouncedSearch = useDebounced(search, 400);
   const catalog = useCategories();
 
-  // Load only the custom statuses belonging to the logged-in user.
-  const customStatusesQuery = useQuery({
-    queryKey: ["my-lead-statuses"],
-    queryFn: () => api<string[]>("listMyLeadStatuses"),
-  });
-
+  // Custom status options belonging to the signed-in user only.
+  const customStatusesQuery = useMyLeadStatuses();
   const customStatuses = customStatusesQuery.data ?? [];
 
   // Combine default statuses and this user's custom statuses.
   const availableStatuses = Array.from(
     new Set([...DEFAULT_LEAD_STATUSES, ...customStatuses])
   );
-
-  // Add a new custom status for the logged-in user.
-  const addStatus = useMutation({
-    mutationFn: () =>
-      api<AddStatusResponse>("addMyLeadStatus", {
-        status: newStatus.trim(),
-      }),
-
-    onSuccess: (result) => {
-      setNewStatus("");
-
-      void queryClient.invalidateQueries({
-        queryKey: ["my-lead-statuses"],
-      });
-
-      toast.success(
-        `${humanize(result.status)} added to your custom statuses.`
-      );
-    },
-
-    onError: showError,
-  });
 
   // Any filter change goes back to page 1.
   useEffect(() => {
@@ -154,11 +110,12 @@ export default function Leads() {
 
   const facets = q.data?.facets;
 
-  // Include statuses already assigned to leads on the current page.
-  // This lets users see shared statuses created by other users.
-  const assignedStatuses = (q.data?.items ?? [])
-    .map((lead) => lead.lead_status)
-    .filter(Boolean);
+  // Statuses already assigned to any lead (shared, may include other users' custom statuses),
+  // so the filter can still find those leads.
+  const assignedStatuses = [
+    ...(facets?.assigned_lead_statuses ?? []),
+    ...(q.data?.items ?? []).map((lead) => lead.lead_status),
+  ].filter(Boolean);
 
   const filterStatuses = Array.from(
     new Set([...availableStatuses, ...assignedStatuses])
@@ -269,93 +226,6 @@ export default function Leads() {
           </Button>
         }
       />
-
-      {/* CUSTOM LEAD STATUS MANAGEMENT */}
-      <Card className="mb-4">
-        <div className="space-y-4">
-          <div>
-            <h3 className="font-semibold text-slate-900">
-              Custom Lead Statuses
-            </h3>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Create your own lead statuses. Only you will see these
-              as available options. Existing assigned statuses remain
-              visible to everyone.
-            </p>
-          </div>
-
-          <form
-            className="flex flex-col gap-2 sm:flex-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-
-              if (!newStatus.trim() || addStatus.isPending) return;
-
-              addStatus.mutate();
-            }}
-          >
-            <div className="flex-1">
-              <Input
-                value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value)}
-                placeholder="Example: Meeting Scheduled"
-                aria-label="New custom lead status"
-                maxLength={40}
-              />
-            </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              loading={addStatus.isPending}
-              disabled={!newStatus.trim() || addStatus.isPending}
-              icon={<Plus className="h-4 w-4" />}
-            >
-              Add Status
-            </Button>
-          </form>
-
-          <div>
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-              Your custom statuses
-            </p>
-
-            {customStatusesQuery.isPending ? (
-              <p className="text-sm text-slate-400">
-                Loading your statuses...
-              </p>
-            ) : customStatusesQuery.isError ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-red-600">
-                  Could not load your custom statuses.
-                </p>
-                <Button
-                  variant="secondary"
-                  onClick={() => customStatusesQuery.refetch()}
-                >
-                  Retry
-                </Button>
-              </div>
-            ) : customStatuses.length === 0 ? (
-              <p className="text-sm text-slate-400">
-                You haven't added any custom statuses yet.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {customStatuses.map((s) => (
-                  <span
-                    key={s}
-                    className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700"
-                  >
-                    {humanize(s)}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </Card>
 
       {/* LEAD FILTERS */}
       <Card className="mb-4">
@@ -635,6 +505,7 @@ export default function Leads() {
             ...(selected?.lead_status ? [selected.lead_status] : []),
           ])
         )}
+        statusesError={customStatusesQuery.error?.message}
         onClose={() => setSelected(null)}
         onSaved={onSaved}
       />
@@ -663,11 +534,13 @@ function Detail({
 function LeadDrawer({
   lead,
   statuses,
+  statusesError,
   onClose,
   onSaved,
 }: {
   lead: Lead | null;
   statuses: string[];
+  statusesError?: string;
   onClose: () => void;
   onSaved: (lead: Lead) => void;
 }) {
@@ -803,7 +676,10 @@ function LeadDrawer({
             )}
           </Field>
 
-          <Field label="Lead status">
+          <Field
+            label="Lead status"
+            error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
+          >
             {(id) => (
               <Select
                 id={id}

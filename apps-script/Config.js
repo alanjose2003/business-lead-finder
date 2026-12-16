@@ -15,7 +15,8 @@ const SHEET_NAMES = Object.freeze({
   REVIEW: 'Review Required',
   SEARCH_CONFIG: 'Search Config',
   LOGS: 'Execution Logs',
-  INDEX: 'Processed Index', // hidden: every business already checked, so it is not checked again
+  INDEX: 'Processed Index',
+  CUSTOM_STATUSES: 'User Lead Statuses',
 });
 
 const CONFIG = Object.freeze({
@@ -160,6 +161,17 @@ const CONFIG = Object.freeze({
       listColumns: {},
       hidden: true,
     },
+    [SHEET_NAMES.CUSTOM_STATUSES]: {
+      columns: [
+        'user_email',
+        'status',
+        'created_at',
+      ],
+      dateColumns: ['created_at'],
+      numberColumns: [],
+      listColumns: {},
+    },
+
   }),
 });
 

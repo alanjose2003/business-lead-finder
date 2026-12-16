@@ -80,6 +80,7 @@ export type Facets = {
   categories: string[]; cities: string[]; priorities: string[];
   lead_statuses: string[]; review_statuses: string[];
   main_categories?: string[]; subcategories?: string[];
+  assigned_lead_statuses?: string[];
 };
 
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number; facets: Facets };

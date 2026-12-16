@@ -9,6 +9,7 @@ import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Leads from "./pages/Leads";
 import Review from "./pages/Review";
+import CustomStatuses from "./pages/CustomStatuses";
 import Configs from "./pages/Configs";
 import Executions from "./pages/Executions";
 import SettingsPage from "./pages/Settings";
@@ -41,6 +42,7 @@ export default function App() {
             <Route element={<Protected><Layout /></Protected>}>
               <Route index element={<Overview />} />
               <Route path="leads" element={<Leads />} />
+              <Route path="lead-statuses" element={<CustomStatuses />} />
               <Route path="review" element={<Review />} />
               <Route path="configs" element={<Configs />} />
               <Route path="executions" element={<Executions />} />

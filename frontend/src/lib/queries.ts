@@ -24,3 +24,18 @@ export function useCategories() {
     staleTime: Infinity,
   });
 }
+
+/** Default lead statuses, available to every user (matches CONFIG.LEAD_STATUSES). */
+export const DEFAULT_LEAD_STATUSES = [
+  "NEW", "CONTACTED", "FOLLOW_UP", "INTERESTED", "NOT_INTERESTED", "CONVERTED", "INVALID",
+];
+
+export const MY_LEAD_STATUSES_KEY = ["my-lead-statuses"];
+
+/** Custom status options that belong to the signed-in user only. */
+export function useMyLeadStatuses() {
+  return useQuery({
+    queryKey: MY_LEAD_STATUSES_KEY,
+    queryFn: () => api<string[]>("listMyLeadStatuses"),
+  });
+}
