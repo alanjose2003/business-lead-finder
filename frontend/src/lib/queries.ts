@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "./api";
 import type { CategoryCatalog, Settings } from "./types";
 import { showError } from "../components/ui";
+import { humanize } from "./format";
 
 export function useSettingsQuery() {
   return useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("getSettings") });
@@ -37,5 +38,23 @@ export function useMyLeadStatuses() {
   return useQuery({
     queryKey: MY_LEAD_STATUSES_KEY,
     queryFn: () => api<string[]>("listMyLeadStatuses"),
+  });
+}
+
+export type LeadStatusResponse = { status: string; statuses: string[] };
+
+/**
+ * Adds a custom status for the signed-in user and updates the cached list.
+ * Errors are left on the mutation so the form can show them next to the input.
+ */
+export function useAddLeadStatus(onAdded?: (status: string) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (status: string) => api<LeadStatusResponse>("addMyLeadStatus", { status }),
+    onSuccess: (r) => {
+      queryClient.setQueryData(MY_LEAD_STATUSES_KEY, r.statuses);
+      toast.success(`${humanize(r.status)} added to your custom statuses.`);
+      onAdded?.(r.status);
+    },
   });
 }

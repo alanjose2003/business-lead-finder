@@ -4,12 +4,12 @@ import { toast } from "sonner";
 import { Plus, Tags, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { humanize } from "../lib/format";
-import { DEFAULT_LEAD_STATUSES, MY_LEAD_STATUSES_KEY, useMyLeadStatuses } from "../lib/queries";
+import {
+  DEFAULT_LEAD_STATUSES, MY_LEAD_STATUSES_KEY, useAddLeadStatus, useMyLeadStatuses, type LeadStatusResponse,
+} from "../lib/queries";
 import {
   Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Skeleton, StatusBadge, showError,
 } from "../components/ui";
-
-type StatusResponse = { status: string; statuses: string[] };
 
 const MAX_LENGTH = 40;
 
@@ -18,22 +18,13 @@ export default function CustomStatuses() {
   const q = useMyLeadStatuses();
   const [name, setName] = useState("");
 
-  // The server returns the updated list, so store it directly instead of reloading.
-  const setList = (r: StatusResponse) => queryClient.setQueryData(MY_LEAD_STATUSES_KEY, r.statuses);
-
-  const add = useMutation({
-    mutationFn: (status: string) => api<StatusResponse>("addMyLeadStatus", { status }),
-    onSuccess: (r) => {
-      setList(r);
-      setName("");
-      toast.success(`${humanize(r.status)} added to your custom statuses.`);
-    },
-  });
+  const add = useAddLeadStatus(() => setName(""));
 
   const remove = useMutation({
-    mutationFn: (status: string) => api<StatusResponse>("deleteMyLeadStatus", { status }),
+    mutationFn: (status: string) => api<LeadStatusResponse>("deleteMyLeadStatus", { status }),
     onSuccess: (r) => {
-      setList(r);
+      // The server returns the updated list, so store it directly instead of reloading.
+      queryClient.setQueryData(MY_LEAD_STATUSES_KEY, r.statuses);
       toast.success(`${humanize(r.status)} deleted.`);
     },
     onError: showError,

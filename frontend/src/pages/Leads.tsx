@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  MapPin, MessageCircle, Phone, Search, X,
+  MapPin, MessageCircle, Phone, Plus, Search, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, Paged } from "../lib/types";
@@ -13,7 +13,7 @@ import {
   splitLinks, splitPhones,
 } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
-import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses } from "../lib/queries";
+import { DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useMyLeadStatuses } from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
@@ -695,6 +695,9 @@ function LeadDrawer({
             )}
           </Field>
 
+          {/* key: start closed and empty for each lead */}
+          <AddStatusInline key={lead.business_id} onAdded={setLeadStatus} />
+
           <Button
             type="submit"
             variant="primary"
@@ -819,5 +822,81 @@ function LeadDrawer({
         )}
       </div>
     </Drawer>
+  );
+}
+
+/**
+ * Adds a custom status from the lead panel and selects it in the dropdown.
+ * Lives inside the lead's form, so it uses a plain button and handles Enter
+ * itself instead of submitting the lead.
+ */
+function AddStatusInline({ onAdded }: { onAdded: (status: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const add = useAddLeadStatus((status) => {
+    onAdded(status);
+    setName("");
+    setOpen(false);
+  });
+
+  function submit() {
+    const value = name.trim();
+    if (!value || add.isPending) return;
+    add.mutate(value);
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="-mt-2 inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700"
+      >
+        <Plus className="h-4 w-4" />
+        Add custom status
+      </button>
+    );
+  }
+
+  return (
+    <div className="-mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <Field
+        label="New custom status"
+        error={add.error?.message}
+        hint="Only you see it as an option. It is selected here; click Save to apply it to this lead."
+      >
+        {(id) => (
+          <Input
+            id={id}
+            value={name}
+            autoFocus
+            maxLength={40}
+            autoComplete="off"
+            placeholder="Example: Meeting Scheduled"
+            onChange={(e) => { setName(e.target.value); if (add.isError) add.reset(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); submit(); }
+              if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
+            }}
+          />
+        )}
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="primary"
+          loading={add.isPending}
+          disabled={!name.trim()}
+          icon={<Plus className="h-4 w-4" />}
+          onClick={submit}
+        >
+          Add Status
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setName(""); add.reset(); }}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
