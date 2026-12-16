@@ -1,16 +1,20 @@
 /**
  * POST /api/whatsapp/send   (signed-in dashboard users only)
  * Body: { to, text }                                   free-form reply, only inside the 24-hour window
- *    or { to, template: { name, language, params[] }, consent: true }   approved template
+ *    or { to, template: { name, language, params[] } }  approved template
+ *    optional: lead: { id, name }                        links the chat to a lead in Google Sheets
  *
  * WhatsApp rules enforced here:
  *  - Free-form text only within 24 hours of the customer's last message.
  *  - Outside that window (or for a new chat) only an approved template, and only
- *    when the user confirms the customer agreed to receive WhatsApp messages.
+ *    to a number with a recorded opt-in (POST /api/whatsapp/consent).
+ *  - Nothing is sent to a number that opted out (customer sent STOP, or a user
+ *    recorded it). Only if the customer writes again may you reply to that
+ *    message (within 24 hours); templates stay blocked until they opt in again.
  */
 import type { Config } from "@netlify/functions";
 import {
-  addMessages, approvedTemplates, fail, getConversations, MetaError, ok, phoneDigits, rateLimit, renderTemplate,
+  addMessages, approvedTemplates, fail, getConsents, getConversations, MetaError, ok, phoneDigits, rateLimit, renderTemplate,
   requireUser, sendMessage, upsertConversation, WINDOW_MS, missingConfig, type Message,
 } from "../lib/whatsapp.mts";
 
@@ -35,6 +39,13 @@ export default async (req: Request) => {
   }
   const convKey = existing ? key : to;
   const inWindow = Boolean(existing && Date.now() - existing.lastInboundAt < WINDOW_MS);
+  const consent = (await getConsents())[to];
+  // After an opt-out, only a reply to a newer message from the customer is allowed (they contacted you again)
+  const wroteAgain = Boolean(existing && consent && existing.lastInboundAt > consent.at && inWindow);
+  if (consent?.status === "opted_out" && !(wroteAgain && typeof body.text === "string")) {
+    return fail(403, "OPTED_OUT", "This person opted out of WhatsApp messages" +
+      (consent.by === "customer" ? " (they sent STOP)" : "") + ". Nothing can be sent until they write to you again or opt in.");
+  }
 
   let payload: Parameters<typeof sendMessage>[1];
   let storedText: string;
@@ -48,8 +59,8 @@ export default async (req: Request) => {
     payload = { type: "text", text };
     storedText = text;
   } else if (body.template && typeof body.template.name === "string") {
-    if (body.consent !== true && !existing?.consentAt) {
-      return fail(400, "CONSENT_REQUIRED", "Confirm that this person agreed to receive WhatsApp messages from you.");
+    if (consent?.status !== "opted_in" && !existing?.consentAt) {
+      return fail(400, "CONSENT_REQUIRED", "Record this person's opt-in first: WhatsApp only allows templates to people who agreed to receive them.");
     }
     const params: string[] = Array.isArray(body.template.params) ? body.template.params.map((p: unknown) => String(p).slice(0, 1000)) : [];
     const template = (await approvedTemplates()).find(t => t.name === body.template.name && t.language === String(body.template.language || ""));
@@ -81,7 +92,9 @@ export default async (req: Request) => {
   await upsertConversation(convKey, c => {
     if (!c.waId) c.waId = sent.waId || to;
     c.lastText = storedText; c.lastDirection = "out"; c.lastMessageAt = now;
-    if (payload.type === "template" && body.consent === true) c.consentAt = now;
+    const lead = body.lead && typeof body.lead === "object" ? body.lead : null;
+    if (lead && typeof lead.name === "string" && lead.name.trim()) c.leadName = lead.name.trim().slice(0, 200);
+    if (lead && typeof lead.id === "string" && lead.id.trim()) c.leadId = lead.id.trim().slice(0, 200);
   }, { waId: sent.waId || to });
   return ok({ message: msg, conversation: convKey });
 };

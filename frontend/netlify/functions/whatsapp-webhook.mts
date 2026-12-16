@@ -6,7 +6,7 @@
  * On a storage error we answer 500 so Meta retries; stored message ids make retries harmless.
  */
 import type { Config } from "@netlify/functions";
-import { addMessages, applyStatus, upsertConversation, validSignature, phoneDigits, type Message, type MessageStatus } from "../lib/whatsapp.mts";
+import { addMessages, applyStatus, consentKeyword, recordConsent, upsertConversation, validSignature, phoneDigits, type Message, type MessageStatus } from "../lib/whatsapp.mts";
 
 const STATUSES = ["sent", "delivered", "read", "played", "failed"];
 const MAX_BODY = 1024 * 1024;
@@ -71,6 +71,14 @@ async function handleMessages(value: any) {
     };
     const added = await addMessages(key, [msg]);
     if (!added.length) continue; // a retry of a message we already have
+    // "STOP" / "START" from the customer updates their consent record
+    const keyword = waId && msg.type === "text" ? consentKeyword(msg.text) : null;
+    if (keyword) {
+      await recordConsent(waId, {
+        status: keyword, by: "customer", at: msg.timestamp, note: `Customer sent "${msg.text.trim().slice(0, 30)}"`,
+        method: keyword === "opted_out" ? "Customer asked to stop (WhatsApp message)" : "Customer asked to start again (WhatsApp message)",
+      });
+    }
     await upsertConversation(key, c => {
       c.name = String(contact.profile?.name || c.name || "");
       if (waId) c.waId = waId;

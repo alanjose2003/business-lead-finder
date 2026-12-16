@@ -9,6 +9,7 @@
  * Storage (Netlify Blobs, store "whatsapp", strong consistency):
  *   "conversations"        one object: { [conversationKey]: ConversationSummary }
  *   "thread/<key>"         one conversation: { messages: Message[], pendingStatuses }
+ *   "consent"              one object: { [waId]: ConsentRecord } (opt-in / opt-out history)
  * Every update is a conditional write (ETag), retried on conflict, so a webhook
  * and a reply arriving at the same moment never overwrite each other.
  * Messages are unique by WhatsApp message id, so webhook retries add nothing twice.
@@ -42,8 +43,35 @@ export type Conversation = {
   lastMessageAt: number;
   lastInboundAt: number;      // starts the 24-hour customer service window
   unread: number;
-  consentAt?: number;         // when a dashboard user confirmed opt-in for templates
+  consentAt?: number;         // (older versions) when a user confirmed opt-in
+  leadName?: string;          // business name, when the chat was started from a lead
+  leadId?: string;            // business_id in Google Sheets
 };
+
+export type ConsentStatus = "opted_in" | "opted_out";
+
+export type ConsentEvent = {
+  status: ConsentStatus;
+  method: string;             // how it was given, e.g. "Website form", "Customer sent STOP"
+  note: string;
+  by: string;                 // dashboard user email, or "customer" for STOP / START messages
+  at: number;
+};
+
+export type ConsentRecord = ConsentEvent & { waId: string; history: ConsentEvent[] };
+
+/** Ways a person can opt in; "Other" needs a note. */
+export const CONSENT_METHODS = [
+  "Customer messaged us on WhatsApp and asked to be contacted",
+  "Website or online form with WhatsApp opt-in",
+  "In person or phone call (customer agreed verbally)",
+  "Written or signed form",
+  "Other",
+];
+
+/** Single-word messages that opt a customer out of / back in to messages. */
+export const OPT_OUT_WORDS = ["stop", "unsubscribe", "stop all", "opt out", "optout", "cancel"];
+export const OPT_IN_WORDS = ["start", "subscribe", "opt in", "optin", "unstop"];
 
 type Thread = { messages: Message[]; pendingStatuses: Record<string, { status: MessageStatus; error?: string; ts: number }>; lastReadSent?: string };
 
@@ -233,6 +261,35 @@ export async function upsertConversation(key: string, change: (c: Conversation) 
     all[key] = c;
     return all;
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Consent (opt-in / opt-out)                                          */
+/* ------------------------------------------------------------------ */
+
+export async function getConsents(): Promise<Record<string, ConsentRecord>> {
+  return (await store().get("consent", { type: "json" })) || {};
+}
+
+/** Records an opt-in or opt-out for a phone number (digits with country code). Keeps the full history. */
+export async function recordConsent(waId: string, event: ConsentEvent): Promise<ConsentRecord> {
+  let saved: ConsentRecord | undefined;
+  await update<Record<string, ConsentRecord>>("consent", () => ({}), all => {
+    const previous = all[waId];
+    const history = [...(previous?.history || []), event].slice(-50);
+    saved = { waId, ...event, history };
+    all[waId] = saved;
+    return all;
+  });
+  return saved!;
+}
+
+/** "STOP" → opted_out, "START" → opted_in, anything else → null. */
+export function consentKeyword(text: string): ConsentStatus | null {
+  const t = text.trim().toLowerCase().replace(/[.!]+$/, "");
+  if (OPT_OUT_WORDS.includes(t)) return "opted_out";
+  if (OPT_IN_WORDS.includes(t)) return "opted_in";
+  return null;
 }
 
 export async function markThreadReadSent(key: string, messageId: string) {

@@ -153,7 +153,19 @@ const DashboardAPI = {
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
     runNow: function () { return DashboardAPI.queueRun_(); },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
-    testCategory: function (p) { return DashboardAPI.testCategory_(p); },
+
+    // User-specific custom lead statuses
+    listMyLeadStatuses: function (p, email) {
+      return DashboardAPI.listMyLeadStatuses_(email);
+    },
+
+    addMyLeadStatus: function (p, email) {
+      return DashboardAPI.addMyLeadStatus_(p, email);
+    },
+
+    testCategory: function (p) {
+      return DashboardAPI.testCategory_(p);
+    },
   },
 
   /* ------------------------- overview ------------------------- */
@@ -251,7 +263,78 @@ const DashboardAPI = {
     if (!guess.main) return row;
     return Object.assign({}, row, { main_category: guess.main, subcategory: Util.str(row.subcategory) || guess.sub });
   },
+  /* ------------------------- custom lead statuses ------------------------- */
 
+  /**
+   * Returns only the custom statuses belonging to the logged-in user.
+   */
+  listMyLeadStatuses_(email) {
+    const userEmail = Util.str(email).toLowerCase();
+
+    if (!userEmail) {
+      throw apiError_('UNAUTHENTICATED', 'User email is required.');
+    }
+
+    return SheetsManager.readObjects(CONFIG.SHEETS.CUSTOM_STATUSES)
+      .filter(function (row) {
+        return Util.str(row.user_email).toLowerCase() === userEmail;
+      })
+      .map(function (row) {
+        return Util.str(row.status);
+      })
+      .filter(Boolean)
+      .filter(function (status, index, arr) {
+        return arr.indexOf(status) === index;
+      })
+      .sort();
+  },
+
+  /**
+   * Adds a custom status for the logged-in user.
+   */
+  addMyLeadStatus_(p, email) {
+    const userEmail = Util.str(email).toLowerCase();
+
+    if (!userEmail) {
+      throw apiError_('UNAUTHENTICATED', 'User email is required.');
+    }
+
+    const status = Util.str(p.status)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
+    if (!status) {
+      throw apiError_('INVALID_INPUT', 'Please enter a status name.');
+    }
+
+    if (status.length > 40) {
+      throw apiError_('INVALID_INPUT', 'Status name cannot exceed 40 characters.');
+    }
+
+    if (CONFIG.LEAD_STATUSES.indexOf(status) !== -1) {
+      throw apiError_('INVALID_INPUT', 'This status already exists as a default status.');
+    }
+
+    return DashboardAPI.withLock_(function () {
+      const existing = DashboardAPI.listMyLeadStatuses_(userEmail);
+
+      if (existing.indexOf(status) !== -1) {
+        throw apiError_('INVALID_INPUT', 'You have already added this status.');
+      }
+
+      SheetsManager.appendObjects(CONFIG.SHEETS.CUSTOM_STATUSES, [{
+        user_email: userEmail,
+        status: status,
+        created_at: new Date(),
+      }]);
+
+      return {
+        status: status,
+        statuses: DashboardAPI.listMyLeadStatuses_(userEmail),
+      };
+    });
+  },
   /* ------------------------- leads and review ------------------------- */
 
   /**
@@ -315,7 +398,7 @@ const DashboardAPI = {
       if (p.review_status && !eq(r.review_status, p.review_status)) return false;
       if (search) {
         const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id,
-          r.main_category, r.subcategory, r.search_location]
+        r.main_category, r.subcategory, r.search_location]
           .join(' ').toLowerCase();
         if (haystack.indexOf(search) === -1) return false;
       }
@@ -335,19 +418,46 @@ const DashboardAPI = {
   /** params: business_id, and any of lead_status, phone, email */
   updateLead_(p, email) {
     const id = Util.str(p.business_id);
-    if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
-    if (p.lead_status !== undefined && CONFIG.LEAD_STATUSES.indexOf(p.lead_status) === -1) {
-      throw apiError_('INVALID_INPUT', 'lead_status must be one of: ' + CONFIG.LEAD_STATUSES.join(', '));
+
+    if (!id) {
+      throw apiError_('INVALID_INPUT', 'business_id is required.');
     }
 
     return DashboardAPI.withLock_(function () {
       const sheet = CONFIG.SHEETS.LEADS;
       const current = DashboardAPI.getRow_(sheet, id, true);
+
+      // Validate a changed status against defaults and this user's custom statuses.
+      // An unchanged status is allowed because lead statuses are shared.
+      if (p.lead_status !== undefined) {
+        const requestedStatus = Util.str(p.lead_status);
+        const currentStatus = Util.str(current.lead_status);
+
+        if (requestedStatus !== currentStatus) {
+          const customStatuses = DashboardAPI.listMyLeadStatuses_(email);
+
+          if (
+            CONFIG.LEAD_STATUSES.indexOf(requestedStatus) === -1 &&
+            customStatuses.indexOf(requestedStatus) === -1
+          ) {
+            throw apiError_(
+              'INVALID_INPUT',
+              'You can only assign default statuses or your own custom statuses.'
+            );
+          }
+        }
+      }
+
       const merged = Object.assign({}, current);
+
       ['lead_status', 'phone', 'email'].forEach(function (f) {
-        if (p[f] !== undefined) merged[f] = Util.str(p[f]);
+        if (p[f] !== undefined) {
+          merged[f] = Util.str(p[f]);
+        }
       });
+
       const scored = LeadScoring.rescoreRow(merged);
+
       const fields = {
         lead_status: merged.lead_status,
         phone: scored.phone,
@@ -355,8 +465,11 @@ const DashboardAPI = {
         lead_priority: scored.lead_priority,
         last_updated: new Date(),
       };
+
       SheetsManager.updateRowByKey(sheet, 'business_id', id, fields);
+
       console.log('Lead ' + id + ' updated by ' + email);
+
       return DashboardAPI.clean_(Object.assign(merged, fields));
     });
   },

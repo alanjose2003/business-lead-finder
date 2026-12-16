@@ -27,11 +27,16 @@ export type WaConversation = {
   lastInboundAt: number;
   unread: number;
   consentAt?: number;
+  leadName?: string;
+  leadId?: string;
   windowOpen: boolean;
   windowEndsAt: number;
 };
 
 export type WaTemplate = { name: string; language: string; category: string; body: string; params: number };
+
+export type ConsentEvent = { status: "opted_in" | "opted_out"; method: string; note: string; by: string; at: number };
+export type ConsentRecord = ConsentEvent & { waId: string; history: ConsentEvent[] };
 
 export type WaSetup = { configured: boolean; missing: string[]; webhookPath: string };
 
@@ -107,9 +112,11 @@ export function useTemplates(enabled: boolean) {
   return useQuery({ queryKey: ["wa", "templates"], queryFn: () => waApi<WaTemplate[]>("templates"), enabled, staleTime: 5 * 60_000, retry: noRetry });
 }
 
+export type LeadRef = { id: string; name: string };
+
 export type SendInput =
-  | { to: string; text: string }
-  | { to: string; template: { name: string; language: string; params: string[] }; consent?: boolean };
+  | { to: string; text: string; lead?: LeadRef }
+  | { to: string; template: { name: string; language: string; params: string[] }; lead?: LeadRef };
 
 export function useSend() {
   const qc = useQueryClient();
@@ -123,17 +130,49 @@ export function useSend() {
   });
 }
 
+/** Opt-in / opt-out records for these numbers (digits with country code). */
+export function useConsents(waIds: string[]) {
+  const ids = [...new Set(waIds.filter(Boolean))].sort();
+  return useQuery({
+    queryKey: ["wa", "consent", ids.join(",")],
+    queryFn: () => waApi<{ records: Record<string, ConsentRecord>; methods: string[] }>("consent?waIds=" + encodeURIComponent(ids.join(","))),
+    enabled: ids.length > 0,
+    staleTime: 15_000,
+    retry: noRetry,
+  });
+}
+
+export type ConsentInput = { waId: string; status: "opted_in" | "opted_out"; method?: string; note?: string; confirm?: boolean };
+
+export function useRecordConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ConsentInput) => waApi<ConsentRecord>("consent", { method: "POST", body: input }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["wa", "consent"] }); },
+  });
+}
+
+/**
+ * The WhatsApp id (digits with country code) for a phone number from the
+ * sheet, or '' when it cannot be a WhatsApp number (landlines, toll-free,
+ * local numbers). Indian 10-digit mobiles get 91.
+ */
+export function toWaId(phone: string, country: string): string {
+  const raw = phone.trim();
+  const digits = raw.replace(/\D/g, "");
+  const india = !country || /india/i.test(country);
+  if (raw.startsWith("+") && digits.length >= 8 && digits.length <= 15) return digits;
+  if (india && /^[6-9]\d{9}$/.test(digits)) return "91" + digits;
+  if (india && /^91[6-9]\d{9}$/.test(digits)) return digits;
+  return "";
+}
+
 /**
  * wa.me link that opens a chat in the user's own WhatsApp app (no API, no rules
  * broken: the user writes from their own phone). Indian 10-digit mobiles get 91.
  * '' for landlines and numbers that cannot be a WhatsApp number.
  */
 export function waMeLink(phone: string, country: string): string {
-  const raw = phone.trim();
-  const digits = raw.replace(/\D/g, "");
-  const india = !country || /india/i.test(country);
-  if (raw.startsWith("+") && digits.length >= 8 && digits.length <= 15) return "https://wa.me/" + digits;
-  if (india && /^[6-9]\d{9}$/.test(digits)) return "https://wa.me/91" + digits;
-  if (india && /^91[6-9]\d{9}$/.test(digits)) return "https://wa.me/" + digits;
-  return "";
+  const id = toWaId(phone, country);
+  return id ? "https://wa.me/" + id : "";
 }
