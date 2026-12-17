@@ -240,6 +240,7 @@ export function Drawer({ open, onClose, title, children, side = "right", width =
       <aside
         role="dialog"
         aria-modal="true"
+        aria-label={typeof title === "string" ? title : undefined}
         className={clsx("absolute top-0 flex h-full w-full flex-col bg-white shadow-xl", width, side === "right" ? "right-0" : "left-0")}
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">

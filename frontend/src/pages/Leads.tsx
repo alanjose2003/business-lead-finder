@@ -1,11 +1,11 @@
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  Bell, BellOff, MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
+  MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
@@ -21,9 +21,8 @@ import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
-  Select, StatusBadge, Switch, TableSkeleton, showError,
+  Select, StatusBadge, TableSkeleton, showError,
 } from "../components/ui";
-import { useAuth } from "../lib/auth";
 
 const PAGE_SIZE = 25;
 
@@ -33,7 +32,7 @@ type LeadsProps = {
   /** Shown inside an Overview popup: no page title, compact header. */
   embedded?: boolean;
   /** Starting filter values (the user can still change them). */
-  initial?: Partial<Pick<OverviewFilters, "main_category" | "city" | "status">>;
+  initial?: Partial<Pick<OverviewFilters, "main_category" | "city" | "status" | "priority">>;
   /** Fixed extra filters from the Overview (not shown as inputs here). */
   scope?: Pick<ListParams, "website">;
 };
@@ -46,7 +45,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   const [mainCategory, setMainCategory] = useState(initial?.main_category ?? "");
   const [subcategory, setSubcategory] = useState("");
   const [city, setCity] = useState(initial?.city ?? "");
-  const [priority, setPriority] = useState("");
+  const [priority, setPriority] = useState<string>(initial?.priority ?? "");
   const [status, setStatus] = useState(initial?.status ?? "");
   const [sortBy, setSortBy] = useState<SortKey>("discovered_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -608,13 +607,11 @@ function LeadDrawer({
   onSaved: (lead: Lead) => void;
 }) {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [leadStatus, setLeadStatus] = useState("");
   const [remarks, setRemarks] = useState("");
   const [followUp, setFollowUp] = useState("");
-  const [alertOn, setAlertOn] = useState(false);
 
   useEffect(() => {
     if (!lead) return;
@@ -624,7 +621,6 @@ function LeadDrawer({
     setLeadStatus(lead.lead_status || "NEW");
     setRemarks(lead.remarks ?? "");
     setFollowUp(lead.follow_up_date ?? "");
-    setAlertOn(Boolean(lead.alert_enabled));
   }, [lead]);
 
   const save = useMutation({
@@ -636,14 +632,13 @@ function LeadDrawer({
         lead_status: leadStatus,
         remarks: remarks.trim(),
         follow_up_date: followUp,
-        alert_enabled: alertOn && Boolean(followUp),
       }),
 
     onSuccess: (updated) => {
       toast.success(
         `Saved. Priority is now ${humanize(updated.lead_priority) || "unchanged"}.`
       );
-      // The bell lists due follow-ups: refresh it after a date or alert change.
+      // The bell lists due follow-ups: refresh it after a date change.
       void queryClient.invalidateQueries({ queryKey: ["follow-ups"] });
 
       onSaved(updated);
@@ -659,15 +654,13 @@ function LeadDrawer({
   // An existing overdue date may stay; a newly chosen date must be today or later.
   const keepsOverdue = followUp !== "" && followUp === savedDate && savedDate < today;
   const dateError = followUp && !keepsOverdue && followUp < today ? "Choose today or a later date." : undefined;
-  const alertWho = lead.alert_enabled && lead.alert_email ? lead.alert_email : user?.email;
 
   const dirty =
     phone.trim() !== lead.phone ||
     email.trim() !== lead.email ||
     leadStatus !== (lead.lead_status || "NEW") ||
     remarks.trim() !== (lead.remarks ?? "").trim() ||
-    followUp !== savedDate ||
-    (alertOn && Boolean(followUp)) !== Boolean(lead.alert_enabled);
+    followUp !== savedDate;
 
   const findUrl = safeUrl(lead.find_contact_url);
   const osmUrl = safeUrl(lead.source_url);
@@ -825,7 +818,7 @@ function LeadDrawer({
                     onChange={(e) => setFollowUp(e.target.value)}
                   />
                   {followUp && (
-                    <Button type="button" variant="ghost" onClick={() => { setFollowUp(""); setAlertOn(false); }}>
+                    <Button type="button" variant="ghost" onClick={() => setFollowUp("")}>
                       Clear
                     </Button>
                   )}
@@ -833,32 +826,23 @@ function LeadDrawer({
               )}
             </Field>
 
-            <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
-                  {alertOn && followUp ? <Bell className="h-4 w-4 text-indigo-600" /> : <BellOff className="h-4 w-4 text-slate-400" />}
-                  Follow-up alert
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {!followUp
-                    ? "Choose a follow-up date to turn the alert on."
-                    : alertOn
-                      ? <>On {formatDay(followUp)}: a dashboard notification and an email to <span className="font-medium text-slate-700 [overflow-wrap:anywhere]">{alertWho}</span>.</>
-                      : "Off: no notification or email for this lead."}
-                </p>
-                {lead.reminder_status && (
-                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-xs text-emerald-700" : "mt-1 text-xs text-red-600"}>
+            {followUp && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                {lead.alert_enabled === false && followUp === savedDate ? (
+                  "Reminders are turned off for this lead. Choose a new follow-up date to turn them on."
+                ) : (
+                  <>
+                    On the follow-up date you get a reminder as set in{" "}
+                    <Link to="/settings" className="font-medium text-indigo-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
+                  </>
+                )}
+                {lead.reminder_status && followUp === savedDate && (
+                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-emerald-700" : "mt-1 text-red-600"}>
                     {lead.reminder_status === "SENT" ? "Reminder email sent." : `Reminder email: ${lead.reminder_status}`}
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className={alertOn && followUp ? "text-xs font-semibold text-indigo-700" : "text-xs font-semibold text-slate-500"}>
-                  {alertOn && followUp ? "ON" : "OFF"}
-                </span>
-                <Switch checked={alertOn && Boolean(followUp)} onChange={setAlertOn} disabled={!followUp} label="Follow-up alert" />
-              </div>
-            </div>
+            )}
           </div>
 
           <Button

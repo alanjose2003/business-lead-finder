@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 import clsx from "clsx";
 import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
 import { useAuth } from "../lib/auth";
@@ -11,27 +11,25 @@ const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/configs", label: "Search Configuration", icon: Search },
   { to: "/executions", label: "Execution History", icon: History },
-  { to: "/settings", label: "Automation Settings", icon: Settings },
+  { to: "/settings", label: "Settings", icon: Settings },
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 
 function Brand() {
   return (
-    <div className="flex items-center gap-2.5 px-4 py-5">
-      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
+    <NavLink to="/" className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
         <Search className="h-5 w-5" />
-      </div>
-      <div className="leading-tight">
-        <div className="text-sm font-semibold text-slate-900">Business Lead Finder</div>
-        <div className="text-xs text-slate-500">Businesses without websites</div>
-      </div>
-    </div>
+      </span>
+      <span className="whitespace-nowrap text-sm font-semibold text-slate-900">Business Lead Finder</span>
+    </NavLink>
   );
 }
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+/** Top bar links (desktop) or a vertical list (mobile menu). */
+function NavItems({ vertical = false, onNavigate }: { vertical?: boolean; onNavigate?: () => void }) {
   return (
-    <nav className="space-y-1 px-3">
+    <nav aria-label="Main" className={vertical ? "space-y-1 px-3" : "flex items-center gap-1"}>
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
@@ -39,7 +37,8 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
           end={to === "/"}
           onClick={onNavigate}
           className={({ isActive }) => clsx(
-            "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+            "flex items-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
+            vertical ? "px-3 py-2.5" : "px-3 py-2",
             isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
           )}
         >
@@ -106,42 +105,36 @@ function UserMenu() {
 
 export default function Layout({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const location = useLocation();
-  const current = NAV.find(n => (n.to === "/" ? location.pathname === "/" : location.pathname.startsWith(n.to)));
 
   return (
-    <div className="flex min-h-full">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
-        <Brand />
-        <NavItems />
-      </aside>
-
-      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Menu" side="left" width="max-w-72">
-        <NavItems onNavigate={() => setMobileOpen(false)} />
-      </Drawer>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-2">
-            <button className="rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
-              <Menu className="h-5 w-5" />
-            </button>
-            <span className="text-base font-semibold text-slate-900">{current?.label ?? "Business Lead Finder"}</span>
+    <div className="flex min-h-full flex-col">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+          <button className="rounded-md p-2 text-slate-600 hover:bg-slate-100 xl:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+            <Menu className="h-5 w-5" />
+          </button>
+          <Brand />
+          <div className="hidden min-w-0 flex-1 justify-center xl:flex">
+            <NavItems />
           </div>
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="ml-auto flex items-center gap-1 sm:gap-2 xl:ml-0">
             <FollowUpBell />
             <UserMenu />
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
-        </main>
+      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Menu" side="left" width="max-w-72">
+        <NavItems vertical onNavigate={() => setMobileOpen(false)} />
+      </Drawer>
 
-        <footer className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl"><Attribution /></div>
-        </footer>
-      </div>
+      <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+      </main>
+
+      <footer className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl"><Attribution /></div>
+      </footer>
       <WhatsAppLauncher />
     </div>
   );

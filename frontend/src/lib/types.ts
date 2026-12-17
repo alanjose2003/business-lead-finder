@@ -19,7 +19,10 @@ export type FollowUpItem = {
   business_id: string; business_name: string; category: string; phone: string;
   follow_up_date: string; remarks: string; overdue: boolean; read: boolean; reminder_status: string;
 };
-export type FollowUpList = { today: string; unread: number; items: FollowUpItem[] };
+export type FollowUpList = { today: string; unread: number; items: FollowUpItem[]; disabled?: boolean };
+
+/** Follow-up Notification Settings (per user). Reminders go to the sign-in email. */
+export type NotificationSettings = { enabled: boolean; dashboard: boolean; email: boolean; recipient: string };
 
 export type ReviewItem = Omit<Lead, "lead_priority" | "lead_status"> & { review_status: string };
 
@@ -32,7 +35,7 @@ export type WebsiteItem = {
 
 /** Overview filter: shared by the three cards and their popups. */
 export type OverviewFilters = {
-  main_category: string; city: string; status: string;
+  main_category: string; city: string; status: string; priority: "" | "HIGH" | "MEDIUM" | "LOW";
   website: "" | "with" | "without"; group: "" | "qualified" | "review" | "website";
 };
 
@@ -76,6 +79,8 @@ export type ExecutionLog = {
 
 export type Automation = {
   enabled: boolean; schedule: string; triggers: string[]; credits_used_today: number;
+  /** Schedule the installed trigger was made for, and how many schedule triggers exist. */
+  installed_schedule?: string; scheduled_triggers?: number;
   job_in_progress: { execution_id: string; config_id: string; processed_so_far: number; note: string } | null;
 };
 
@@ -85,7 +90,7 @@ export type Overview = {
     without_website: number; review_pending: number; review_total: number;
   };
   /** Values for the Overview filter (from all records). */
-  filter_options?: { cities: string[]; lead_statuses: string[] };
+  filter_options?: { cities: string[]; lead_statuses: string[]; priorities?: string[] };
   leads_by_priority: Partial<Record<"HIGH" | "MEDIUM" | "LOW" | "(blank)", number>>;
   leads_by_status: Record<string, number>;
   executions: { total: number; success: number; partial: number; failed: number; running: number };

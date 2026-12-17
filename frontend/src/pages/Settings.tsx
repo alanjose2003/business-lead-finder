@@ -7,6 +7,7 @@ import type { Settings } from "../lib/types";
 import { SCHEDULE_LABELS, formatNumber, humanize } from "../lib/format";
 import { Badge, Button, Card, ErrorState, Field, Input, PageHeader, Select, Skeleton, Switch, showError } from "../components/ui";
 import { useRunNow, useSettingsQuery } from "../lib/queries";
+import NotificationSettings from "../components/NotificationSettings";
 
 const LIMITS = {
   daily_credit_budget: [10, 3000],
@@ -67,7 +68,7 @@ export default function SettingsPage() {
     if (Object.keys(next).length === 0) save.mutate();
   };
 
-  if (q.isError) return <><PageHeader title="Automation Settings" /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
+  if (q.isError) return <><PageHeader title="Settings" /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
   const s = q.data;
   const auto = s?.automation;
   const dirty = s ? schedule !== s.schedule
@@ -78,7 +79,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader
-        title="Automation Settings"
+        title="Settings"
         actions={<Button variant="primary" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}>Run now</Button>}
       />
 
@@ -127,6 +128,8 @@ export default function SettingsPage() {
               </form>
             )}
           </Card>
+
+          <NotificationSettings />
         </div>
 
         <div className="space-y-6">
@@ -146,6 +149,18 @@ export default function SettingsPage() {
                     {auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} businesses processed` : "None"}
                   </dd>
                   {auto.job_in_progress?.note && <dd className="text-xs text-amber-700">{auto.job_in_progress.note}</dd>}
+                </div>
+                <div>
+                  <dt className="text-slate-500">Schedule trigger</dt>
+                  <dd className="font-medium text-slate-800">
+                    {!auto.enabled ? "None (automation is off)"
+                      : auto.scheduled_triggers === 1 && auto.installed_schedule
+                        ? <>Runs {(SCHEDULE_LABELS[auto.installed_schedule] ?? humanize(auto.installed_schedule)).toLowerCase()}</>
+                        : auto.scheduled_triggers === undefined ? "—" : <span className="text-amber-700">Not matching the schedule. Reload this page to repair it.</span>}
+                  </dd>
+                  {auto.enabled && auto.installed_schedule && auto.installed_schedule !== auto.schedule && (
+                    <dd className="text-xs text-amber-700">Saved schedule: {SCHEDULE_LABELS[auto.schedule] ?? auto.schedule}</dd>
+                  )}
                 </div>
                 <div>
                   <dt className="text-slate-500">Active triggers</dt>

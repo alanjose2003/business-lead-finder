@@ -4,10 +4,10 @@ import clsx from "clsx";
 import { ArrowRight, ClipboardCheck, Filter, Globe, Play, RotateCcw, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import type { Overview as OverviewData, OverviewFilters, Reports } from "../lib/types";
+import type { Overview as OverviewData, OverviewFilters } from "../lib/types";
 import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/format";
 import {
-  Badge, Button, Card, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, PageHeader, Select, Skeleton, StatusBadge,
+  Badge, Button, Card, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, PageHeader, Select, Skeleton,
 } from "../components/ui";
 import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRunNow, useSettingsQuery } from "../lib/queries";
 import Leads from "./Leads";
@@ -16,7 +16,10 @@ import WebsitesList from "../components/WebsitesList";
 
 type CardKey = "qualified" | "review" | "website";
 
-const NO_FILTERS: OverviewFilters = { main_category: "", city: "", status: "", website: "", group: "" };
+const NO_FILTERS: OverviewFilters = { main_category: "", city: "", status: "", priority: "", website: "", group: "" };
+
+const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
+type Priority = (typeof PRIORITIES)[number];
 
 const WEBSITE_LABELS = { with: "Has a website", without: "No website" } as const;
 const GROUP_LABELS = { qualified: "Qualified leads", review: "Review required", website: "With websites" } as const;
@@ -70,7 +73,7 @@ function LeadCard({ title, hint, icon, tone, value, onOpen }: {
 function FilterMenu({ value, onApply, options }: {
   value: OverviewFilters;
   onApply: (f: OverviewFilters) => void;
-  options: { categories: string[]; statuses: string[]; cities: string[] };
+  options: { categories: string[]; statuses: string[]; cities: string[]; priorities: string[] };
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -113,7 +116,7 @@ function FilterMenu({ value, onApply, options }: {
         >
           <div className="border-b border-slate-100 px-4 py-3">
             <p className="text-sm font-semibold text-slate-900">Filter the Overview</p>
-            <p className="text-xs text-slate-500">Applies to the three cards, their lists and the lead reports.</p>
+            <p className="text-xs text-slate-500">Applies to the three cards, their lists and the priority chart.</p>
           </div>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto px-4 py-3">
             <Field label="Business category">
@@ -137,6 +140,14 @@ function FilterMenu({ value, onApply, options }: {
                 <Select id={id} value={draft.status} onChange={(e) => set("status", e.target.value)}>
                   <option value="">All statuses</option>
                   {options.statuses.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label="Priority" hint="Only qualified leads have a priority.">
+              {(id) => (
+                <Select id={id} value={draft.priority} onChange={(e) => set("priority", e.target.value as OverviewFilters["priority"])}>
+                  <option value="">All priorities</option>
+                  {options.priorities.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
                 </Select>
               )}
             </Field>
@@ -176,43 +187,45 @@ function FilterMenu({ value, onApply, options }: {
 /** Active filters as one line of text, e.g. "Fashion & Clothing · Kochi". */
 function filterSummary(f: OverviewFilters) {
   return [
-    f.main_category, f.city, f.status && humanize(f.status),
+    f.main_category, f.city, f.status && humanize(f.status), f.priority && `${humanize(f.priority)} priority`,
     f.website && WEBSITE_LABELS[f.website], f.group && GROUP_LABELS[f.group],
   ].filter(Boolean).join(" · ");
 }
 
-/** Active filter values as removable chips, with Reset filters. */
+/** Active filters as removable capsules under the Filter button; Reset all when there are several. */
 function ActiveFilters({ value, onChange }: { value: OverviewFilters; onChange: (f: OverviewFilters) => void }) {
   const chips: { key: keyof OverviewFilters; label: string; text: string }[] = [];
   if (value.main_category) chips.push({ key: "main_category", label: "Category", text: value.main_category });
   if (value.city) chips.push({ key: "city", label: "Location", text: value.city });
   if (value.status) chips.push({ key: "status", label: "Lead status", text: humanize(value.status) });
+  if (value.priority) chips.push({ key: "priority", label: "Priority", text: humanize(value.priority) });
   if (value.website) chips.push({ key: "website", label: "Website", text: WEBSITE_LABELS[value.website] });
   if (value.group) chips.push({ key: "group", label: "Qualification", text: GROUP_LABELS[value.group] });
   if (!chips.length) return null;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2">
-      <span className="text-xs font-medium text-indigo-900">Filtered by</span>
+    <div className="-mt-3 mb-5 flex flex-wrap items-center gap-2 sm:justify-end" aria-label="Active filters">
       {chips.map((c) => (
-        <span key={c.key} className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-white py-0.5 pl-2.5 pr-1 text-xs text-slate-700">
-          <span className="text-slate-500">{c.label}:</span> <span className="font-medium">{c.text}</span>
+        <span key={c.key} className="anim-fade inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 py-1 pl-3 pr-1 text-xs text-indigo-900">
+          <span className="truncate"><span className="text-indigo-700/80">{c.label}:</span> <span className="font-medium">{c.text}</span></span>
           <button
             type="button"
             onClick={() => onChange({ ...value, [c.key]: "" })}
-            className="rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="shrink-0 rounded-full p-0.5 text-indigo-400 transition hover:bg-indigo-100 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             aria-label={`Remove ${c.label} filter`}
           >
-            <X className="h-3 w-3" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </span>
       ))}
-      <button
-        type="button"
-        onClick={() => onChange(NO_FILTERS)}
-        className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"
-      >
-        <RotateCcw className="h-3 w-3" /> Reset filters
-      </button>
+      {chips.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onChange(NO_FILTERS)}
+          className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 hover:underline"
+        >
+          <RotateCcw className="h-3 w-3" /> Reset all
+        </button>
+      )}
     </div>
   );
 }
@@ -229,12 +242,34 @@ function CardList({ card, filters }: { card: CardKey; filters: OverviewFilters }
   }
   const website = filters.website || undefined;
   if (card === "qualified") {
-    return <Leads embedded initial={{ main_category: filters.main_category, city: filters.city, status: filters.status }} scope={{ website }} />;
+    return <Leads embedded initial={{ main_category: filters.main_category, city: filters.city, status: filters.status, priority: filters.priority }} scope={{ website }} />;
   }
   if (card === "review") {
     return <Review embedded initial={{ city: filters.city }} scope={{ main_category: filters.main_category || undefined, website }} />;
   }
   return <WebsitesList scope={{ main_category: filters.main_category || undefined, city: filters.city || undefined, website }} />;
+}
+
+/** Qualified leads of one priority (or all), with the other active filters. */
+function PriorityList({ priority, filters }: { priority: Priority | "ALL"; filters: OverviewFilters }) {
+  if (filters.group && filters.group !== "qualified") {
+    return (
+      <EmptyState
+        title="Hidden by the Lead qualification filter"
+        message={`The filter shows ${GROUP_LABELS[filters.group].toLowerCase()} only. Change or reset it to see qualified leads.`}
+      />
+    );
+  }
+  return (
+    <Leads
+      embedded
+      initial={{
+        main_category: filters.main_category, city: filters.city, status: filters.status,
+        priority: priority === "ALL" ? filters.priority : priority,
+      }}
+      scope={{ website: filters.website || undefined }}
+    />
+  );
 }
 
 function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
@@ -246,79 +281,10 @@ function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   );
 }
 
-/** Horizontal bars: name and count, longest first. */
-function Bars({ rows, empty }: { rows: { name: string; count: number; hint?: string }[]; empty: string }) {
-  if (!rows.length) return <p className="text-sm text-slate-500">{empty}</p>;
-  const max = Math.max(1, ...rows.map(r => r.count));
-  return (
-    <div className="space-y-3">
-      {rows.map(r => (
-        <div key={r.name + (r.hint ?? "")}>
-          <div className="mb-1 flex justify-between gap-3 text-sm">
-            <span className="truncate font-medium text-slate-700" title={r.hint ? `${r.name} (${r.hint})` : r.name}>
-              {r.name}{r.hint && <span className="font-normal text-slate-400"> · {r.hint}</span>}
-            </span>
-            <span className="shrink-0 text-slate-500">{formatNumber(r.count)}</span>
-          </div>
-          <div className="h-2 rounded-full bg-slate-100">
-            <div className="h-2 rounded-full bg-indigo-500" style={{ width: `${(r.count / max) * 100}%` }} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function pct(n: number, total: number) {
-  return total ? ` (${Math.round((n / total) * 100)}%)` : "";
-}
-
-/** Lead reports by category and location, and contact coverage (follow the active filters). */
-function ReportsSection({ r, filtered }: { r?: Reports; filtered: boolean }) {
-  return (
-    <>
-      <div className="mb-3 mt-8 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-base font-semibold text-slate-900">
-          Lead reports{filtered && <span className="ml-2 text-xs font-medium text-indigo-600">filtered</span>}
-        </h2>
-        {r && r.total_leads > 0 && (
-          <p className="text-xs text-slate-500">
-            {formatNumber(r.with_valid_phone)} with a valid phone{pct(r.with_valid_phone, r.total_leads)} ·{" "}
-            {formatNumber(r.with_public_email)} with a public email{pct(r.with_public_email, r.total_leads)}
-          </p>
-        )}
-      </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card title="Leads by main category">
-          {!r ? <Skeleton className="h-40" /> : <Bars rows={r.by_main_category} empty="No leads match." />}
-        </Card>
-        <Card title="Leads by subcategory">
-          {!r ? <Skeleton className="h-40" /> : (
-            <div className="max-h-96 overflow-y-auto pr-1">
-              <Bars rows={r.by_subcategory.map(x => ({ name: x.name, count: x.count, hint: x.main_category }))} empty="No leads with a subcategory." />
-            </div>
-          )}
-        </Card>
-        <Card title="Leads by location">
-          {!r ? <Skeleton className="h-40" /> : (
-            <div className="max-h-96 overflow-y-auto pr-1">
-              <Bars rows={r.by_location} empty="No leads match." />
-            </div>
-          )}
-        </Card>
-      </div>
-      {r && r.by_main_category.some(x => x.name === "(not categorised)") && (
-        <p className="mt-3 text-xs text-slate-500">
-          Older leads are counted under the category worked out from their old category text. “(not categorised)” means it could not be matched. The sheet is not changed.
-        </p>
-      )}
-    </>
-  );
-}
-
 export default function Overview() {
   const [filters, setFilters] = useState<OverviewFilters>(NO_FILTERS);
   const [openCard, setOpenCard] = useState<CardKey | null>(null);
+  const [openPriority, setOpenPriority] = useState<Priority | "ALL" | null>(null);
   const filtered = Object.values(filters).some(Boolean);
 
   const q = useQuery({
@@ -345,6 +311,7 @@ export default function Overview() {
         categories: catalog.data?.mains.map((m) => m.name) ?? [],
         statuses: statusOptions,
         cities: d?.filter_options?.cities ?? [],
+        priorities: d?.filter_options?.priorities ?? [...PRIORITIES],
       }}
     />
   );
@@ -356,7 +323,8 @@ export default function Overview() {
     return <>{header}<ActiveFilters value={filters} onChange={setFilters} /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
   }
 
-  const priorityMax = Math.max(1, ...["HIGH", "MEDIUM", "LOW"].map(p => d?.leads_by_priority[p as "HIGH"] ?? 0));
+  const priorityMax = Math.max(1, ...PRIORITIES.map(p => d?.leads_by_priority[p] ?? 0));
+  const priorityTotal = PRIORITIES.reduce((sum, p) => sum + (d?.leads_by_priority[p] ?? 0), 0);
   const latest = d?.latest_execution;
   const auto = d?.automation;
   const card = CARDS.find((c) => c.key === openCard);
@@ -387,16 +355,39 @@ export default function Overview() {
       </Dialog>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card title={filtered ? "Leads by priority (filtered)" : "Leads by priority"}>
+        <Card
+          title={filtered ? "Leads by priority (filtered)" : "Leads by priority"}
+          className="lg:col-span-2"
+          action={d && (
+            <button
+              type="button"
+              onClick={() => setOpenPriority("ALL")}
+              aria-haspopup="dialog"
+              className="text-xs font-medium text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              View all {formatNumber(priorityTotal)}
+            </button>
+          )}
+        >
           {!d ? <Skeleton className="h-24" /> : (
-            <div className="space-y-4">
-              {(["HIGH", "MEDIUM", "LOW"] as const).map(p => {
+            <div className={clsx("space-y-1 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
+              {PRIORITIES.map(p => {
                 const n = d.leads_by_priority[p] ?? 0;
                 return (
-                  <div key={p}>
-                    <div className="mb-1 flex justify-between text-sm">
-                      <span className="font-medium text-slate-700">{humanize(p)}</span>
-                      <span className="text-slate-500">{formatNumber(n)}</span>
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setOpenPriority(p)}
+                    aria-haspopup="dialog"
+                    aria-label={`${humanize(p)} priority: ${formatNumber(n)} leads. Open the list.`}
+                    className="group block w-full cursor-pointer rounded-lg px-2 py-2 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  >
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <span className="font-medium text-slate-700 group-hover:text-indigo-700">{humanize(p)}</span>
+                      <span className="flex items-center gap-1 text-slate-500">
+                        {formatNumber(n)}
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-500" />
+                      </span>
                     </div>
                     <div className="h-2.5 rounded-full bg-slate-100">
                       <div
@@ -404,25 +395,30 @@ export default function Overview() {
                         style={{ width: `${(n / priorityMax) * 100}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
-              <p className="text-xs text-slate-500">High = phone and email, Medium = phone only, Low = no phone yet.</p>
+              <p className="px-2 pt-2 text-xs text-slate-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
             </div>
           )}
         </Card>
 
-        <Card title={filtered ? "Leads by status (filtered)" : "Leads by status"}>
-          {!d ? <Skeleton className="h-24" /> : Object.keys(d.leads_by_status).length === 0 ? (
-            <p className="text-sm text-slate-500">No leads match.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {Object.entries(d.leads_by_status).sort((a, b) => b[1] - a[1]).map(([s, n]) => (
-                <Row key={s} label={<StatusBadge value={s} />} value={formatNumber(n)} />
-              ))}
-            </div>
+        <Dialog
+          open={openPriority !== null}
+          onClose={() => setOpenPriority(null)}
+          title={openPriority === "ALL" || openPriority === null ? "Qualified leads by priority" : `${humanize(openPriority)} priority leads`}
+          size="xl"
+          description={openPriority && (
+            <>
+              {openPriority === "ALL"
+                ? `${formatNumber(priorityTotal)} leads across all priorities`
+                : `${formatNumber(d?.leads_by_priority[openPriority] ?? 0)} leads with ${humanize(openPriority).toLowerCase()} priority`}
+              {filtered && <span className="text-indigo-600"> · {filterSummary(filters)}</span>}
+            </>
           )}
-        </Card>
+        >
+          {openPriority && <PriorityList key={openPriority + JSON.stringify(filters)} priority={openPriority} filters={filters} />}
+        </Dialog>
 
         <Card title="Run statistics">
           {!d ? <Skeleton className="h-24" /> : (
@@ -481,7 +477,6 @@ export default function Overview() {
         </Card>
       </div>
 
-      {(q.isPending || d?.reports) && <ReportsSection r={d?.reports} filtered={filtered} />}
     </>
   );
 }

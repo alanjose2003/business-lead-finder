@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Bell, Check, CheckCheck, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
@@ -79,7 +79,7 @@ export default function FollowUpBell() {
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">Follow-up reminders</p>
-              <p className="text-xs text-slate-500">Due today or overdue, for leads where you turned the alert on.</p>
+              <p className="text-xs text-slate-500">Leads whose follow-up date is today or overdue.</p>
             </div>
           </div>
 
@@ -91,6 +91,11 @@ export default function FollowUpBell() {
                 <p className="text-sm text-red-600">Could not load reminders: {q.error.message}</p>
                 <Button size="sm" onClick={() => q.refetch()}>Retry</Button>
               </div>
+            ) : q.data?.disabled ? (
+              <p className="px-4 py-6 text-center text-sm text-slate-500">
+                Dashboard reminders are turned off.{" "}
+                <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-indigo-600 hover:underline">Change in Settings</Link>
+              </p>
             ) : items.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-slate-500">No follow-ups due. You're all caught up.</p>
             ) : (

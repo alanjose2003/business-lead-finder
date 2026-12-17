@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import clsx from "clsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, FlaskConical, Info, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, FlaskConical, Info, Keyboard, ListChecks, MapPin, Pencil, Plus, RotateCcw, Search, Trash2, Type, X } from "lucide-react";
 import { api } from "../lib/api";
 import type { CategoryCatalog, CategoryTestResult, PlaceOption, SearchConfig } from "../lib/types";
 import { PLACE_TYPE_LABELS, PlacePicker } from "../components/PlacePicker";
@@ -19,6 +20,9 @@ const CATEGORY_SUGGESTIONS = [
 
 /** "" = the place's own boundary */
 const RADIUS_OPTIONS = ["", "1", "2", "5", "10", "25", "50"];
+/** Same limits as the backend (CONFIG.MIN_RADIUS_METERS / MAX_RADIUS_METERS). */
+const RADIUS_MIN_KM = 0.5;
+const RADIUS_MAX_KM = 50;
 
 type FormState = {
   config_id?: string; business_category: string; target_city: string; target_district: string;
@@ -217,18 +221,68 @@ function ConfigTags({ c }: { c: SearchConfig }) {
   );
 }
 
+/** One numbered block of the search form. */
+function Section({ n, title, hint, children, action }: { n: number; title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-semibold text-white">{n}</span>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+            {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+          </div>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Two-option switch shown as tabs. */
+function Segmented<T extends string>({ value, onChange, options, label }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[]; label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex w-full rounded-lg bg-slate-100 p-1 sm:w-auto">
+      {options.map(o => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={clsx(
+            "flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition sm:flex-none",
+            value === o.value ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900",
+          )}
+        >
+          {o.icon}{o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
   initial: FormState; catalog?: CategoryCatalog; catalogLoading: boolean; onClose: () => void; onSaved: (c: SearchConfig[]) => void;
 }) {
   const isEdit = Boolean(initial.config_id);
   const [form, setForm] = useState<FormState>(initial);
-  const [places, setPlaces] = useState<PlaceOption[]>([]);   // add mode: one new row per place
-  const [pinnedId, setPinnedId] = useState("");              // edit mode: place picked from the list
+  const [places, setPlaces] = useState<PlaceOption[]>([]);   // add mode, map: one new row per place
+  const [pinnedId, setPinnedId] = useState("");              // place picked from the map for the typed fields
+  // "type": the location typed in the fields below; "map": places picked from the map (new searches)
+  const [locMode, setLocMode] = useState<"type" | "map">("type");
+  const [customRadius, setCustomRadius] = useState(Boolean(initial.radius_km) && !RADIUS_OPTIONS.includes(initial.radius_km));
   const [errors, setErrors] = useState<Partial<Record<keyof FormState | "places", string>>>({});
   useEffect(() => setForm(initial), [initial]);
 
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm(f => ({ ...f, [key]: value }));
-  // Typing a location by hand means it is no longer the exact place picked from the list
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm(f => ({ ...f, [key]: value }));
+    setErrors(e => ({ ...e, [key]: undefined }));
+  };
+  // Typing a location by hand means it is no longer the exact place picked from the map
   const setLocation = <K extends "target_city" | "target_district" | "target_state" | "country">(key: K, value: string) => {
     setPinnedId("");
     set(key, value);
@@ -237,8 +291,10 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
   const onPick = (o: PlaceOption) => {
     setErrors(e => ({ ...e, places: undefined, target_city: undefined }));
     if (isEdit) {
+      // Editing: the picked place fills the location fields (shown again for checking)
       setForm(f => ({ ...f, target_city: o.target_city, target_district: o.target_district, target_state: o.target_state, country: o.country }));
       setPinnedId(o.place_id);
+      setLocMode("type");
     } else {
       setPlaces(list => [...list, o]);
     }
@@ -250,13 +306,16 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
       ...(isEdit ? {} : { target_city: "", target_district: "", target_state: "", country: "India" }) }));
     if (!isEdit) setPlaces([]);
     setPinnedId("");
+    setCustomRadius(false);
     setErrors({});
   };
+
+  const useMap = !isEdit && locMode === "map";
 
   const save = useMutation({
     mutationFn: async ({ searchNow }: { searchNow: boolean }) => {
       let saved: SearchConfig[] = [];
-      if (isEdit || places.length === 0) {
+      if (!useMap) {
         saved = [await api<SearchConfig>("saveConfig", { ...toParams(form, catalog), place_id: pinnedId || undefined })];
       } else {
         // One row per picked place, one after another (the sheet takes one write at a time)
@@ -288,13 +347,20 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
     e?.preventDefault();
     const next: typeof errors = {};
     if (form.custom) {
-      if (!form.business_category.trim()) next.business_category = "Type a business category, or switch back to the category list.";
+      if (!form.business_category.trim()) next.business_category = "Type a business category, or switch to the category list.";
     } else if (countSelected(form.categories, catalog) === 0) {
       next.categories = "Choose All categories, or a main category and at least one type.";
     }
-    const manualLocation = form.target_city.trim() || form.target_district.trim() || form.target_state.trim();
-    if (!manualLocation && places.length === 0) {
-      next.places = "Pick at least one place, or type a city, district or state below.";
+    if (useMap) {
+      if (places.length === 0) next.places = "Find and pick at least one place, or switch to Type a location.";
+    } else if (!form.target_city.trim() && !form.target_district.trim() && !form.target_state.trim()) {
+      next.target_city = "Enter a location, e.g. Kochi.";
+    }
+    if (customRadius) {
+      const km = Number(form.radius_km);
+      if (!form.radius_km || !Number.isFinite(km) || km < RADIUS_MIN_KM || km > RADIUS_MAX_KM) {
+        next.radius_km = `Enter a radius from ${RADIUS_MIN_KM} to ${RADIUS_MAX_KM} km.`;
+      }
     }
     const max = Number(form.max_results);
     if (!Number.isInteger(max) || max < 1 || max > 500) next.max_results = "Enter a whole number from 1 to 500.";
@@ -303,105 +369,167 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
     if (Object.keys(next).length === 0) save.mutate({ searchNow });
   };
 
-  const showManual = isEdit || places.length === 0;
   const selected = countSelected(form.categories, catalog);
   const busy = save.isPending;
+  const typedWhere = [form.target_city, form.target_district, form.target_state].map(x => x.trim()).filter(Boolean).join(", ");
+  const count = useMap ? places.length : 1;
 
   return (
     <Dialog
       open
       onClose={onClose}
       title={isEdit ? "Edit search" : "New search"}
+      description={isEdit ? undefined : "Choose what to look for and where. Businesses without a website become leads."}
       size="lg"
       footer={<>
-        <Button variant="ghost" onClick={clearFilters} disabled={busy} icon={<X className="h-4 w-4" />}>Clear filters</Button>
+        <Button variant="ghost" onClick={clearFilters} disabled={busy} icon={<RotateCcw className="h-4 w-4" />} aria-label="Reset" title="Reset the form">
+          <span className="hidden sm:inline">Reset</span>
+        </Button>
         <span className="flex-1" />
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button onClick={() => submit(false)()} loading={busy && !save.variables?.searchNow} disabled={busy}>
-          {!isEdit && places.length > 1 ? `Save ${places.length}` : "Save"}
+          {count > 1 ? `Save ${count}` : "Save"}
         </Button>
         <Button variant="primary" type="submit" form="config-form" icon={<Search className="h-4 w-4" />} loading={busy && save.variables?.searchNow} disabled={busy}>
-          Search now
+          {busy && save.variables?.searchNow ? "Starting…" : "Start search"}
         </Button>
       </>}
     >
-      <form id="config-form" onSubmit={submit(true)} className="grid grid-cols-1 gap-4 sm:grid-cols-2" noValidate>
-        <div className="space-y-2 sm:col-span-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="block text-sm font-medium text-slate-700">Business types {!form.custom && selected > 0 && <span className="font-normal text-slate-500">· {selected} selected</span>}</span>
-            <button type="button" className="text-xs font-medium text-indigo-600 hover:underline" onClick={() => { set("custom", !form.custom); setErrors(e => ({ ...e, categories: undefined, business_category: undefined })); }}>
-              {form.custom ? "Use the category list" : "Type my own category instead"}
-            </button>
+      <form id="config-form" onSubmit={submit(true)} className="space-y-4" noValidate>
+        <Section
+          n={1}
+          title="Search details"
+          hint={form.custom ? "Your own words, searched the way searches worked before the category list." : "Pick business types from the category list."}
+        >
+          <div className="space-y-3">
+            <Segmented
+              label="Search type"
+              value={form.custom ? "custom" : "list"}
+              onChange={v => { set("custom", v === "custom"); setErrors(e => ({ ...e, categories: undefined, business_category: undefined })); }}
+              options={[
+                { value: "list", label: `Category list${!form.custom && selected > 0 ? ` · ${selected}` : ""}`, icon: <ListChecks className="h-4 w-4" /> },
+                { value: "custom", label: "Own category", icon: <Type className="h-4 w-4" /> },
+              ]}
+            />
+            {form.custom ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Business category" error={errors.business_category} hint="e.g. “Tailors”.">
+                  {id => <>
+                    <Input id={id} list="category-suggestions" value={form.business_category} onChange={e => set("business_category", e.target.value)} placeholder="Textile shops" />
+                    <datalist id="category-suggestions">{CATEGORY_SUGGESTIONS.map(s => <option key={s} value={s} />)}</datalist>
+                  </>}
+                </Field>
+                <Field label="Keywords (optional)" hint="Comma-separated. For a category not in the suggestions, a business name must contain one.">
+                  {id => <Input id={id} value={form.search_keywords} onChange={e => set("search_keywords", e.target.value)} placeholder="tailor, stitching" />}
+                </Field>
+              </div>
+            ) : (
+              <CategoryPicker catalog={catalog} loading={catalogLoading} value={form.categories} onChange={v => set("categories", v)} error={errors.categories} />
+            )}
           </div>
-          {form.custom ? (
-            <Field label="Business category" error={errors.business_category} hint="Your own words, e.g. “Tailors”. Searched the way searches worked before the category list.">
-              {id => <>
-                <Input id={id} list="category-suggestions" value={form.business_category} onChange={e => set("business_category", e.target.value)} placeholder="Textile shops" />
-                <datalist id="category-suggestions">{CATEGORY_SUGGESTIONS.map(s => <option key={s} value={s} />)}</datalist>
-              </>}
-            </Field>
+        </Section>
+
+        <Section
+          n={2}
+          title="Location"
+          hint={useMap ? "Search OpenStreetMap and pick one or more places: one search is added for each." : "Type a city, area or locality. District and state help find the right place."}
+          action={!isEdit && (
+            <Segmented
+              label="Location input"
+              value={locMode}
+              onChange={v => { setLocMode(v); setErrors(e => ({ ...e, places: undefined, target_city: undefined })); }}
+              options={[
+                { value: "type", label: "Type", icon: <Keyboard className="h-4 w-4" /> },
+                { value: "map", label: "Find on map", icon: <MapPin className="h-4 w-4" /> },
+              ]}
+            />
+          )}
+        >
+          {useMap ? (
+            <div className="space-y-2">
+              <PlacePicker onPick={onPick} pickedIds={places.map(p => p.place_id)} />
+              <p className="text-xs text-slate-500">Any city, district or region on OpenStreetMap. Each new search text uses 1 Geoapify credit.</p>
+              {errors.places && <p className="text-xs text-red-600">{errors.places}</p>}
+              {places.length > 0 && (
+                <ul className="flex flex-wrap gap-2 pt-1" aria-label="Picked places">
+                  {places.map(o => (
+                    <li key={o.place_id} className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 py-1 pl-3 pr-1 text-sm text-indigo-800 ring-1 ring-indigo-200">
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span title={o.label}>{o.name}</span>
+                      <span className="text-xs text-indigo-500">· {PLACE_TYPE_LABELS[o.type]}</span>
+                      <button type="button" onClick={() => setPlaces(list => list.filter(p => p.place_id !== o.place_id))}
+                        className="rounded-full p-0.5 hover:bg-indigo-100" aria-label={`Remove ${o.name}`}>
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           ) : (
-            <CategoryPicker catalog={catalog} loading={catalogLoading} value={form.categories} onChange={v => { set("categories", v); setErrors(e => ({ ...e, categories: undefined })); }} error={errors.categories} />
+            <div className="space-y-3">
+              <Field label="Location" error={errors.target_city} hint="City, area or locality, e.g. Kochi, Thiruvananthapuram, Kozhikode, Bengaluru or Chennai.">
+                {id => <Input id={id} value={form.target_city} onChange={e => setLocation("target_city", e.target.value)} placeholder="Kochi" autoComplete="off" />}
+              </Field>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label="District (optional)">{id => <Input id={id} value={form.target_district} onChange={e => setLocation("target_district", e.target.value)} placeholder="Ernakulam" />}</Field>
+                <Field label="State / region (optional)">{id => <Input id={id} value={form.target_state} onChange={e => setLocation("target_state", e.target.value)} placeholder="Kerala" />}</Field>
+                <Field label="Country">{id => <Input id={id} value={form.country} onChange={e => setLocation("country", e.target.value)} />}</Field>
+              </div>
+              {isEdit && (
+                <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                  <summary className="cursor-pointer text-xs font-medium text-indigo-600">Find the place on the map instead</summary>
+                  <div className="pt-2"><PlacePicker onPick={onPick} pickedIds={[]} /></div>
+                </details>
+              )}
+              {pinnedId
+                ? <p className="text-xs text-emerald-700">Exact place selected from the map.</p>
+                : typedWhere && <p className="text-xs text-slate-500">Will search: <span className="font-medium text-slate-700">{typedWhere}{form.country.trim() ? `, ${form.country.trim()}` : ""}</span></p>}
+            </div>
           )}
-        </div>
+        </Section>
 
-        <div className="space-y-2 sm:col-span-2">
-          <span className="block text-sm font-medium text-slate-700">{isEdit ? "Change location" : "Location"}</span>
-          <PlacePicker onPick={onPick} pickedIds={places.map(p => p.place_id)} />
-          <p className="text-xs text-slate-500">
-            Any city, district or region on OpenStreetMap. {isEdit ? "" : "Pick several to add one search per place. "}Each new search text uses 1 Geoapify credit.
-          </p>
-          {errors.places && <p className="text-xs text-red-600">{errors.places}</p>}
-          {!isEdit && places.length > 0 && (
-            <ul className="flex flex-wrap gap-2 pt-1">
-              {places.map(o => (
-                <li key={o.place_id} className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 py-1 pl-3 pr-1 text-sm text-indigo-800 ring-1 ring-indigo-200">
-                  <MapPin className="h-3.5 w-3.5" />
-                  <span title={o.label}>{o.name}</span>
-                  <span className="text-xs text-indigo-500">· {PLACE_TYPE_LABELS[o.type]}</span>
-                  <button type="button" onClick={() => setPlaces(list => list.filter(p => p.place_id !== o.place_id))}
-                    className="rounded-full p-0.5 hover:bg-indigo-100" aria-label={`Remove ${o.name}`}>
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {isEdit && pinnedId && <p className="text-xs text-emerald-700">Exact place selected from the map.</p>}
-        </div>
-
-        {showManual && <>
-          {!isEdit && <p className="text-xs font-medium uppercase tracking-wide text-slate-400 sm:col-span-2">Or type the location yourself</p>}
-          <Field label="City" error={errors.target_city}>{id => <Input id={id} value={form.target_city} onChange={e => setLocation("target_city", e.target.value)} placeholder="Kochi" />}</Field>
-          <Field label="District">{id => <Input id={id} value={form.target_district} onChange={e => setLocation("target_district", e.target.value)} placeholder="Ernakulam" />}</Field>
-          <Field label="State / region">{id => <Input id={id} value={form.target_state} onChange={e => setLocation("target_state", e.target.value)} placeholder="Kerala" />}</Field>
-          <Field label="Country">{id => <Input id={id} value={form.country} onChange={e => setLocation("country", e.target.value)} />}</Field>
-        </>}
-
-        <Field label="Radius" hint="Whole place = the place's own boundary. A radius searches a circle around the centre of the place.">
-          {id => (
-            <Select id={id} value={form.radius_km} onChange={e => set("radius_km", e.target.value)}>
-              {RADIUS_OPTIONS.map(r => <option key={r} value={r}>{r ? `${r} km` : "Whole place"}</option>)}
-              {form.radius_km && !RADIUS_OPTIONS.includes(form.radius_km) && <option value={form.radius_km}>{form.radius_km} km</option>}
-            </Select>
-          )}
-        </Field>
-        <Field label="Max results" error={errors.max_results} hint={form.custom ? "1–500 businesses per run of this search." : "1–500 per business type and source."}>
-          {id => <Input id={id} type="number" min={1} max={500} value={form.max_results} onChange={e => set("max_results", e.target.value)} />}
-        </Field>
-
-        {form.custom && (
-          <div className="sm:col-span-2">
-            <Field label="Keywords (optional)" hint="Comma-separated, e.g. tailor, stitching. Only used when the category is not one of the suggestions: then a business name must contain one of these words.">
-              {id => <Input id={id} value={form.search_keywords} onChange={e => set("search_keywords", e.target.value)} />}
+        <Section n={3} title="Search configuration" hint="Used for every place and every business type in this search.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Radius" error={errors.radius_km} hint="Whole place = the place's own boundary. A radius searches a circle around its centre.">
+              {id => (
+                <div className="flex gap-2">
+                  <div className={customRadius ? "w-32 shrink-0" : "w-full"}>
+                  <Select
+                    id={id}
+                    value={customRadius ? "custom" : form.radius_km}
+                    onChange={e => {
+                      if (e.target.value === "custom") { setCustomRadius(true); set("radius_km", ""); }
+                      else { setCustomRadius(false); set("radius_km", e.target.value); }
+                    }}
+                  >
+                    {RADIUS_OPTIONS.map(r => <option key={r} value={r}>{r ? `${r} km` : "Whole place"}</option>)}
+                    <option value="custom">Custom…</option>
+                  </Select>
+                  </div>
+                  {customRadius && (
+                    <div className="relative min-w-0 flex-1">
+                      <Input
+                        type="number" min={RADIUS_MIN_KM} max={RADIUS_MAX_KM} step={0.5} inputMode="decimal"
+                        aria-label="Custom radius in km" value={form.radius_km} placeholder="e.g. 15"
+                        onChange={e => set("radius_km", e.target.value)} className="pr-10"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">km</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Field>
+            <Field label="Max results" error={errors.max_results} hint="1–500 businesses per business type and source (own category: per run).">
+              {id => <Input id={id} type="number" min={1} max={500} value={form.max_results} onChange={e => set("max_results", e.target.value)} />}
             </Field>
           </div>
-        )}
-        <div className="flex items-center gap-3 sm:col-span-2">
-          <Switch checked={form.enabled} onChange={v => { set("enabled", v); setErrors(e => ({ ...e, enabled: undefined })); }} label="Enabled" />
-          <span className="text-sm text-slate-700">{form.enabled ? "Enabled: searched by the automation" : "Disabled"}</span>
-          {errors.enabled && <span className="text-xs text-red-600">{errors.enabled}</span>}
-        </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+            <Switch checked={form.enabled} onChange={v => set("enabled", v)} label="Enabled" />
+            <span className="text-sm text-slate-700">{form.enabled ? "Enabled: also searched by the automation" : "Disabled"}</span>
+            {errors.enabled && <span className="text-xs text-red-600">{errors.enabled}</span>}
+          </div>
+        </Section>
       </form>
     </Dialog>
   );

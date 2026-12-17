@@ -55,7 +55,7 @@ const CONFIG = Object.freeze({
 
   // Schedule name -> hours between runs
   SCHEDULES: Object.freeze({
-    HOURLY: 1, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12, DAILY: 24, WEEKLY: 168,
+    HOURLY: 1, EVERY_2_HOURS: 2, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12, DAILY: 24, WEEKLY: 168,
   }),
 
   // Script Property keys
@@ -339,11 +339,33 @@ const ConfigurationManager = {
     });
   },
 
-  /** Next run time based on the SCHEDULE Script Property. */
-  computeNextExecution(fromDate) {
+  /**
+   * Next run time based on the SCHEDULE Script Property.
+   * startedAt: when the finished job started (optional). Time-driven triggers fire at
+   * about the same minute each interval, so "finish time + interval" was always a few
+   * minutes after the next trigger: that trigger found nothing due and an hourly
+   * search ran only every second hour. The next run is therefore counted from the
+   * job's start, less a margin for trigger timing (15 min, or a quarter of the
+   * interval), but never sooner than half an interval after the job ended.
+   */
+  computeNextExecution(fromDate, startedAt) {
     const schedule = Settings.get(CONFIG.PROPS.SCHEDULE);
     const hours = CONFIG.SCHEDULES[schedule] || CONFIG.SCHEDULES.EVERY_6_HOURS;
-    return new Date((fromDate || new Date()).getTime() + hours * 60 * 60 * 1000);
+    const interval = hours * 60 * 60 * 1000;
+    const end = (fromDate || new Date()).getTime();
+    const start = startedAt && startedAt <= end ? startedAt : end;
+    const margin = Math.min(15 * 60 * 1000, interval / 4);
+    return new Date(Math.max(start + interval - margin, end + interval / 2));
+  },
+
+  /** After the schedule changes: brings enabled searches planned later than one new interval forward. */
+  capNextExecution(now) {
+    const latest = ConfigurationManager.computeNextExecution(now);
+    ConfigurationManager.getEnabledConfigs().forEach(function (c) {
+      if (c.nextExecution && c.nextExecution.getTime() > latest.getTime()) {
+        SheetsManager.updateRowByKey(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', c.configId, { next_execution: latest });
+      }
+    });
   },
 
   validate(config) {

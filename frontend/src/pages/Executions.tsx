@@ -1,10 +1,11 @@
 import { Fragment, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ChevronDown, ChevronRight, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { ExecutionLog } from "../lib/types";
 import { formatDate, formatNumber } from "../lib/format";
-import { Button, EmptyState, ErrorState, ExecutionBadge, PageHeader, TableSkeleton } from "../components/ui";
+import { Button, ConfirmDialog, EmptyState, ErrorState, ExecutionBadge, PageHeader, TableSkeleton, showError } from "../components/ui";
 
 const NUMBER_COLUMNS: [keyof ExecutionLog, string][] = [
   ["total_processed", "Processed"],
@@ -17,18 +18,57 @@ const NUMBER_COLUMNS: [keyof ExecutionLog, string][] = [
 
 export default function Executions() {
   const [open, setOpen] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const queryClient = useQueryClient();
   const q = useQuery({
     queryKey: ["executions"],
     queryFn: () => api<ExecutionLog[]>("listExecutions", { limit: 100 }),
     refetchInterval: (query) => (query.state.data?.some(e => e.execution_status === "RUNNING") ? 30_000 : false),
   });
 
+  const clear = useMutation({
+    mutationFn: () => api<{ deleted: number; kept: number }>("clearExecutions"),
+    onSuccess: (r) => {
+      setConfirming(false);
+      setOpen(null);
+      toast.success(r.deleted === 1 ? "1 run cleared from the history" : `${r.deleted} runs cleared from the history`);
+      if (r.kept) toast.info("The paused run was kept so it can finish.");
+      void queryClient.invalidateQueries({ queryKey: ["executions"] });
+      void queryClient.invalidateQueries({ queryKey: ["overview"] }); // run statistics and latest run
+    },
+    onError: showError,
+  });
+  const hasRows = (q.data?.length ?? 0) > 0;
+
   return (
     <>
       <PageHeader
         title="Execution History"
         description="Every automatic or manual run, newest first. Click a run to see its details."
-        actions={<Button onClick={() => q.refetch()} loading={q.isFetching} icon={<RefreshCw className="h-4 w-4" />}>Refresh</Button>}
+        actions={<>
+          <Button onClick={() => q.refetch()} loading={q.isFetching} icon={<RefreshCw className="h-4 w-4" />}>Refresh</Button>
+          <Button
+            onClick={() => setConfirming(true)}
+            disabled={!hasRows || clear.isPending}
+            icon={<Trash2 className="h-4 w-4" />}
+            className="text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+          >
+            Clear
+          </Button>
+        </>}
+      />
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => clear.mutate()}
+        loading={clear.isPending}
+        danger
+        title="Clear execution history?"
+        confirmLabel="Clear history"
+        message={<>
+          All run records in the Execution Logs sheet will be deleted, and the Overview run statistics start again from zero.
+          Leads, review items, searches and settings are <b>not</b> changed. This cannot be undone.
+        </>}
       />
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (

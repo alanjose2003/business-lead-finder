@@ -40,6 +40,7 @@ export function humanize(value: string | null | undefined): string {
 
 export const SCHEDULE_LABELS: Record<string, string> = {
   HOURLY: "Every hour",
+  EVERY_2_HOURS: "Every 2 hours",
   EVERY_6_HOURS: "Every 6 hours",
   EVERY_12_HOURS: "Every 12 hours",
   DAILY: "Daily (9 AM)",

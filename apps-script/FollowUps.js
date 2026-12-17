@@ -6,12 +6,17 @@
  * Stored on the lead's own row (Qualified Leads sheet, matched by business_id):
  *   remarks              free text
  *   follow_up_date       yyyy-MM-dd (date only, CONFIG.TIMEZONE)
- *   alert_enabled        TRUE / FALSE
- *   alert_email          who turned the alert on (verified sign-in email): gets the email
+ *   alert_enabled        '' (follows the owner's settings), TRUE, or FALSE (turned off for this lead)
+ *   alert_email          who set the follow-up date (verified sign-in email): owns the reminder
  *   reminder_sent_for    the follow_up_date a reminder email was sent for (stops duplicates)
  *   reminder_sent_at     when the last send was tried
  *   reminder_status      SENT, or FAILED: <reason>
  *   notification_status  '' (unread), READ or DONE, for the current follow_up_date
+ *
+ * Each user's Follow-up Notification Settings (Settings page) are kept in Script
+ * Properties under FOLLOWUP_PREFS:<email>: a master switch plus dashboard and email
+ * options. Turning the master switch off stops new notifications and emails;
+ * turning it on again never re-enables a lead whose alert_enabled is FALSE.
  *
  * Emails are sent by an hourly time-driven trigger (runFollowUpReminders), so
  * they go out even when nobody has the dashboard open.
@@ -23,6 +28,8 @@
 const FOLLOW_UP_HANDLER = 'runFollowUpReminders';
 const MAX_REMARKS_LENGTH = 2000;
 const DATE_ONLY_FIELDS = ['follow_up_date', 'reminder_sent_for'];
+const FOLLOW_UP_PREFS_PREFIX = 'FOLLOWUP_PREFS:';
+const FOLLOW_UP_PREFS_DEFAULT = { enabled: true, dashboard: true, email: true };
 
 /** Run once from the editor: adds the sheet columns, authorizes email and installs the trigger. */
 function setupFollowUpReminders() {
@@ -61,6 +68,54 @@ const FollowUps = {
     const parts = text.split('-').map(Number);
     const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
     return d.getUTCFullYear() === parts[0] && d.getUTCMonth() === parts[1] - 1 && d.getUTCDate() === parts[2];
+  },
+
+  /** A lead's alert is on unless it was turned off for that lead. */
+  alertOn(value) {
+    return Util.str(value).toUpperCase() !== 'FALSE';
+  },
+
+  prefsKey_(email) {
+    return FOLLOW_UP_PREFS_PREFIX + Util.str(email).toLowerCase();
+  },
+
+  /** The user's notification settings (defaults: everything on). */
+  prefs_(email) {
+    const out = Object.assign({}, FOLLOW_UP_PREFS_DEFAULT);
+    const raw = Settings.get(FollowUps.prefsKey_(email));
+    if (!raw) return out;
+    try {
+      const saved = JSON.parse(raw);
+      Object.keys(out).forEach(function (k) { if (typeof saved[k] === 'boolean') out[k] = saved[k]; });
+    } catch (err) {
+      console.error('Unreadable notification settings; using defaults.');
+    }
+    return out;
+  },
+
+  /** getNotificationSettings: the signed-in user's settings. Reminders go to the sign-in email. */
+  getSettings(email) {
+    return Object.assign(FollowUps.prefs_(email), { recipient: Util.str(email).toLowerCase() });
+  },
+
+  /** updateNotificationSettings: params enabled, dashboard, email (booleans; omitted = unchanged). */
+  updateSettings(p, email) {
+    const prefs = FollowUps.prefs_(email);
+    let changed = false;
+    Object.keys(prefs).forEach(function (k) {
+      if (p[k] === undefined) return;
+      if (typeof p[k] !== 'boolean' && ['true', 'false'].indexOf(Util.str(p[k]).toLowerCase()) === -1) {
+        throw apiError_('INVALID_INPUT', k + ' must be true or false.');
+      }
+      prefs[k] = Util.bool(p[k]);
+      changed = true;
+    });
+    if (!changed) throw apiError_('INVALID_INPUT', 'Nothing to update.');
+    Settings.set(FollowUps.prefsKey_(email), JSON.stringify(prefs));
+    if (prefs.enabled && prefs.email) {
+      try { FollowUps.ensureTrigger(); } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
+    }
+    return FollowUps.getSettings(email);
   },
 
   /** Installs the hourly trigger if it is missing. Returns true when it was added. */
@@ -103,15 +158,22 @@ const FollowUps = {
       }
     }
 
-    const wasOn = Util.bool(current.alert_enabled);
-    const asked = p.alert_enabled !== undefined ? Util.bool(p.alert_enabled) : wasOn;
-    if (p.alert_enabled !== undefined && asked && !date) {
-      throw apiError_('INVALID_INPUT', 'Choose a follow-up date to turn the alert on.');
+    // The alert is controlled from Settings. A lead turned off on its own (FALSE) stays
+    // off until a new follow-up date is chosen. alert_enabled is still accepted from
+    // older dashboards.
+    const wasOn = FollowUps.alertOn(current.alert_enabled);
+    if (p.alert_enabled !== undefined) {
+      const asked = Util.bool(p.alert_enabled);
+      if (asked && !date) throw apiError_('INVALID_INPUT', 'Choose a follow-up date to turn the alert on.');
+      out.alert_enabled = asked ? 'TRUE' : 'FALSE';
+    } else if (date !== savedDate) {
+      out.alert_enabled = ''; // a new date follows the user's notification settings
     }
-    const on = asked && Boolean(date); // clearing the date also turns the alert off
-    if (p.alert_enabled !== undefined || on !== wasOn) out.alert_enabled = on ? 'TRUE' : 'FALSE';
-    // The person who turns the alert on receives the reminder.
-    if (on && (!wasOn || !Util.str(current.alert_email))) out.alert_email = Util.str(email).toLowerCase();
+    const on = Boolean(date) && (out.alert_enabled !== undefined ? FollowUps.alertOn(out.alert_enabled) : wasOn);
+    // Whoever sets the follow-up date owns its reminder.
+    if (on && (date !== savedDate || !wasOn || !Util.str(current.alert_email))) {
+      out.alert_email = Util.str(email).toLowerCase();
+    }
     return out;
   },
 
@@ -119,10 +181,12 @@ const FollowUps = {
   listDue(email) {
     const me = Util.str(email).toLowerCase();
     const today = FollowUps.today_();
+    const prefs = FollowUps.prefs_(me);
+    if (!prefs.enabled || !prefs.dashboard) return { today: today, unread: 0, items: [], disabled: true };
     const items = SheetsManager.readObjects(CONFIG.SHEETS.LEADS)
       .filter(function (r) {
         const date = FollowUps.dateOnly(r.follow_up_date);
-        return Util.bool(r.alert_enabled) && date && date <= today &&
+        return FollowUps.alertOn(r.alert_enabled) && date && date <= today &&
           Util.str(r.alert_email).toLowerCase() === me && Util.str(r.notification_status) !== 'DONE';
       })
       .map(function (r) {
@@ -177,14 +241,20 @@ const FollowUps = {
       const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
       const rows = SheetsManager.readObjects(name);
       result.checked = rows.length;
+      const prefsFor = {};
+      const emailOn = function (owner) {
+        if (!(owner in prefsFor)) prefsFor[owner] = FollowUps.prefs_(owner);
+        return prefsFor[owner].enabled && prefsFor[owner].email;
+      };
 
       rows.forEach(function (r) {
         const date = FollowUps.dateOnly(r.follow_up_date);
-        if (!Util.bool(r.alert_enabled) || !date || date > today) return;
+        if (!FollowUps.alertOn(r.alert_enabled) || !date || date > today) return;
         if (FollowUps.dateOnly(r.reminder_sent_for) === date) return; // already sent for this date
+        const to = Util.str(r.alert_email).toLowerCase();
+        if (!to || !emailOn(to)) return; // no owner, or the owner turned email reminders off in Settings
         result.due++;
 
-        const to = Util.str(r.alert_email).toLowerCase();
         // Only dashboard users may receive reminders.
         if (!to || allowed.indexOf(to) === -1) {
           result.skipped++;

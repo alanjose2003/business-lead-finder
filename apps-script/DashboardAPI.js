@@ -141,6 +141,8 @@ const DashboardAPI = {
     updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
     listFollowUps: function (p, email) { return FollowUps.listDue(email); },
     setFollowUpNotification: function (p, email) { return FollowUps.setNotification(p, email); },
+    getNotificationSettings: function (p, email) { return FollowUps.getSettings(email); },
+    updateNotificationSettings: function (p, email) { return FollowUps.updateSettings(p, email); },
     exportLeadsCsv: function (p) { return DashboardAPI.exportCsv_(p); },
     listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
     listWebsites: function (p) { return DashboardAPI.listWebsites_(p); },
@@ -150,6 +152,7 @@ const DashboardAPI = {
     saveConfig: function (p) { return DashboardAPI.saveConfig_(p); },
     deleteConfig: function (p) { return DashboardAPI.deleteConfig_(p); },
     listExecutions: function (p) { return DashboardAPI.listExecutions_(p); },
+    clearExecutions: function (p, email) { return DashboardAPI.clearExecutions_(email); },
     getSettings: function () { return DashboardAPI.getSettings_(); },
     updateSettings: function (p) { return DashboardAPI.updateSettings_(p); },
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
@@ -180,6 +183,7 @@ const DashboardAPI = {
       main_category: Util.str(p.main_category),
       city: Util.str(p.city),
       status: Util.str(p.status),
+      priority: pick(Util.str(p.priority).toUpperCase(), ['HIGH', 'MEDIUM', 'LOW']),
       website: pick(p.website, ['with', 'without']),
       group: pick(p.group, ['qualified', 'review', 'website']),
     };
@@ -198,7 +202,7 @@ const DashboardAPI = {
     const shared = { main_category: f.main_category, city: f.city, website: f.website };
     const inGroup = function (g) { return !f.group || f.group === g; };
     const leads = inGroup('qualified')
-      ? DashboardAPI.filter_(allLeads, Object.assign({ status: f.status }, shared)) : [];
+      ? DashboardAPI.filter_(allLeads, Object.assign({ status: f.status, priority: f.priority }, shared)) : [];
     const pendingReviews = inGroup('review')
       ? DashboardAPI.filter_(allReviews, Object.assign({ review_status: 'PENDING' }, shared)) : [];
     const websites = inGroup('website') ? DashboardAPI.filter_(allWebsites, shared) : [];
@@ -236,6 +240,10 @@ const DashboardAPI = {
         cities: distinct(allLeads.concat(allReviews, allWebsites), 'city').sort(),
         lead_statuses: CONFIG.LEAD_STATUSES.concat(distinct(allLeads, 'lead_status')
           .filter(function (v) { return CONFIG.LEAD_STATUSES.indexOf(v) === -1; }).sort()),
+        // Only priorities that some lead actually has, highest first.
+        priorities: ['HIGH', 'MEDIUM', 'LOW'].filter(function (v) {
+          return allLeads.some(function (r) { return Util.str(r.lead_priority).toUpperCase() === v; });
+        }),
       },
       leads_by_priority: countBy(leads, 'lead_priority'),
       leads_by_status: countBy(leads, 'lead_status'),
@@ -587,7 +595,7 @@ const DashboardAPI = {
       const followUp = (p.remarks !== undefined || p.follow_up_date !== undefined || p.alert_enabled !== undefined)
         ? FollowUps.fieldsFromRequest(p, current, email) : {};
       if (Object.keys(followUp).length) SheetsManager.addMissingColumns(sheet);
-      if (followUp.alert_enabled === 'TRUE') {
+      if (followUp.follow_up_date || followUp.alert_enabled === 'TRUE') {
         // The hourly reminder job must exist for the email to go out.
         try { FollowUps.ensureTrigger(); } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
       }
@@ -881,7 +889,45 @@ const DashboardAPI = {
       .slice(0, limit);
   },
 
+  /**
+   * clearExecutions: deletes the rows of the Execution Logs sheet only (leads, review
+   * items, searches and settings are not touched). Refused while a run is working;
+   * the row of a paused job is kept so the job can finish and update it.
+   */
+  clearExecutions_(email) {
+    const runLock = LockService.getScriptLock();
+    if (!runLock.tryLock(10000)) {
+      throw apiError_('BUSY', 'A run is working right now. Try again when it has finished.');
+    }
+    try {
+      return DashboardAPI.withLock_(function () {
+        const name = CONFIG.SHEETS.LOGS;
+        const job = Runner.loadJob_();
+        const keepId = job ? job.executionId : '';
+        const rows = SheetsManager.readObjects(name);
+        const remove = rows.filter(function (r) { return !keepId || Util.str(r.execution_id) !== keepId; })
+          .map(function (r) { return r._row; })
+          .sort(function (a, b) { return b - a; });
+        // Delete bottom-up in blocks of neighbouring rows.
+        const sheet = SheetsManager.getSheet(name);
+        let i = 0;
+        while (i < remove.length) {
+          let j = i;
+          while (j + 1 < remove.length && remove[j + 1] === remove[j] - 1) j++;
+          sheet.deleteRows(remove[j], j - i + 1);
+          i = j + 1;
+        }
+        console.log('Execution history cleared by ' + email + ': ' + remove.length + ' rows');
+        return { deleted: remove.length, kept: rows.length - remove.length };
+      });
+    } finally {
+      runLock.releaseLock();
+    }
+  },
+
   getSettings_() {
+    // Repairs a missing, duplicated or out-of-date schedule trigger.
+    try { Scheduler.ensureInstalled(); } catch (err) { console.error('Schedule trigger check failed: ' + err.message); }
     return {
       schedule: Settings.get(CONFIG.PROPS.SCHEDULE),
       schedules: Object.keys(CONFIG.SCHEDULES),
@@ -910,8 +956,13 @@ const DashboardAPI = {
       if (!(value >= n[2] && value <= n[3])) throw apiError_('INVALID_INPUT', n[0] + ' must be between ' + n[2] + ' and ' + n[3] + '.');
       changes[n[1]] = String(value);
     });
+    const oldSchedule = Settings.get(CONFIG.PROPS.SCHEDULE);
     Object.keys(changes).forEach(function (k) { Settings.set(k, changes[k]); });
-    if (changes[CONFIG.PROPS.SCHEDULE] && Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED)) Scheduler.install();
+    if (changes[CONFIG.PROPS.SCHEDULE]) {
+      if (Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED)) Scheduler.install();
+      // A shorter schedule: searches planned under the old one are brought forward.
+      if (changes[CONFIG.PROPS.SCHEDULE] !== oldSchedule) ConfigurationManager.capNextExecution(new Date());
+    }
     return DashboardAPI.getSettings_();
   },
 
@@ -927,6 +978,8 @@ const DashboardAPI = {
     return {
       enabled: s.automationEnabled,
       schedule: s.schedule,
+      installed_schedule: s.installedSchedule,
+      scheduled_triggers: s.scheduledTriggers,
       triggers: s.triggers,
       credits_used_today: s.creditsUsedToday,
       job_in_progress: s.job ? {
@@ -948,7 +1001,7 @@ const DashboardAPI = {
       const v = row[k];
       // Date-only fields stay yyyy-MM-dd (an ISO time would shift the day across time zones).
       if (DATE_ONLY_FIELDS.indexOf(k) !== -1) { out[k] = FollowUps.dateOnly(v); return; }
-      if (k === 'alert_enabled') { out[k] = Util.bool(v); return; }
+      if (k === 'alert_enabled') { out[k] = FollowUps.alertOn(v) && Boolean(FollowUps.dateOnly(row.follow_up_date)); return; }
       out[k] = v instanceof Date ? v.toISOString() : v;
     });
     return out;

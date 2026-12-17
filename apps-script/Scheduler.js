@@ -31,6 +31,7 @@ const TRIGGER_HANDLERS = Object.freeze({
 });
 
 const JOB_PROPERTY = 'CURRENT_JOB';
+const INSTALLED_SCHEDULE_PROPERTY = 'SCHEDULE_INSTALLED';
 const SAFETY_MARGIN_MS = 25 * 1000; // time kept free at the end of a run for writing and saving
 
 /* ------------------------------------------------------------------ */
@@ -44,14 +45,31 @@ const Scheduler = {
     const builder = ScriptApp.newTrigger(TRIGGER_HANDLERS.SCHEDULED).timeBased();
     switch (schedule) {
       case 'HOURLY': builder.everyHours(1); break;
+      case 'EVERY_2_HOURS': builder.everyHours(2); break;
       case 'EVERY_12_HOURS': builder.everyHours(12); break;
       case 'DAILY': builder.everyDays(1).atHour(9); break;
       case 'WEEKLY': builder.onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9); break;
       default: builder.everyHours(6);
     }
     builder.inTimezone(CONFIG.TIMEZONE).create();
+    const installed = CONFIG.SCHEDULES[schedule] ? schedule : 'EVERY_6_HOURS';
+    // Apps Script cannot read a trigger's interval back, so the installed schedule is recorded.
+    Settings.set(INSTALLED_SCHEDULE_PROPERTY, installed);
     Settings.set(CONFIG.PROPS.AUTOMATION_ENABLED, 'true');
-    return CONFIG.SCHEDULES[schedule] ? schedule : 'EVERY_6_HOURS';
+    return installed;
+  },
+
+  /**
+   * When automation is on, makes sure exactly one schedule trigger exists and that it
+   * matches the saved schedule (repairs duplicates and triggers made before a change).
+   * Returns true when it reinstalled the trigger.
+   */
+  ensureInstalled() {
+    if (!Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED)) return false;
+    const s = Scheduler.status();
+    if (s.scheduledTriggers === 1 && s.installedSchedule === s.schedule) return false;
+    Scheduler.install();
+    return true;
   },
 
   /** Removes all automation triggers. A job in progress is kept and resumes when restarted. */
@@ -79,6 +97,8 @@ const Scheduler = {
     return {
       automationEnabled: Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED),
       schedule: Settings.get(CONFIG.PROPS.SCHEDULE),
+      installedSchedule: Settings.get(INSTALLED_SCHEDULE_PROPERTY) || '',
+      scheduledTriggers: triggers.filter(function (h) { return h === TRIGGER_HANDLERS.SCHEDULED; }).length,
       triggers: triggers,
       job: Runner.loadJob_(),
       creditsUsedToday: CreditTracker.used(),
@@ -430,7 +450,7 @@ const Runner = {
       (job.counters.failed_records > 0 || job.skippedSteps > 0
         ? CONFIG.EXECUTION_STATUS.PARTIAL : CONFIG.EXECUTION_STATUS.SUCCESS);
     job.finalStatus = finalStatus;
-    ConfigurationManager.markExecuted(config.configId, now, ConfigurationManager.computeNextExecution(now));
+    ConfigurationManager.markExecuted(config.configId, now, ConfigurationManager.computeNextExecution(now, job.startedAt));
     ExecutionLogger.update(job, config, finalStatus);
     Runner.clearJob_();
     return 'DONE';
