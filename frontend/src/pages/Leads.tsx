@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  MapPin, MessageCircle, Phone, Plus, Search, X,
+  MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, Paged } from "../lib/types";
@@ -13,7 +13,9 @@ import {
   splitLinks, splitPhones,
 } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
-import { DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useMyLeadStatuses } from "../lib/queries";
+import {
+  DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useDeleteLeadStatus, useMyLeadStatuses,
+} from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
@@ -696,7 +698,12 @@ function LeadDrawer({
           </Field>
 
           {/* key: start closed and empty for each lead */}
-          <AddStatusInline key={lead.business_id} onAdded={setLeadStatus} />
+          <CustomStatusManager
+            key={lead.business_id}
+            onAdded={setLeadStatus}
+            // A status still selected but not saved can be deleted: fall back to the saved one.
+            onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
+          />
 
           <Button
             type="submit"
@@ -826,23 +833,43 @@ function LeadDrawer({
 }
 
 /**
- * Adds a custom status from the lead panel and selects it in the dropdown.
- * Lives inside the lead's form, so it uses a plain button and handles Enter
+ * Lets the user add and delete their own custom statuses from the lead panel.
+ * A new status is selected in the dropdown (Save applies it to the lead).
+ * Lives inside the lead's form, so it uses plain buttons and handles Enter
  * itself instead of submitting the lead.
  */
-function AddStatusInline({ onAdded }: { onAdded: (status: string) => void }) {
+function CustomStatusManager({
+  onAdded,
+  onDeleted,
+}: {
+  onAdded: (status: string) => void;
+  onDeleted: (status: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const mine = useMyLeadStatuses();
   const add = useAddLeadStatus((status) => {
     onAdded(status);
     setName("");
-    setOpen(false);
   });
+  const remove = useDeleteLeadStatus(onDeleted);
 
   function submit() {
     const value = name.trim();
     if (!value || add.isPending) return;
     add.mutate(value);
+  }
+
+  function onDelete(status: string) {
+    if (remove.isPending) return;
+    if (!window.confirm(`Delete your custom status "${humanize(status)}"?`)) return;
+    remove.mutate(status);
+  }
+
+  function close() {
+    setOpen(false);
+    setName("");
+    add.reset();
   }
 
   if (!open) {
@@ -852,51 +879,94 @@ function AddStatusInline({ onAdded }: { onAdded: (status: string) => void }) {
         onClick={() => setOpen(true)}
         className="-mt-2 inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700"
       >
-        <Plus className="h-4 w-4" />
-        Add custom status
+        <Tags className="h-4 w-4" />
+        Manage custom statuses
       </button>
     );
   }
 
+  const statuses = mine.data ?? [];
+
   return (
-    <div className="-mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+    <div className="-mt-2 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-800">Your custom statuses</p>
+        <button
+          type="button"
+          onClick={close}
+          className="rounded-md p-1 text-slate-500 hover:bg-slate-200"
+          aria-label="Close custom statuses"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
       <Field
         label="New custom status"
         error={add.error?.message}
-        hint="Only you see it as an option. It is selected here; click Save to apply it to this lead."
+        hint="Only you see it as an option. It is selected above; click Save to apply it to this lead."
       >
         {(id) => (
-          <Input
-            id={id}
-            value={name}
-            autoFocus
-            maxLength={40}
-            autoComplete="off"
-            placeholder="Example: Meeting Scheduled"
-            onChange={(e) => { setName(e.target.value); if (add.isError) add.reset(); }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") { e.preventDefault(); submit(); }
-              if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
-            }}
-          />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id={id}
+              value={name}
+              autoFocus
+              maxLength={40}
+              autoComplete="off"
+              placeholder="Example: Meeting Scheduled"
+              onChange={(e) => { setName(e.target.value); if (add.isError) add.reset(); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); submit(); }
+              }}
+            />
+            <Button
+              type="button"
+              variant="primary"
+              loading={add.isPending}
+              disabled={!name.trim()}
+              icon={<Plus className="h-4 w-4" />}
+              onClick={submit}
+            >
+              Add
+            </Button>
+          </div>
         )}
       </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          loading={add.isPending}
-          disabled={!name.trim()}
-          icon={<Plus className="h-4 w-4" />}
-          onClick={submit}
-        >
-          Add Status
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setName(""); add.reset(); }}>
-          Cancel
-        </Button>
-      </div>
+
+      {mine.isPending ? (
+        <p className="text-sm text-slate-500">Loading your statuses…</p>
+      ) : mine.isError ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-red-600">Could not load your statuses: {mine.error.message}</p>
+          <Button type="button" size="sm" onClick={() => mine.refetch()}>Retry</Button>
+        </div>
+      ) : statuses.length === 0 ? (
+        <p className="text-sm text-slate-500">You haven't added any custom statuses yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+          {statuses.map((s) => (
+            <li key={s} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="min-w-0 truncate text-sm text-slate-800">{humanize(s)}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => onDelete(s)}
+                loading={remove.isPending && remove.variables === s}
+                disabled={remove.isPending}
+                icon={<Trash2 className="h-4 w-4" />}
+                aria-label={`Delete ${humanize(s)}`}
+              >
+                Delete
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-slate-500">
+        A status can't be deleted while a lead has it. Change those leads first.
+      </p>
     </div>
   );
 }

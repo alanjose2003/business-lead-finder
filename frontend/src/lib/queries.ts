@@ -58,3 +58,20 @@ export function useAddLeadStatus(onAdded?: (status: string) => void) {
     },
   });
 }
+
+/**
+ * Deletes one of the signed-in user's custom statuses and updates the cached list.
+ * The server refuses while any lead has that status; the error is shown as a toast.
+ */
+export function useDeleteLeadStatus(onDeleted?: (status: string) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (status: string) => api<LeadStatusResponse>("deleteMyLeadStatus", { status }),
+    onSuccess: (r) => {
+      queryClient.setQueryData(MY_LEAD_STATUSES_KEY, r.statuses);
+      toast.success(`${humanize(r.status)} deleted.`);
+      onDeleted?.(r.status);
+    },
+    onError: showError,
+  });
+}
