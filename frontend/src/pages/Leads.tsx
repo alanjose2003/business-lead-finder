@@ -231,13 +231,26 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
               <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching lead{q.data.total === 1 ? "" : "s"}</>
             ) : "Loading leads…"}
           </p>
-          <Button
-            icon={<Download className="h-4 w-4" />}
-            loading={exportCsv.isPending}
-            onClick={() => exportCsv.mutate()}
-          >
-            Export CSV
-          </Button>
+          {/* Popup: search only; the Overview filters are applied through initial/scope. */}
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              className="pl-9"
+              placeholder="Search by business name…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search leads"
+            />
+          </div>
+            <Button
+              icon={<Download className="h-4 w-4" />}
+              loading={exportCsv.isPending}
+              onClick={() => exportCsv.mutate()}
+            >
+              Export CSV
+            </Button>
+          </div>
         </div>
       ) : (
         <PageHeader
@@ -256,8 +269,8 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
         />
       )}
 
-      {/* LEAD FILTERS */}
-      <Card className="mb-4">
+      {/* LEAD FILTERS (full page only) */}
+      {!embedded && <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_1fr_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -361,7 +374,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             Clear
           </Button>
         </div>
-      </Card>
+      </Card>}
 
       {/* LEADS TABLE */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

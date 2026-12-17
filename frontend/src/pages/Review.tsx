@@ -121,11 +121,24 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
   return (
     <>
       {embedded ? (
-        <p className="mb-4 text-sm text-slate-600" aria-live="polite">
-          {q.data ? (
-            <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching business{q.data.total === 1 ? "" : "es"}</>
-          ) : "Loading businesses…"}
-        </p>
+        // Popup: search only; the Overview filters are applied through initial/scope.
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-600" aria-live="polite">
+            {q.data ? (
+              <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching business{q.data.total === 1 ? "" : "es"}</>
+            ) : "Loading businesses…"}
+          </p>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              className="pl-9"
+              placeholder="Search by business name…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search review items"
+            />
+          </div>
+        </div>
       ) : (
         <PageHeader title="Review Required" />
       )}
@@ -138,7 +151,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         </p>
       </div>
 
-      <Card className="mb-4">
+      {!embedded && <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -158,7 +171,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
           </Select>
           <Button variant="ghost" onClick={clearFilters} disabled={!hasFilters} icon={<X className="h-4 w-4" />}>Reset</Button>
         </div>
-      </Card>
+      </Card>}
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.items.length === 0 ? (
