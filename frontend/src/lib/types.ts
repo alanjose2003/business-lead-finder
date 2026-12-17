@@ -9,7 +9,17 @@ export type Lead = {
   // Added with the category list (empty on older leads)
   main_category?: string; subcategory?: string; search_location?: string;
   latitude?: number | ""; longitude?: number | ""; last_verified?: string;
+  // Follow-up reminders (empty on leads that never had one)
+  remarks?: string; follow_up_date?: string; alert_enabled?: boolean; alert_email?: string;
+  reminder_status?: string; notification_status?: string;
 };
+
+/** A due follow-up shown in the notification bell (the signed-in user's alerts only). */
+export type FollowUpItem = {
+  business_id: string; business_name: string; category: string; phone: string;
+  follow_up_date: string; remarks: string; overdue: boolean; read: boolean; reminder_status: string;
+};
+export type FollowUpList = { today: string; unread: number; items: FollowUpItem[] };
 
 export type ReviewItem = Omit<Lead, "lead_priority" | "lead_status"> & { review_status: string };
 

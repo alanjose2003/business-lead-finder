@@ -5,6 +5,7 @@ import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings
 import { useAuth } from "../lib/auth";
 import { Drawer } from "./ui";
 import { WhatsAppLauncher } from "./whatsapp/Launcher";
+import FollowUpBell from "./FollowUpBell";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
@@ -127,7 +128,10 @@ export default function Layout({ children }: { children?: ReactNode }) {
             </button>
             <span className="text-base font-semibold text-slate-900">{current?.label ?? "Business Lead Finder"}</span>
           </div>
-          <UserMenu />
+          <div className="flex items-center gap-1 sm:gap-2">
+            <FollowUpBell />
+            <UserMenu />
+          </div>
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">

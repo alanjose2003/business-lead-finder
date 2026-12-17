@@ -1,16 +1,17 @@
 
 import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
+  Bell, BellOff, MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
 import {
   downloadText, formatDate, humanize, safeUrl,
-  splitLinks, splitPhones,
+  splitLinks, splitPhones, formatDay, todayYmd,
 } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import {
@@ -20,8 +21,9 @@ import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
-  Select, StatusBadge, TableSkeleton, showError,
+  Select, StatusBadge, Switch, TableSkeleton, showError,
 } from "../components/ui";
+import { useAuth } from "../lib/auth";
 
 const PAGE_SIZE = 25;
 
@@ -50,6 +52,25 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Lead | null>(null);
+
+  // /leads?lead=<business_id> opens that lead (used by the follow-up notifications).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const leadParam = embedded ? null : searchParams.get("lead");
+  useEffect(() => {
+    if (!leadParam) return;
+    let cancelled = false;
+    api<Lead>("getLead", { business_id: leadParam })
+      .then((lead) => { if (!cancelled) setSelected(lead); })
+      .catch(showError);
+    return () => { cancelled = true; };
+  }, [leadParam]);
+  const closeLead = () => {
+    setSelected(null);
+    if (leadParam) {
+      searchParams.delete("lead");
+      setSearchParams(searchParams, { replace: true });
+    }
+  };
 
   const debouncedSearch = useDebounced(search, 400);
   const catalog = useCategories();
@@ -548,7 +569,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
           ])
         )}
         statusesError={customStatusesQuery.error?.message}
-        onClose={() => setSelected(null)}
+        onClose={closeLead}
         onSaved={onSaved}
       />
     </>
@@ -586,9 +607,14 @@ function LeadDrawer({
   onClose: () => void;
   onSaved: (lead: Lead) => void;
 }) {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [leadStatus, setLeadStatus] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [followUp, setFollowUp] = useState("");
+  const [alertOn, setAlertOn] = useState(false);
 
   useEffect(() => {
     if (!lead) return;
@@ -596,6 +622,9 @@ function LeadDrawer({
     setPhone(lead.phone);
     setEmail(lead.email);
     setLeadStatus(lead.lead_status || "NEW");
+    setRemarks(lead.remarks ?? "");
+    setFollowUp(lead.follow_up_date ?? "");
+    setAlertOn(Boolean(lead.alert_enabled));
   }, [lead]);
 
   const save = useMutation({
@@ -605,12 +634,17 @@ function LeadDrawer({
         phone: phone.trim(),
         email: email.trim(),
         lead_status: leadStatus,
+        remarks: remarks.trim(),
+        follow_up_date: followUp,
+        alert_enabled: alertOn && Boolean(followUp),
       }),
 
     onSuccess: (updated) => {
       toast.success(
         `Saved. Priority is now ${humanize(updated.lead_priority) || "unchanged"}.`
       );
+      // The bell lists due follow-ups: refresh it after a date or alert change.
+      void queryClient.invalidateQueries({ queryKey: ["follow-ups"] });
 
       onSaved(updated);
     },
@@ -620,10 +654,20 @@ function LeadDrawer({
 
   if (!lead) return null;
 
+  const today = todayYmd();
+  const savedDate = lead.follow_up_date ?? "";
+  // An existing overdue date may stay; a newly chosen date must be today or later.
+  const keepsOverdue = followUp !== "" && followUp === savedDate && savedDate < today;
+  const dateError = followUp && !keepsOverdue && followUp < today ? "Choose today or a later date." : undefined;
+  const alertWho = lead.alert_enabled && lead.alert_email ? lead.alert_email : user?.email;
+
   const dirty =
     phone.trim() !== lead.phone ||
     email.trim() !== lead.email ||
-    leadStatus !== (lead.lead_status || "NEW");
+    leadStatus !== (lead.lead_status || "NEW") ||
+    remarks.trim() !== (lead.remarks ?? "").trim() ||
+    followUp !== savedDate ||
+    (alertOn && Boolean(followUp)) !== Boolean(lead.alert_enabled);
 
   const findUrl = safeUrl(lead.find_contact_url);
   const osmUrl = safeUrl(lead.source_url);
@@ -688,7 +732,7 @@ function LeadDrawer({
           className="space-y-4 rounded-xl border border-slate-200 p-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (dirty) save.mutate();
+            if (dirty && !dateError) save.mutate();
           }}
         >
           <Field
@@ -745,14 +789,86 @@ function LeadDrawer({
             onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
           />
 
+          {/* FOLLOW-UP: remarks, date and alert, saved with the lead */}
+          <div className="space-y-4 border-t border-slate-100 pt-4">
+            <Field label="Remarks" hint={`Notes about the business or your conversation. ${remarks.length}/2000`}>
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={4}
+                  maxLength={2000}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Example: Spoke to the owner, call back after the festival."
+                  className="block w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
+              )}
+            </Field>
+
+            <Field
+              label="Follow-up date"
+              error={dateError}
+              hint={followUp ? (
+                <>
+                  Selected: <span className="font-medium text-slate-700">{formatDay(followUp)}</span>
+                  {keepsOverdue && <span className="ml-1 font-medium text-red-600">(overdue)</span>}
+                </>
+              ) : "No follow-up date set."}
+            >
+              {(id) => (
+                <div className="flex gap-2">
+                  <Input
+                    id={id}
+                    type="date"
+                    min={keepsOverdue ? undefined : today}
+                    value={followUp}
+                    onChange={(e) => setFollowUp(e.target.value)}
+                  />
+                  {followUp && (
+                    <Button type="button" variant="ghost" onClick={() => { setFollowUp(""); setAlertOn(false); }}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              )}
+            </Field>
+
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
+                  {alertOn && followUp ? <Bell className="h-4 w-4 text-indigo-600" /> : <BellOff className="h-4 w-4 text-slate-400" />}
+                  Follow-up alert
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {!followUp
+                    ? "Choose a follow-up date to turn the alert on."
+                    : alertOn
+                      ? <>On {formatDay(followUp)}: a dashboard notification and an email to <span className="font-medium text-slate-700 [overflow-wrap:anywhere]">{alertWho}</span>.</>
+                      : "Off: no notification or email for this lead."}
+                </p>
+                {lead.reminder_status && (
+                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-xs text-emerald-700" : "mt-1 text-xs text-red-600"}>
+                    {lead.reminder_status === "SENT" ? "Reminder email sent." : `Reminder email: ${lead.reminder_status}`}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={alertOn && followUp ? "text-xs font-semibold text-indigo-700" : "text-xs font-semibold text-slate-500"}>
+                  {alertOn && followUp ? "ON" : "OFF"}
+                </span>
+                <Switch checked={alertOn && Boolean(followUp)} onChange={setAlertOn} disabled={!followUp} label="Follow-up alert" />
+              </div>
+            </div>
+          </div>
+
           <Button
             type="submit"
             variant="primary"
             className="w-full"
             loading={save.isPending}
-            disabled={!dirty}
+            disabled={!dirty || Boolean(dateError)}
           >
-            Save
+            Save changes
           </Button>
         </form>
 

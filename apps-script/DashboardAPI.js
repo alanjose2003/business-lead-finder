@@ -139,6 +139,8 @@ const DashboardAPI = {
     listLeads: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p); },
     getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
     updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
+    listFollowUps: function (p, email) { return FollowUps.listDue(email); },
+    setFollowUpNotification: function (p, email) { return FollowUps.setNotification(p, email); },
     exportLeadsCsv: function (p) { return DashboardAPI.exportCsv_(p); },
     listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
     listWebsites: function (p) { return DashboardAPI.listWebsites_(p); },
@@ -549,7 +551,7 @@ const DashboardAPI = {
     return raw ? row : DashboardAPI.clean_(row);
   },
 
-  /** params: business_id, and any of lead_status, phone, email */
+  /** params: business_id, and any of lead_status, phone, email, remarks, follow_up_date, alert_enabled */
   updateLead_(p, email) {
     const id = Util.str(p.business_id);
 
@@ -581,6 +583,15 @@ const DashboardAPI = {
         }
       }
 
+      // Remarks, follow-up date and alert (FollowUps.js). Columns are added on first use.
+      const followUp = (p.remarks !== undefined || p.follow_up_date !== undefined || p.alert_enabled !== undefined)
+        ? FollowUps.fieldsFromRequest(p, current, email) : {};
+      if (Object.keys(followUp).length) SheetsManager.addMissingColumns(sheet);
+      if (followUp.alert_enabled === 'TRUE') {
+        // The hourly reminder job must exist for the email to go out.
+        try { FollowUps.ensureTrigger(); } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
+      }
+
       const merged = Object.assign({}, current);
 
       ['lead_status', 'phone', 'email'].forEach(function (f) {
@@ -591,13 +602,13 @@ const DashboardAPI = {
 
       const scored = LeadScoring.rescoreRow(merged);
 
-      const fields = {
+      const fields = Object.assign({
         lead_status: merged.lead_status,
         phone: scored.phone,
         email: scored.email,
         lead_priority: scored.lead_priority,
         last_updated: new Date(),
-      };
+      }, followUp);
 
       SheetsManager.updateRowByKey(sheet, 'business_id', id, fields);
 
@@ -935,6 +946,9 @@ const DashboardAPI = {
     Object.keys(row).forEach(function (k) {
       if (k === '_row') return;
       const v = row[k];
+      // Date-only fields stay yyyy-MM-dd (an ISO time would shift the day across time zones).
+      if (DATE_ONLY_FIELDS.indexOf(k) !== -1) { out[k] = FollowUps.dateOnly(v); return; }
+      if (k === 'alert_enabled') { out[k] = Util.bool(v); return; }
       out[k] = v instanceof Date ? v.toISOString() : v;
     });
     return out;

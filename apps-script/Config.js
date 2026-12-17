@@ -103,12 +103,16 @@ const CONFIG = Object.freeze({
         'find_contact_url', 'verification_notes', 'social_links',
         // Added with the category list (appended; "source" is the discovery source):
         'main_category', 'subcategory', 'search_location', 'latitude', 'longitude', 'last_verified',
+        // Added with follow-up reminders (appended). Dates without a time are yyyy-MM-dd text.
+        'remarks', 'follow_up_date', 'alert_enabled', 'alert_email',
+        'reminder_sent_for', 'reminder_sent_at', 'reminder_status', 'notification_status',
       ],
-      dateColumns: ['discovered_at', 'last_updated', 'last_verified'],
+      dateColumns: ['discovered_at', 'last_updated', 'last_verified', 'reminder_sent_at'],
       numberColumns: [],
       listColumns: {
         lead_status: ['NEW', 'CONTACTED', 'FOLLOW_UP', 'INTERESTED', 'NOT_INTERESTED', 'CONVERTED', 'INVALID'],
         lead_priority: ['HIGH', 'MEDIUM', 'LOW'],
+        alert_enabled: ['TRUE', 'FALSE'],
       },
     },
     [SHEET_NAMES.REVIEW]: {

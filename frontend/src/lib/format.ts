@@ -13,6 +13,20 @@ export function formatDate(value: string | null | undefined): string {
   return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute}`;
 }
 
+const dayFormatter = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** A date-only value "2026-12-20" as "20 Dec 2026" (same style as formatDate), or "—". */
+export function formatDay(ymd: string | null | undefined): string {
+  if (!ymd) return "—";
+  const d = new Date(`${ymd}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? String(ymd) : dayFormatter.format(d);
+}
+
+/** Today in Asia/Kolkata as yyyy-MM-dd (the backend checks follow-up dates in this time zone). */
+export function todayYmd(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+}
+
 export function formatNumber(n: number | null | undefined): string {
   return new Intl.NumberFormat("en-IN").format(Number(n) || 0);
 }
