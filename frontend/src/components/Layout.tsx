@@ -102,9 +102,9 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   );
 }
 
-export function Attribution() {
+export function Attribution({ dark = false }: { dark?: boolean }) {
   return (
-    <p className="text-xs text-ink-500">
+    <p className={dark ? "text-xs text-white/45 [&_a]:decoration-white/25 [&_a:hover]:text-gold-400" : "text-xs text-ink-500"}>
       Data ©{" "}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-700">OpenStreetMap contributors</a>
       {", "}

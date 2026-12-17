@@ -76,6 +76,20 @@
   --color-info-800: #29445a;
   --color-info-900: #24394b;
 
+  /* Login brand: petrol green + champagne gold, set off the white CREZTIO logo */
+  --color-forest-950: #04191d;
+  --color-forest-900: #072a30;
+  --color-forest-800: #0b3b43;
+  --color-forest-700: #0f5560;
+  --color-forest-600: #146a77;
+  --color-forest-100: #d9ebee;
+  --color-forest-50: #edf6f7;
+  --color-gold-600: #a9864a;
+  --color-gold-500: #c6a15b;
+  --color-gold-400: #d8bd82;
+  --color-gold-200: #ecdcb8;
+  --color-ivory: #f7f5ef;
+
   /* Surfaces */
   --shadow-card: 0 1px 2px rgb(31 29 26 / 0.04), 0 1px 3px rgb(31 29 26 / 0.05);
   --shadow-card-hover: 0 2px 4px rgb(31 29 26 / 0.05), 0 8px 20px -6px rgb(31 29 26 / 0.12);
@@ -134,10 +148,51 @@ body {
   animation: anim-shimmer 1.4s ease infinite;
 }
 
+/* Login page */
+@keyframes login-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes login-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes login-logo { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes login-glass { from { opacity: 0; transform: translateY(16px) scale(0.965); } to { opacity: 1; transform: none; } }
+@keyframes login-aurora-a { from { transform: translate3d(-6%, -4%, 0) scale(1); } to { transform: translate3d(8%, 6%, 0) scale(1.12); } }
+@keyframes login-aurora-b { from { transform: translate3d(6%, 4%, 0) scale(1.08); } to { transform: translate3d(-8%, -6%, 0) scale(0.95); } }
+@keyframes login-glow { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.9; transform: scale(1.06); } }
+@keyframes login-particle {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  15% { opacity: var(--p-o, 0.7); }
+  85% { opacity: var(--p-o, 0.7); }
+  100% { opacity: 0; transform: translate3d(var(--p-x, 12px), -70vh, 0); }
+}
+@keyframes login-curve { from { stroke-dashoffset: 1600; } to { stroke-dashoffset: 0; } }
+@keyframes login-sheen { 0% { transform: translateX(-120%); } 55%, 100% { transform: translateX(220%); } }
+
+.login-fade { animation: login-fade 900ms ease-out both; }
+.login-rise { animation: login-rise 650ms var(--ease-soft) both; }
+.login-logo { animation: login-logo 800ms var(--ease-soft) both; }
+.login-glass { animation: login-glass 750ms var(--ease-soft) 180ms both; }
+.login-aurora-a { animation: login-aurora-a 22s ease-in-out infinite alternate; }
+.login-aurora-b { animation: login-aurora-b 28s ease-in-out infinite alternate; }
+.login-glow { animation: login-glow 7s ease-in-out infinite; }
+.login-particle { animation: login-particle var(--p-d, 16s) linear var(--p-delay, 0s) infinite; will-change: transform, opacity; }
+.login-curve { stroke-dasharray: 220 1380; animation: login-curve 14s linear infinite; }
+.login-sheen { animation: login-sheen 7s ease-in-out 1.4s infinite; }
+/* Translucent dark-green glass; lighter blur on phones to keep it cheap. */
+.login-glass-surface {
+  background: linear-gradient(160deg, rgb(15 85 96 / 0.42), rgb(7 42 48 / 0.72));
+  border: 1px solid rgb(216 189 130 / 0.22);
+  box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(10px) saturate(1.2);
+}
+@media (min-width: 640px) {
+  .login-glass-surface { backdrop-filter: blur(16px) saturate(1.25); }
+}
+/* The logo is white artwork on black: "screen" drops the black so only the artwork shows on the dark background. */
+.logo-on-dark { mix-blend-mode: screen; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
+  .login-particle, .login-sheen, .login-curve { display: none; }
 }
