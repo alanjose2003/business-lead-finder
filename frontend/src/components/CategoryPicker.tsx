@@ -29,7 +29,7 @@ export function categoryParams(value: CategoryValue, catalog?: CategoryCatalog) 
 export function CategoryPicker({ catalog, loading, value, onChange, error }: {
   catalog?: CategoryCatalog; loading?: boolean; value: CategoryValue; onChange: (v: CategoryValue) => void; error?: string;
 }) {
-  if (loading || !catalog) return <Skeleton className="h-24 rounded-xl" />;
+  if (loading || !catalog) return <Skeleton className="h-24 rounded-card" />;
   const total = catalog.mains.reduce((n, m) => n + m.subs.length, 0);
   const available = catalog.mains.filter(m => !value.mains.includes(m.id));
 
@@ -52,14 +52,14 @@ export function CategoryPicker({ catalog, loading, value, onChange, error }: {
   return (
     <div className="space-y-3">
       <label className={clsx(
-        "flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors",
-        value.all ? "border-indigo-300 bg-indigo-50" : "border-slate-200 hover:bg-slate-50",
+        "flex cursor-pointer items-center gap-3 rounded-card border p-3 text-sm transition-colors",
+        value.all ? "border-brand-300 bg-brand-50" : "border-ink-200 hover:bg-ink-50",
       )}>
-        <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+        <input type="checkbox" className="h-4 w-4 rounded border-ink-300 text-brand-600 focus:ring-brand-500"
           checked={value.all} onChange={e => onChange(e.target.checked ? { all: true, mains: [], subs: [] } : EMPTY_CATEGORIES)} />
-        <Layers className="h-4 w-4 text-indigo-500" />
-        <span className="font-medium text-slate-800">{catalog.all_label}</span>
-        <span className="text-xs text-slate-500">all 10 main categories, {total} types of business</span>
+        <Layers className="h-4 w-4 text-brand-500" />
+        <span className="font-medium text-ink-800">{catalog.all_label}</span>
+        <span className="text-xs text-ink-500">all 10 main categories, {total} types of business</span>
       </label>
 
       {!value.all && <>
@@ -73,16 +73,16 @@ export function CategoryPicker({ catalog, loading, value, onChange, error }: {
           if (!main) return null;
           const picked = main.subs.filter(s => value.subs.includes(s.id)).length;
           return (
-            <div key={id} className="rounded-xl border border-slate-200 p-3">
+            <div key={id} className="rounded-card border border-ink-200 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="text-sm font-medium text-slate-800">
-                  {main.name} <span className="font-normal text-slate-500">· {picked} of {main.subs.length}</span>
+                <div className="text-sm font-medium text-ink-800">
+                  {main.name} <span className="font-normal text-ink-500">· {picked} of {main.subs.length}</span>
                 </div>
                 <div className="flex items-center gap-1 text-xs">
-                  <button type="button" className="rounded px-2 py-1 text-indigo-600 hover:bg-indigo-50" onClick={() => setAllOf(main, picked !== main.subs.length)}>
+                  <button type="button" className="rounded px-2 py-1 text-brand-600 hover:bg-brand-50" onClick={() => setAllOf(main, picked !== main.subs.length)}>
                     {picked === main.subs.length ? "Clear all" : "Select all"}
                   </button>
-                  <button type="button" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" onClick={() => removeMain(main)} aria-label={`Remove ${main.name}`}>
+                  <button type="button" className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-600" onClick={() => removeMain(main)} aria-label={`Remove ${main.name}`}>
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -95,21 +95,21 @@ export function CategoryPicker({ catalog, loading, value, onChange, error }: {
                       title={`OpenStreetMap: ${s.osm_keys.join(", ")}${s.osm_names ? ` (names: ${s.osm_names})` : ""}\nOverture: ${[...s.overture_ids, s.overture_pattern].filter(Boolean).join(", ") || "—"}${s.overture_names ? ` (names: ${s.overture_names})` : ""}`}
                       className={clsx(
                         "inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm ring-1 transition-colors",
-                        on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50",
+                        on ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-ink-700 ring-ink-300 hover:bg-ink-50",
                       )}>
                       {on && <Check className="h-3.5 w-3.5" />}{s.name}
                     </button>
                   );
                 })}
               </div>
-              {picked === 0 && <p className="mt-2 text-xs text-amber-700">Pick at least one, or remove this main category.</p>}
+              {picked === 0 && <p className="mt-2 text-xs text-warning-700">Pick at least one, or remove this main category.</p>}
             </div>
           );
         })}
       </>}
 
-      {error && <p className="text-xs text-red-600">{error}</p>}
-      <p className="flex items-start gap-1.5 text-xs text-slate-500">
+      {error && <p className="text-xs text-danger-600">{error}</p>}
+      <p className="flex items-start gap-1.5 text-xs text-ink-500">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         Each type is searched on its own: Overture Maps first, then OpenStreetMap. Hover a type to see exactly what is searched.
       </p>

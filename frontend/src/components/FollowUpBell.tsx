@@ -6,7 +6,7 @@ import { Bell, Check, CheckCheck, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
 import { formatDay } from "../lib/format";
 import type { FollowUpItem, FollowUpList } from "../lib/types";
-import { Badge, Button, showError } from "./ui";
+import { Badge, Button, focusRing, showError } from "./ui";
 
 /**
  * Due follow-ups for the signed-in user's alerts (follow-up date today or
@@ -60,11 +60,11 @@ export default function FollowUpBell() {
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={unread ? `Follow-up reminders: ${unread} unread` : "Follow-up reminders"}
-        className="relative rounded-full p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        className={clsx("relative rounded-full p-2 text-ink-600 transition-colors duration-150 hover:bg-ink-100 hover:text-ink-900 active:bg-ink-200", focusRing, open && "bg-ink-100 text-ink-900")}
       >
-        <Bell className="h-5 w-5" />
+        <Bell className="h-[18px] w-[18px]" />
         {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-semibold text-white">
+          <span className="anim-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-semibold text-white ring-2 ring-white">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -74,51 +74,58 @@ export default function FollowUpBell() {
         <div
           role="dialog"
           aria-label="Follow-up reminders"
-          className="anim-pop fixed inset-x-3 top-16 z-40 rounded-xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="anim-pop fixed inset-x-3 top-16 z-40 rounded-card border border-ink-200 bg-white shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Follow-up reminders</p>
-              <p className="text-xs text-slate-500">Leads whose follow-up date is today or overdue.</p>
+              <p className="flex items-center gap-2 text-sm font-semibold text-ink-900">Follow-up reminders {unread > 0 && <Badge tone="red">{unread} unread</Badge>}</p>
+              <p className="text-xs text-ink-500">Leads whose follow-up date is today or overdue.</p>
             </div>
           </div>
 
           <div className="max-h-[70vh] overflow-y-auto">
             {q.isPending ? (
-              <p className="px-4 py-6 text-center text-sm text-slate-500">Loading reminders…</p>
+              <p className="px-4 py-6 text-center text-sm text-ink-500">Loading reminders…</p>
             ) : q.isError ? (
               <div className="space-y-2 px-4 py-5 text-center">
-                <p className="text-sm text-red-600">Could not load reminders: {q.error.message}</p>
+                <p className="text-sm text-danger-600">Could not load reminders: {q.error.message}</p>
                 <Button size="sm" onClick={() => q.refetch()}>Retry</Button>
               </div>
             ) : q.data?.disabled ? (
-              <p className="px-4 py-6 text-center text-sm text-slate-500">
+              <p className="px-4 py-6 text-center text-sm text-ink-500">
                 Dashboard reminders are turned off.{" "}
-                <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-indigo-600 hover:underline">Change in Settings</Link>
+                <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Change in Settings</Link>
               </p>
             ) : items.length === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-slate-500">No follow-ups due. You're all caught up.</p>
+              <p className="px-4 py-6 text-center text-sm text-ink-500">No follow-ups due. You're all caught up.</p>
             ) : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-ink-100">
                 {items.map((item) => (
-                  <li key={item.business_id} className={clsx("space-y-2 px-4 py-3", !item.read && "bg-indigo-50/50")}>
+                  <li
+                    key={item.business_id}
+                    className={clsx(
+                      "relative space-y-1.5 px-4 py-3 transition-colors",
+                      item.read ? "bg-white" : "bg-brand-50/60 before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-600",
+                    )}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => view(item)}
-                        className="min-w-0 text-left text-sm font-semibold text-slate-900 hover:text-indigo-700 hover:underline"
+                        className={clsx("flex min-w-0 items-center gap-2 text-left text-sm hover:text-brand-600 hover:underline", item.read ? "font-medium text-ink-700" : "font-semibold text-ink-900")}
                       >
-                        {item.business_name || item.business_id}
+                        {!item.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" aria-label="Unread" />}
+                        <span className="truncate">{item.business_name || item.business_id}</span>
                       </button>
                       {item.overdue ? <Badge tone="red">Overdue</Badge> : <Badge tone="indigo">Today</Badge>}
                     </div>
-                    <p className="text-xs text-slate-500">
-                      Follow up on {formatDay(item.follow_up_date)}
+                    <p className="tabular text-xs text-ink-500">
+                      Due {formatDay(item.follow_up_date)}
                       {item.category && <> · {item.category}</>}
                       {item.phone && <> · {item.phone}</>}
                     </p>
-                    {item.remarks && <p className="line-clamp-2 whitespace-pre-line text-sm text-slate-700">{item.remarks}</p>}
-                    <div className="flex flex-wrap gap-2">
+                    {item.remarks && <p className="line-clamp-2 whitespace-pre-line text-sm text-ink-700">{item.remarks}</p>}
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
                       <Button size="sm" variant="primary" icon={<ExternalLink className="h-3.5 w-3.5" />} onClick={() => view(item)}>
                         View lead
                       </Button>
@@ -138,8 +145,8 @@ export default function FollowUpBell() {
               </ul>
             )}
           </div>
-          <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
-            Done hides a reminder until its date changes. To stop reminders, turn the lead's alert off.
+          <p className="border-t border-ink-100 px-4 py-2 text-xs text-ink-500">
+            Done hides a reminder until its date changes. To stop reminders, use Settings → Follow-up Notification Settings.
           </p>
         </div>
       )}

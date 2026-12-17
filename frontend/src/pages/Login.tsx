@@ -19,27 +19,27 @@ export default function Login() {
   if (user) return <Navigate to="/" replace />;
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-gradient-to-b from-indigo-50 to-slate-50 px-4 py-10">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600 text-white">
+    <div className="flex min-h-full flex-col items-center justify-center bg-gradient-to-b from-brand-50 to-ink-50 px-4 py-10">
+      <div className="w-full max-w-sm rounded-2xl border border-ink-200 bg-white p-8 text-center shadow-card">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-card bg-brand-600 text-white">
           <Search className="h-6 w-6" />
         </div>
-        <h1 className="text-xl font-semibold text-slate-900">Business Lead Finder</h1>
-        <p className="mt-2 text-sm text-slate-500">Find small businesses that have no website and manage them as sales leads.</p>
+        <h1 className="text-xl font-semibold text-ink-900">Business Lead Finder</h1>
+        <p className="mt-2 text-sm text-ink-500">Find small businesses that have no website and manage them as sales leads.</p>
 
         <div className="mt-8 flex min-h-11 justify-center">
           {checking ? (
-            <span className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="h-4 w-4 animate-spin" /> Checking access…</span>
+            <span className="flex items-center gap-2 text-sm text-ink-600"><Loader2 className="h-4 w-4 animate-spin" /> Checking access…</span>
           ) : gsiReady ? (
             <div ref={buttonRef} />
           ) : !error ? (
-            <span className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading Google Sign-In…</span>
+            <span className="flex items-center gap-2 text-sm text-ink-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading Google Sign-In…</span>
           ) : null}
         </div>
 
-        {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
+        {error && <p className="mt-4 rounded-control bg-danger-50 px-3 py-2 text-sm text-danger-700" role="alert">{error}</p>}
 
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-400">
           <ShieldCheck className="h-3.5 w-3.5" /> Only approved Google accounts can sign in.
         </p>
       </div>

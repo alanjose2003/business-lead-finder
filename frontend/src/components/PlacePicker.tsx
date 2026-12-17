@@ -59,7 +59,7 @@ export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any ci
 
   return (
     <div ref={wrapRef} className="relative">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
       <Input
         className="pl-9 pr-9"
         value={text}
@@ -74,16 +74,16 @@ export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any ci
         aria-autocomplete="list"
         aria-label="Search for a place"
       />
-      {waiting && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />}
+      {waiting && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-400" />}
 
       {showList && (
-        <ul id={listId} role="listbox" className="absolute z-10 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+        <ul id={listId} role="listbox" className="absolute z-10 mt-1 max-h-72 w-full overflow-y-auto rounded-control border border-ink-200 bg-white py-1 shadow-pop">
           {waiting && options.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-slate-500">Searching…</li>
+            <li className="px-3 py-2 text-sm text-ink-500">Searching…</li>
           ) : q.isError ? (
-            <li className="px-3 py-2 text-sm text-red-600">{q.error instanceof Error ? q.error.message : "Search failed."}</li>
+            <li className="px-3 py-2 text-sm text-danger-600">{q.error instanceof Error ? q.error.message : "Search failed."}</li>
           ) : options.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-slate-500">No places found. Check the spelling, or type the location yourself below.</li>
+            <li className="px-3 py-2 text-sm text-ink-500">No places found. Check the spelling, or type the location yourself below.</li>
           ) : options.map((o, i) => (
             <li
               key={o.place_id}
@@ -91,12 +91,12 @@ export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any ci
               aria-selected={i === active}
               onMouseDown={e => { e.preventDefault(); pick(o); }}
               onMouseEnter={() => setActive(i)}
-              className={clsx("flex cursor-pointer items-start gap-2 px-3 py-2 text-sm", i === active && "bg-indigo-50")}
+              className={clsx("flex cursor-pointer items-start gap-2 px-3 py-2 text-sm", i === active && "bg-brand-50")}
             >
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" />
               <span className="min-w-0 flex-1">
-                <span className="block font-medium text-slate-800">{o.name}</span>
-                <span className="block truncate text-xs text-slate-500">{o.label}</span>
+                <span className="block font-medium text-ink-800">{o.name}</span>
+                <span className="block truncate text-xs text-ink-500">{o.label}</span>
               </span>
               <Badge className="shrink-0">{PLACE_TYPE_LABELS[o.type] ?? o.type}</Badge>
             </li>

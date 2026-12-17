@@ -70,10 +70,10 @@ export function Inbox({ compact = false }: { compact?: boolean }) {
 
   const list = (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <div className="flex gap-1 border-b border-slate-100 p-2" role="tablist">
+      <div className="flex gap-1 border-b border-ink-100 p-2" role="tablist">
         {(["chats", "leads"] as const).map(t => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={clsx("flex-1 rounded-md px-3 py-1.5 text-sm font-medium", tab === t ? "bg-emerald-50 text-emerald-700" : "text-slate-500 hover:bg-slate-50")}>
+            className={clsx("flex-1 rounded-md px-3 py-1.5 text-sm font-medium", tab === t ? "bg-success-50 text-success-700" : "text-ink-500 hover:bg-ink-50")}>
             {t === "chats" ? "Chats" : "Leads"}
           </button>
         ))}
@@ -97,7 +97,7 @@ export function Inbox({ compact = false }: { compact?: boolean }) {
         <div className="flex h-full min-h-0 flex-col">{selected ? detail : list}</div>
       ) : (
         <div className="grid h-full min-h-0 md:grid-cols-[340px_1fr]">
-          <div className={clsx("min-h-0 border-slate-200 md:border-r", selected && "hidden md:block")}>{list}</div>
+          <div className={clsx("min-h-0 border-ink-200 md:border-r", selected && "hidden md:block")}>{list}</div>
           <div className={clsx("min-h-0", !selected && "hidden md:block")}>
             {selected?.kind === "chat"
               ? <ChatThread key={selected.key} convKey={selected.key} onBack={back} showBack />
@@ -121,11 +121,11 @@ function SetupError({ error, onRetry }: { error: unknown; onRetry: () => void })
 
 function SetupNotice({ missing }: { missing: string[] }) {
   return (
-    <div className="p-5 text-sm text-slate-600">
-      <div className="mb-3 flex items-center gap-2 font-semibold text-slate-900"><Settings2 className="h-4 w-4" /> WhatsApp is not set up yet</div>
+    <div className="p-5 text-sm text-ink-600">
+      <div className="mb-3 flex items-center gap-2 font-semibold text-ink-900"><Settings2 className="h-4 w-4" /> WhatsApp is not set up yet</div>
       <p>Add these environment variables in Netlify (Site configuration → Environment variables), then redeploy:</p>
       <ul className="mt-2 space-y-1">
-        {missing.map(m => <li key={m}><code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{m}</code></li>)}
+        {missing.map(m => <li key={m}><code className="rounded bg-ink-100 px-1.5 py-0.5 text-xs">{m}</code></li>)}
       </ul>
       <p className="mt-3">Step-by-step guide: <code className="text-xs">documentation/whatsapp.md</code> in the project.</p>
     </div>
@@ -134,9 +134,9 @@ function SetupNotice({ missing }: { missing: string[] }) {
 
 function SearchBox({ value, onChange, placeholder, action }: { value: string; onChange: (v: string) => void; placeholder: string; action?: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 border-b border-slate-100 p-3">
+    <div className="flex items-center gap-2 border-b border-ink-100 p-3">
       <div className="relative flex-1">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
         <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="pl-9" aria-label={placeholder} />
       </div>
       {action}
@@ -158,7 +158,7 @@ function ConversationList({ selected, onSelect, onNew }: { selected: string | nu
   return (
     <div className="flex h-full min-h-0 flex-col">
       <SearchBox value={q} onChange={setQ} placeholder="Search chats"
-        action={<Button variant="ghost" onClick={onNew} aria-label="New chat with a template" title="New chat (approved template)" icon={<MessageCirclePlus className="h-5 w-5 text-emerald-600" />} />} />
+        action={<Button variant="ghost" onClick={onNew} aria-label="New chat with a template" title="New chat (approved template)" icon={<MessageCirclePlus className="h-5 w-5 text-success-600" />} />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading && <div className="space-y-3 p-3">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>}
         {error ? <ErrorState error={error} onRetry={() => refetch()} /> : null}
@@ -170,17 +170,17 @@ function ConversationList({ selected, onSelect, onNew }: { selected: string | nu
             <li key={c.key}>
               <button
                 onClick={() => onSelect(c.key)}
-                className={clsx("flex w-full items-center gap-3 border-b border-slate-50 px-3 py-3 text-left hover:bg-slate-50", selected === c.key && "bg-emerald-50")}
+                className={clsx("flex w-full items-center gap-3 border-b border-ink-50 px-3 py-3 text-left hover:bg-ink-50", selected === c.key && "bg-success-50")}
               >
                 <Avatar name={displayName(c)} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-slate-900">{displayName(c)}</span>
-                    <span className={clsx("shrink-0 text-xs", c.unread ? "font-semibold text-emerald-600" : "text-slate-400")}>{shortTime(c.lastMessageAt)}</span>
+                    <span className="truncate text-sm font-medium text-ink-900">{displayName(c)}</span>
+                    <span className={clsx("shrink-0 text-xs", c.unread ? "font-semibold text-success-600" : "text-ink-400")}>{shortTime(c.lastMessageAt)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs text-slate-500">{c.lastDirection === "out" ? "You: " : ""}{c.lastText}</span>
-                    {c.unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
+                    <span className="truncate text-xs text-ink-500">{c.lastDirection === "out" ? "You: " : ""}{c.lastText}</span>
+                    {c.unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-success-500 px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
                   </div>
                 </div>
               </button>
@@ -223,17 +223,17 @@ function LeadList({ selectedId, conversations, onSelect }: { selectedId: string 
             return (
               <li key={lead.business_id}>
                 <button onClick={() => onSelect(lead)}
-                  className={clsx("flex w-full items-center gap-3 border-b border-slate-50 px-3 py-3 text-left hover:bg-slate-50", selectedId === lead.business_id && "bg-emerald-50")}>
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600"><Building2 className="h-5 w-5" /></span>
+                  className={clsx("flex w-full items-center gap-3 border-b border-ink-50 px-3 py-3 text-left hover:bg-ink-50", selectedId === lead.business_id && "bg-success-50")}>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><Building2 className="h-5 w-5" /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-slate-900">{lead.business_name}</span>
+                      <span className="truncate text-sm font-medium text-ink-900">{lead.business_name}</span>
                       {hasChat && <Badge tone="green">Chat</Badge>}
                     </div>
-                    <div className="truncate text-xs text-slate-500">
+                    <div className="truncate text-xs text-ink-500">
                       {lead.phone ? splitPhones(lead.phone).join(", ") : "No phone number"}{lead.city ? " · " + lead.city : ""}
                     </div>
-                    {lead.phone && !ids.length && <div className="text-[11px] text-amber-600">No WhatsApp-capable number (landline?)</div>}
+                    {lead.phone && !ids.length && <div className="text-[11px] text-warning-600">No WhatsApp-capable number (landline?)</div>}
                   </div>
                 </button>
               </li>
@@ -242,7 +242,7 @@ function LeadList({ selectedId, conversations, onSelect }: { selectedId: string 
         </ul>
       </div>
       {data && pages > 1 && (
-        <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-ink-100 px-3 py-2 text-xs text-ink-500">
           <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</Button>
           <span>Page {page} of {pages} · {data.total} leads</span>
           <Button size="sm" variant="ghost" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Next</Button>
@@ -274,14 +274,14 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[#efeae2] p-4 text-sm">
         {!ids.length ? (
-          <div className="rounded-lg bg-white p-4 shadow-sm">
-            <p className="font-medium text-slate-900">No WhatsApp number for this lead</p>
-            <p className="mt-1 text-slate-600">{lead.phone ? `${lead.phone} looks like a landline or local number.` : "The lead has no phone number."} Add a mobile number on the Qualified Leads page.</p>
-            {lead.find_contact_url && <a href={lead.find_contact_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-indigo-600 hover:underline"><ExternalLink className="h-3.5 w-3.5" />Find contact</a>}
+          <div className="rounded-control bg-white p-4 shadow-card">
+            <p className="font-medium text-ink-900">No WhatsApp number for this lead</p>
+            <p className="mt-1 text-ink-600">{lead.phone ? `${lead.phone} looks like a landline or local number.` : "The lead has no phone number."} Add a mobile number on the Qualified Leads page.</p>
+            {lead.find_contact_url && <a href={lead.find_contact_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-brand-600 hover:underline"><ExternalLink className="h-3.5 w-3.5" />Find contact</a>}
           </div>
         ) : (
           <>
-            <div className="rounded-lg bg-white p-4 shadow-sm">
+            <div className="rounded-control bg-white p-4 shadow-card">
               <Field label="WhatsApp number">
                 {id => (
                   <Select id={id} value={waId} onChange={e => setWaId(e.target.value)} disabled={ids.length < 2}>
@@ -295,8 +295,8 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
             {record?.status === "opted_out" ? (
               <Notice tone="red" title="Opted out">This person asked not to receive WhatsApp messages. Nothing can be sent until they write to you or opt in again.</Notice>
             ) : record?.status === "opted_in" ? (
-              <div className="rounded-lg bg-white p-4 shadow-sm">
-                <p className="text-slate-700">No chat yet. WhatsApp only allows an approved <strong>template</strong> as the first message from a business.</p>
+              <div className="rounded-control bg-white p-4 shadow-card">
+                <p className="text-ink-700">No chat yet. WhatsApp only allows an approved <strong>template</strong> as the first message from a business.</p>
                 <Button className="mt-3" variant="success" icon={<FileText className="h-4 w-4" />} onClick={() => setTemplateOpen(true)}>Start chat with a template</Button>
               </div>
             ) : (
@@ -309,9 +309,9 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
               </>
             )}
 
-            <div className="rounded-lg bg-white p-4 text-slate-600 shadow-sm">
+            <div className="rounded-control bg-white p-4 text-ink-600 shadow-card">
               <p>Or contact them yourself, from your own WhatsApp:</p>
-              <a href={waMeLink("+" + waId, "")} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline">
+              <a href={waMeLink("+" + waId, "")} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 font-medium text-success-700 hover:underline">
                 <ExternalLink className="h-3.5 w-3.5" />Open in my WhatsApp
               </a>
             </div>
@@ -326,8 +326,8 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
 
 function Notice({ tone, title, children }: { tone: "amber" | "red" | "green"; title: string; children: ReactNode }) {
   return (
-    <div className={clsx("rounded-lg border p-3", tone === "amber" && "border-amber-200 bg-amber-50 text-amber-900",
-      tone === "red" && "border-red-200 bg-red-50 text-red-900", tone === "green" && "border-emerald-200 bg-emerald-50 text-emerald-900")}>
+    <div className={clsx("rounded-control border p-3", tone === "amber" && "border-warning-200 bg-warning-50 text-warning-900",
+      tone === "red" && "border-danger-200 bg-danger-50 text-danger-900", tone === "green" && "border-success-200 bg-success-50 text-success-900")}>
       <p className="font-medium">{title}</p>
       <p className="mt-1 text-xs leading-relaxed">{children}</p>
     </div>
@@ -336,16 +336,16 @@ function Notice({ tone, title, children }: { tone: "amber" | "red" | "green"; ti
 
 function ConsentStatus({ record, loading }: { record?: ConsentRecord; loading?: boolean }) {
   if (loading) return <Skeleton className="h-5 w-40" />;
-  if (!record) return <span className="inline-flex items-center gap-1.5 text-xs text-slate-500"><ShieldQuestion className="h-4 w-4" />No opt-in recorded</span>;
+  if (!record) return <span className="inline-flex items-center gap-1.5 text-xs text-ink-500"><ShieldQuestion className="h-4 w-4" />No opt-in recorded</span>;
   const when = dayFmt.format(new Date(record.at));
   return (
-    <div className="text-xs text-slate-600">
-      <span className={clsx("inline-flex items-center gap-1.5 font-medium", record.status === "opted_in" ? "text-emerald-700" : "text-red-700")}>
+    <div className="text-xs text-ink-600">
+      <span className={clsx("inline-flex items-center gap-1.5 font-medium", record.status === "opted_in" ? "text-success-700" : "text-danger-700")}>
         {record.status === "opted_in" ? <ShieldCheck className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
         {record.status === "opted_in" ? "Opted in" : "Opted out"} · {when}
       </span>
       <div className="mt-0.5">{record.method}{record.note ? ` — ${record.note}` : ""}</div>
-      <div className="text-slate-400">Recorded by {record.by === "customer" ? "the customer (WhatsApp message)" : record.by}</div>
+      <div className="text-ink-400">Recorded by {record.by === "customer" ? "the customer (WhatsApp message)" : record.by}</div>
     </div>
   );
 }
@@ -361,8 +361,8 @@ function ConsentForm({ waId, onDone }: { waId: string; onDone?: () => void }) {
   const valid = method && (method !== "Other" || note.trim()) && confirm;
 
   return (
-    <div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
-      <p className="font-medium text-slate-900">Record opt-in for +{waId}</p>
+    <div className="space-y-3 rounded-control bg-white p-4 shadow-card">
+      <p className="font-medium text-ink-900">Record opt-in for +{waId}</p>
       <Field label="How did they agree?">
         {id => (
           <Select id={id} value={method} onChange={e => setMethod(e.target.value)}>
@@ -374,8 +374,8 @@ function ConsentForm({ waId, onDone }: { waId: string; onDone?: () => void }) {
       <Field label="Note" hint="When and where, e.g. “Agreed on a call with Ravi, 16 Dec”.">
         {id => <Input id={id} value={note} maxLength={500} onChange={e => setNote(e.target.value)} />}
       </Field>
-      <label className="flex items-start gap-2 text-sm text-slate-700">
-        <input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+      <label className="flex items-start gap-2 text-sm text-ink-700">
+        <input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-ink-300" />
         <span>I confirm this person agreed to receive WhatsApp messages from my business. This is saved with my email.</span>
       </label>
       <Button variant="success" disabled={!valid} loading={save.isPending}
@@ -388,7 +388,7 @@ function ConsentForm({ waId, onDone }: { waId: string; onDone?: () => void }) {
 
 function Avatar({ name }: { name: string }) {
   return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-700">
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-100 text-sm font-semibold text-success-700">
       {(name.replace(/^\+/, "").charAt(0) || "?").toUpperCase()}
     </span>
   );
@@ -449,7 +449,7 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
         </div>
         {conversation?.waId && (
           <span className={clsx("hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] sm:inline-flex",
-            consent?.status === "opted_in" ? "bg-white/20" : optedOut ? "bg-red-500/80" : "bg-white/10 text-white/80")}>
+            consent?.status === "opted_in" ? "bg-white/20" : optedOut ? "bg-danger-500/80" : "bg-white/10 text-white/80")}>
             {consent?.status === "opted_in" ? <><ShieldCheck className="h-3.5 w-3.5" />Opted in</>
               : optedOut ? <><Ban className="h-3.5 w-3.5" />Opted out</> : <><ShieldQuestion className="h-3.5 w-3.5" />No opt-in</>}
           </span>
@@ -464,7 +464,7 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
       </div>
 
       {conversation && !canReply ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-200 bg-white px-3 py-3 text-xs text-ink-600">
           <span>
             {!conversation.waId
               ? "This customer uses a WhatsApp username; replying to them is not supported yet."
@@ -479,7 +479,7 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
           )}
         </div>
       ) : (
-        <form onSubmit={submit} className="flex items-end gap-2 border-t border-slate-200 bg-[#f0f2f5] px-3 py-2.5">
+        <form onSubmit={submit} className="flex items-end gap-2 border-t border-ink-200 bg-[#f0f2f5] px-3 py-2.5">
           <textarea
             value={text}
             onChange={e => setText(e.target.value)}
@@ -489,22 +489,22 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
             placeholder={conversation ? "Type a message" : "Loading…"}
             disabled={!conversation}
             aria-label="Message"
-            className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border-0 bg-white px-3 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="max-h-32 min-h-10 flex-1 resize-none rounded-control border-0 bg-white px-3 py-2.5 text-sm shadow-card focus:outline-none focus:ring-2 focus:ring-success-500"
           />
           <button
             type="submit"
             disabled={!text.trim() || send.isPending || !conversation}
             aria-label="Send"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-600 text-white hover:bg-success-700 disabled:opacity-50"
           >
             {send.isPending ? <Clock className="h-4 w-4 animate-pulse" /> : <SendHorizonal className="h-4 w-4" />}
           </button>
         </form>
       )}
       {conversation?.waId && !optedOut && (
-        <div className="flex justify-end gap-3 bg-[#f0f2f5] px-3 pb-2 text-[11px] text-slate-500">
-          {consent?.status !== "opted_in" && <button className="hover:text-slate-800 hover:underline" onClick={() => setConsentOpen(true)}>Record opt-in</button>}
-          <button className="hover:text-red-700 hover:underline" onClick={markOptOut}>Customer asked to stop</button>
+        <div className="flex justify-end gap-3 bg-[#f0f2f5] px-3 pb-2 text-[11px] text-ink-500">
+          {consent?.status !== "opted_in" && <button className="hover:text-ink-800 hover:underline" onClick={() => setConsentOpen(true)}>Record opt-in</button>}
+          <button className="hover:text-danger-700 hover:underline" onClick={markOptOut}>Customer asked to stop</button>
         </div>
       )}
       {conversation && (
@@ -520,7 +520,7 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
 }
 
 function MessageList({ messages }: { messages: WaMessage[] }) {
-  if (!messages.length) return <p className="py-10 text-center text-xs text-slate-500">No messages yet.</p>;
+  if (!messages.length) return <p className="py-10 text-center text-xs text-ink-500">No messages yet.</p>;
   let lastDay = "";
   return (
     <ol className="space-y-1.5">
@@ -533,18 +533,18 @@ function MessageList({ messages }: { messages: WaMessage[] }) {
           <li key={m.id}>
             {showDay && (
               <div className="my-3 flex justify-center">
-                <span className="rounded-md bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-sm">{day}</span>
+                <span className="rounded-md bg-white/90 px-2.5 py-1 text-[11px] font-medium text-ink-600 shadow-card">{day}</span>
               </div>
             )}
             <div className={clsx("flex", out ? "justify-end" : "justify-start")}>
-              <div className={clsx("max-w-[80%] rounded-lg px-2.5 py-1.5 text-sm shadow-sm", out ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white")}>
-                {m.type === "template" && <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-700">Template</div>}
-                <p className="whitespace-pre-wrap break-words text-slate-900">{m.text}</p>
-                <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-slate-500">
+              <div className={clsx("max-w-[80%] rounded-control px-2.5 py-1.5 text-sm shadow-card", out ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white")}>
+                {m.type === "template" && <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-success-700">Template</div>}
+                <p className="whitespace-pre-wrap break-words text-ink-900">{m.text}</p>
+                <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-ink-500">
                   <time dateTime={new Date(m.timestamp).toISOString()}>{timeFmt.format(new Date(m.timestamp))}</time>
                   {out && <Ticks status={m.status} />}
                 </div>
-                {out && m.status === "failed" && <p className="mt-1 text-[11px] text-red-600">{m.error || "Not delivered"}</p>}
+                {out && m.status === "failed" && <p className="mt-1 text-[11px] text-danger-600">{m.error || "Not delivered"}</p>}
               </div>
             </div>
           </li>
@@ -558,8 +558,8 @@ function Ticks({ status }: { status?: WaStatus }) {
   switch (status) {
     case "sent": return <Check className="h-3.5 w-3.5" aria-label="Sent" />;
     case "delivered": return <CheckCheck className="h-3.5 w-3.5" aria-label="Delivered" />;
-    case "read": case "played": return <CheckCheck className="h-3.5 w-3.5 text-sky-500" aria-label="Read" />;
-    case "failed": return <AlertCircle className="h-3.5 w-3.5 text-red-600" aria-label="Failed" />;
+    case "read": case "played": return <CheckCheck className="h-3.5 w-3.5 text-info-500" aria-label="Read" />;
+    case "failed": return <AlertCircle className="h-3.5 w-3.5 text-danger-600" aria-label="Failed" />;
     default: return <Clock className="h-3 w-3" aria-label="Sending" />;
   }
 }
@@ -637,13 +637,13 @@ function TemplateDialog({ open, onClose, onSent, conversation, presetTo, lead }:
                 </Select>
               )}
             </Field>
-            {templates.error ? <p className="text-sm text-red-600">{templates.error instanceof Error ? templates.error.message : "Could not load templates."}</p> : null}
+            {templates.error ? <p className="text-sm text-danger-600">{templates.error instanceof Error ? templates.error.message : "Could not load templates."}</p> : null}
             {params.map((p, i) => (
               <Field key={i} label={`Value {{${i + 1}}}`}>
                 {id => <Input id={id} value={p} onChange={e => setParams(ps => ps.map((x, j) => (j === i ? e.target.value : x)))} />}
               </Field>
             ))}
-            {template && <div className="whitespace-pre-wrap rounded-lg bg-[#d9fdd3] p-3 text-sm text-slate-800">{preview}</div>}
+            {template && <div className="whitespace-pre-wrap rounded-control bg-[#d9fdd3] p-3 text-sm text-ink-800">{preview}</div>}
           </>
         )}
       </div>

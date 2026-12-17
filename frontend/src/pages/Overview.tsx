@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import type { Overview as OverviewData, OverviewFilters } from "../lib/types";
 import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/format";
 import {
-  Badge, Button, Card, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, PageHeader, Select, Skeleton,
+  Badge, Button, Card, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, PageHeader, Select, Skeleton, cardClass, focusRing,
 } from "../components/ui";
 import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRunNow, useSettingsQuery } from "../lib/queries";
 import Leads from "./Leads";
@@ -20,6 +20,8 @@ const NO_FILTERS: OverviewFilters = { main_category: "", city: "", status: "", p
 
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
 type Priority = (typeof PRIORITIES)[number];
+/** Muted chart colours from the design tokens. */
+const PRIORITY_COLORS: Record<Priority, string> = { HIGH: "bg-success-500", MEDIUM: "bg-warning-400", LOW: "bg-ink-400" };
 
 const WEBSITE_LABELS = { with: "Has a website", without: "No website" } as const;
 const GROUP_LABELS = { qualified: "Qualified leads", review: "Review required", website: "With websites" } as const;
@@ -30,22 +32,22 @@ const CARDS: {
 }[] = [
   {
     key: "qualified", title: "Qualified Leads", hint: "Confirmed to have no website",
-    icon: <Users className="h-5 w-5" />, tone: "bg-indigo-50 text-indigo-600 ring-indigo-100",
+    icon: <Users className="h-[18px] w-[18px]" />, tone: "bg-brand-50 text-brand-600 ring-brand-100",
     count: (t) => t.qualified_leads,
   },
   {
     key: "review", title: "Review Required", hint: "Waiting for a manual check",
-    icon: <ClipboardCheck className="h-5 w-5" />, tone: "bg-amber-50 text-amber-600 ring-amber-100",
+    icon: <ClipboardCheck className="h-[18px] w-[18px]" />, tone: "bg-warning-50 text-warning-600 ring-warning-100",
     count: (t) => t.review_pending,
   },
   {
     key: "website", title: "With Websites", hint: "Found to have their own website",
-    icon: <Globe className="h-5 w-5" />, tone: "bg-emerald-50 text-emerald-600 ring-emerald-100",
+    icon: <Globe className="h-[18px] w-[18px]" />, tone: "bg-success-50 text-success-600 ring-success-100",
     count: (t) => t.with_website,
   },
 ];
 
-/** One of the three Overview cards: the whole card opens its popup. */
+/** One of the three Overview cards: compact, the whole card opens its popup. */
 function LeadCard({ title, hint, icon, tone, value, onOpen }: {
   title: string; hint: string; icon: ReactNode; tone: string; value: number; onOpen: () => void;
 }) {
@@ -55,16 +57,20 @@ function LeadCard({ title, hint, icon, tone, value, onOpen }: {
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={`${title}: ${formatNumber(value)}. Open the list.`}
-      className="group flex h-full w-full cursor-pointer flex-col rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className={clsx(
+        cardClass,
+        "group flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left",
+        "transition-[transform,box-shadow,border-color] duration-200 ease-soft hover:-translate-y-px hover:border-ink-300 hover:shadow-card-hover active:translate-y-0",
+        focusRing,
+      )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className={clsx("rounded-lg p-2.5 ring-1", tone)}>{icon}</div>
-        <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-500" />
-      </div>
-      <div className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">{formatNumber(value)}</div>
-      <div className="mt-1 text-sm font-medium text-slate-800">{title}</div>
-      <div className="text-xs text-slate-500">{hint}</div>
-      <div className="mt-4 text-xs font-medium text-indigo-600 opacity-80 transition group-hover:opacity-100">View records</div>
+      <span className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-control ring-1 ring-inset", tone)}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium text-ink-600">{title}</span>
+        <span className="tabular block text-2xl font-semibold leading-8 tracking-tight text-ink-900">{formatNumber(value)}</span>
+        <span className="block truncate text-xs text-ink-500">{hint}</span>
+      </span>
+      <ArrowRight className="h-4 w-4 shrink-0 text-ink-300 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:text-brand-500" />
     </button>
   );
 }
@@ -100,11 +106,11 @@ function FilterMenu({ value, onApply, options }: {
         aria-expanded={open}
         aria-haspopup="true"
         icon={<Filter className="h-4 w-4" />}
-        className={clsx(active > 0 && "border-indigo-300 text-indigo-700")}
+        className={clsx(active > 0 && "border-brand-300 text-brand-700")}
       >
         Filter
         {active > 0 && (
-          <span className="ml-1 rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{active}</span>
+          <span className="ml-1 rounded-full bg-brand-600 px-1.5 text-xs font-semibold text-white">{active}</span>
         )}
       </Button>
 
@@ -112,11 +118,11 @@ function FilterMenu({ value, onApply, options }: {
         <div
           role="dialog"
           aria-label="Overview filters"
-          className="anim-pop fixed inset-x-4 top-20 z-40 rounded-xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="anim-pop fixed inset-x-4 top-20 z-40 rounded-card border border-ink-200 bg-white shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
         >
-          <div className="border-b border-slate-100 px-4 py-3">
-            <p className="text-sm font-semibold text-slate-900">Filter the Overview</p>
-            <p className="text-xs text-slate-500">Applies to the three cards, their lists and the priority chart.</p>
+          <div className="border-b border-ink-100 px-4 py-3">
+            <p className="text-sm font-semibold text-ink-900">Filter the Overview</p>
+            <p className="text-xs text-ink-500">Applies to the three cards, their lists and the priority chart.</p>
           </div>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto px-4 py-3">
             <Field label="Business category">
@@ -171,7 +177,7 @@ function FilterMenu({ value, onApply, options }: {
               )}
             </Field>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-t border-ink-100 px-4 py-3">
             <Button variant="ghost" size="sm" onClick={() => setDraft(NO_FILTERS)}>Clear</Button>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setOpen(false)}>Cancel</Button>
@@ -205,12 +211,12 @@ function ActiveFilters({ value, onChange }: { value: OverviewFilters; onChange: 
   return (
     <div className="-mt-3 mb-5 flex flex-wrap items-center gap-2 sm:justify-end" aria-label="Active filters">
       {chips.map((c) => (
-        <span key={c.key} className="anim-fade inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 py-1 pl-3 pr-1 text-xs text-indigo-900">
-          <span className="truncate"><span className="text-indigo-700/80">{c.label}:</span> <span className="font-medium">{c.text}</span></span>
+        <span key={c.key} className="anim-fade inline-flex max-w-full items-center gap-1 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-1 text-xs text-brand-900">
+          <span className="truncate"><span className="text-brand-700/80">{c.label}:</span> <span className="font-medium">{c.text}</span></span>
           <button
             type="button"
             onClick={() => onChange({ ...value, [c.key]: "" })}
-            className="shrink-0 rounded-full p-0.5 text-indigo-400 transition hover:bg-indigo-100 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="shrink-0 rounded-full p-0.5 text-brand-400 transition hover:bg-brand-100 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             aria-label={`Remove ${c.label} filter`}
           >
             <X className="h-3.5 w-3.5" />
@@ -221,7 +227,7 @@ function ActiveFilters({ value, onChange }: { value: OverviewFilters; onChange: 
         <button
           type="button"
           onClick={() => onChange(NO_FILTERS)}
-          className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 hover:underline"
+          className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 hover:underline"
         >
           <RotateCcw className="h-3 w-3" /> Reset all
         </button>
@@ -275,8 +281,8 @@ function PriorityList({ priority, filters }: { priority: Priority | "ALL"; filte
 function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <span className="text-slate-500">{label}</span>
-      <span className="text-right font-medium text-slate-800">{value}</span>
+      <span className="text-ink-500">{label}</span>
+      <span className="text-right font-medium text-ink-800">{value}</span>
     </div>
   );
 }
@@ -334,8 +340,8 @@ export default function Overview() {
       {header}
       <ActiveFilters value={filters} onChange={setFilters} />
 
-      <div className={clsx("grid grid-cols-1 gap-4 sm:grid-cols-3 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
-        {!t ? CARDS.map((c) => <Skeleton key={c.key} className="h-[190px] rounded-xl" />) : CARDS.map((c) => (
+      <div className={clsx("grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
+        {!t ? CARDS.map((c) => <Skeleton key={c.key} className="h-[88px] rounded-card" />) : CARDS.map((c) => (
           <LeadCard key={c.key} title={c.title} hint={c.hint} icon={c.icon} tone={c.tone} value={c.count(t)} onOpen={() => setOpenCard(c.key)} />
         ))}
       </div>
@@ -347,7 +353,7 @@ export default function Overview() {
         size="xl"
         // The live count (it follows the search) is shown at the top of the list itself.
         description={card && (
-          <>{card.hint}{filtered && <span className="text-indigo-600"> · {filterSummary(filters)}</span>}</>
+          <>{card.hint}{filtered && <span className="text-brand-600"> · {filterSummary(filters)}</span>}</>
         )}
       >
         {/* key: a fresh list (filters, search, page) each time a popup opens with other filters */}
@@ -363,7 +369,7 @@ export default function Overview() {
               type="button"
               onClick={() => setOpenPriority("ALL")}
               aria-haspopup="dialog"
-              className="text-xs font-medium text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="text-xs font-medium text-brand-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
               View all {formatNumber(priorityTotal)}
             </button>
@@ -373,6 +379,7 @@ export default function Overview() {
             <div className={clsx("space-y-1 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
               {PRIORITIES.map(p => {
                 const n = d.leads_by_priority[p] ?? 0;
+                const share = priorityTotal ? Math.round((n / priorityTotal) * 100) : 0;
                 return (
                   <button
                     key={p}
@@ -380,25 +387,29 @@ export default function Overview() {
                     onClick={() => setOpenPriority(p)}
                     aria-haspopup="dialog"
                     aria-label={`${humanize(p)} priority: ${formatNumber(n)} leads. Open the list.`}
-                    className="group block w-full cursor-pointer rounded-lg px-2 py-2 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    className={clsx("group block w-full cursor-pointer rounded-control px-2.5 py-2 text-left transition-colors duration-150 hover:bg-ink-50 active:bg-ink-100", focusRing)}
                   >
-                    <div className="mb-1 flex items-center justify-between text-sm">
-                      <span className="font-medium text-slate-700 group-hover:text-indigo-700">{humanize(p)}</span>
-                      <span className="flex items-center gap-1 text-slate-500">
-                        {formatNumber(n)}
-                        <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-500" />
+                    <div className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
+                      <span className="flex items-center gap-2 font-medium text-ink-700 group-hover:text-brand-600">
+                        <span className={clsx("h-2 w-2 rounded-full", PRIORITY_COLORS[p])} />
+                        {humanize(p)}
+                      </span>
+                      <span className="tabular flex items-center gap-2 text-ink-500">
+                        <span className="font-semibold text-ink-800">{formatNumber(n)}</span>
+                        <span className="w-9 text-right text-xs">{share}%</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-ink-300 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:text-brand-500" />
                       </span>
                     </div>
-                    <div className="h-2.5 rounded-full bg-slate-100">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
                       <div
-                        className={p === "HIGH" ? "h-2.5 rounded-full bg-emerald-500" : p === "MEDIUM" ? "h-2.5 rounded-full bg-amber-400" : "h-2.5 rounded-full bg-slate-400"}
+                        className={clsx("anim-bar h-full rounded-full transition-[width] duration-500 ease-soft", PRIORITY_COLORS[p])}
                         style={{ width: `${(n / priorityMax) * 100}%` }}
                       />
                     </div>
                   </button>
                 );
               })}
-              <p className="px-2 pt-2 text-xs text-slate-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
+              <p className="px-2.5 pt-2 text-xs text-ink-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
             </div>
           )}
         </Card>
@@ -413,7 +424,7 @@ export default function Overview() {
               {openPriority === "ALL"
                 ? `${formatNumber(priorityTotal)} leads across all priorities`
                 : `${formatNumber(d?.leads_by_priority[openPriority] ?? 0)} leads with ${humanize(openPriority).toLowerCase()} priority`}
-              {filtered && <span className="text-indigo-600"> · {filterSummary(filters)}</span>}
+              {filtered && <span className="text-brand-600"> · {filterSummary(filters)}</span>}
             </>
           )}
         >
@@ -422,7 +433,7 @@ export default function Overview() {
 
         <Card title="Run statistics">
           {!d ? <Skeleton className="h-24" /> : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-ink-100">
               <Row label="Businesses checked" value={formatNumber(d.totals.businesses_checked)} />
               <Row label="Total discovered" value={formatNumber(d.totals.total_discovered)} />
               <Row label="Total runs" value={formatNumber(d.executions.total)} />
@@ -434,15 +445,15 @@ export default function Overview() {
           )}
         </Card>
 
-        <Card title="Latest run" className="lg:col-span-2" action={<Link to="/executions" className="text-xs font-medium text-indigo-600 hover:underline">All runs</Link>}>
+        <Card title="Latest run" className="lg:col-span-2" action={<Link to="/executions" className="text-xs font-medium text-brand-600 hover:underline">All runs</Link>}>
           {!d ? <Skeleton className="h-32" /> : !latest ? (
-            <p className="text-sm text-slate-500">No runs yet. Add a search on the Search Configuration page, then press Run now.</p>
+            <p className="text-sm text-ink-500">No runs yet. Add a search on the Search Configuration page, then press Run now.</p>
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <ExecutionBadge value={latest.execution_status} />
-                <span className="text-sm font-medium text-slate-800">{latest.category || "—"}</span>
-                <span className="text-sm text-slate-500">· {latest.location || "—"}</span>
+                <span className="text-sm font-medium text-ink-800">{latest.category || "—"}</span>
+                <span className="text-sm text-ink-500">· {latest.location || "—"}</span>
               </div>
               <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
                 <Row label="Started" value={formatDate(latest.execution_start)} />
@@ -454,21 +465,21 @@ export default function Overview() {
                 <Row label="Duplicates skipped" value={formatNumber(latest.duplicates_skipped)} />
                 <Row label="Failed records" value={formatNumber(latest.failed_records)} />
               </div>
-              {latest.error_message && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{latest.error_message}</p>}
+              {latest.error_message && <p className="rounded-control bg-danger-50 px-3 py-2 text-sm text-danger-700 ring-1 ring-inset ring-danger-200">{latest.error_message}</p>}
             </div>
           )}
         </Card>
 
-        <Card title="Automation" action={<Link to="/settings" className="text-xs font-medium text-indigo-600 hover:underline">Settings</Link>}>
+        <Card title="Automation" action={<Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Settings</Link>}>
           {!auto ? <Skeleton className="h-32" /> : (
             <div className="space-y-3">
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-ink-100">
                 <Row label="Status" value={auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>} />
                 <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
                 <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
                 <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : "None"} />
               </div>
-              {auto.job_in_progress?.note && <p className="text-xs text-amber-700">{auto.job_in_progress.note}</p>}
+              {auto.job_in_progress?.note && <p className="text-xs text-warning-700">{auto.job_in_progress.note}</p>}
               <Button variant="primary" className="w-full" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}>
                 Run now
               </Button>

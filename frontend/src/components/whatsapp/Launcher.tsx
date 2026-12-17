@@ -22,7 +22,7 @@ export function WhatsAppLauncher() {
         <div
           role="dialog"
           aria-label="WhatsApp chats"
-          className="fixed inset-x-0 bottom-0 z-40 flex h-[85vh] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-6 sm:h-[600px] sm:w-[380px] sm:rounded-2xl"
+          className="fixed inset-x-0 bottom-0 z-40 flex h-[85vh] flex-col overflow-hidden rounded-t-2xl border border-ink-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-6 sm:h-[600px] sm:w-[380px] sm:rounded-2xl"
         >
           <div className="flex items-center justify-between bg-[#075E54] px-4 py-2 text-white">
             <span className="text-sm font-semibold">WhatsApp</span>
@@ -34,11 +34,11 @@ export function WhatsAppLauncher() {
       <button
         onClick={() => setOpen(o => !o)}
         aria-label={open ? "Close WhatsApp chats" : "Open WhatsApp chats"}
-        className="fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition hover:scale-105 hover:bg-[#1ebe5b]"
+        className="fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-pop transition hover:scale-105 hover:bg-[#1ebe5b]"
       >
         {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-7 w-7" />}
         {!open && unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold">{unread > 99 ? "99+" : unread}</span>
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-500 px-1 text-[11px] font-bold">{unread > 99 ? "99+" : unread}</span>
         )}
       </button>
     </>

@@ -89,10 +89,10 @@ export default function SettingsPage() {
             {!auto ? <Skeleton className="h-12" /> : (
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-ink-900">
                     Automation {auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>}
                   </div>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-500">
                     {auto.enabled
                       ? `Runs ${(SCHEDULE_LABELS[auto.schedule] ?? auto.schedule).toLowerCase()} and searches your enabled rows.`
                       : "Turn on to search for new businesses automatically."}
@@ -137,34 +137,34 @@ export default function SettingsPage() {
             {!auto || !s ? <Skeleton className="h-32" /> : (
               <dl className="space-y-3 text-sm">
                 <div>
-                  <dt className="text-slate-500">Credits used today</dt>
-                  <dd className="font-medium text-slate-800">{formatNumber(auto.credits_used_today)} of {formatNumber(s.daily_credit_budget)}</dd>
-                  <div className="mt-1.5 h-2 rounded-full bg-slate-100">
-                    <div className="h-2 rounded-full bg-indigo-500" style={{ width: `${Math.min(100, (auto.credits_used_today / Math.max(1, s.daily_credit_budget)) * 100)}%` }} />
+                  <dt className="text-ink-500">Credits used today</dt>
+                  <dd className="font-medium text-ink-800">{formatNumber(auto.credits_used_today)} of {formatNumber(s.daily_credit_budget)}</dd>
+                  <div className="mt-1.5 h-2 rounded-full bg-ink-100">
+                    <div className="h-2 rounded-full bg-brand-500" style={{ width: `${Math.min(100, (auto.credits_used_today / Math.max(1, s.daily_credit_budget)) * 100)}%` }} />
                   </div>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Job in progress</dt>
-                  <dd className="font-medium text-slate-800">
+                  <dt className="text-ink-500">Job in progress</dt>
+                  <dd className="font-medium text-ink-800">
                     {auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} businesses processed` : "None"}
                   </dd>
-                  {auto.job_in_progress?.note && <dd className="text-xs text-amber-700">{auto.job_in_progress.note}</dd>}
+                  {auto.job_in_progress?.note && <dd className="text-xs text-warning-700">{auto.job_in_progress.note}</dd>}
                 </div>
                 <div>
-                  <dt className="text-slate-500">Schedule trigger</dt>
-                  <dd className="font-medium text-slate-800">
+                  <dt className="text-ink-500">Schedule trigger</dt>
+                  <dd className="font-medium text-ink-800">
                     {!auto.enabled ? "None (automation is off)"
                       : auto.scheduled_triggers === 1 && auto.installed_schedule
                         ? <>Runs {(SCHEDULE_LABELS[auto.installed_schedule] ?? humanize(auto.installed_schedule)).toLowerCase()}</>
-                        : auto.scheduled_triggers === undefined ? "—" : <span className="text-amber-700">Not matching the schedule. Reload this page to repair it.</span>}
+                        : auto.scheduled_triggers === undefined ? "—" : <span className="text-warning-700">Not matching the schedule. Reload this page to repair it.</span>}
                   </dd>
                   {auto.enabled && auto.installed_schedule && auto.installed_schedule !== auto.schedule && (
-                    <dd className="text-xs text-amber-700">Saved schedule: {SCHEDULE_LABELS[auto.schedule] ?? auto.schedule}</dd>
+                    <dd className="text-xs text-warning-700">Saved schedule: {SCHEDULE_LABELS[auto.schedule] ?? auto.schedule}</dd>
                   )}
                 </div>
                 <div>
-                  <dt className="text-slate-500">Active triggers</dt>
-                  <dd className="font-medium text-slate-800">
+                  <dt className="text-ink-500">Active triggers</dt>
+                  <dd className="font-medium text-ink-800">
                     {auto.triggers.length ? <ul className="list-inside list-disc font-normal">{auto.triggers.map((t, i) => <li key={i}>{t}</li>)}</ul> : "None"}
                   </dd>
                 </div>
@@ -172,7 +172,7 @@ export default function SettingsPage() {
             )}
           </Card>
 
-          <div className="flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+          <div className="flex gap-3 rounded-card border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <p>Runs on Google's servers, so your computer can be off. Free limits: about 80 businesses per run, roughly 1,500 per day, and 3,000 Geoapify credits per day.</p>
           </div>

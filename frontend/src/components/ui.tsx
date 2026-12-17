@@ -1,10 +1,16 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, Inbox, Loader2, X } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Inbox, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "../lib/api";
 import { humanize } from "../lib/format";
+
+/*
+ * Shared building blocks of the Premium Classic design system. Colours, shadows,
+ * radii and motion come from the tokens in index.css; pages should use these
+ * components instead of styling similar elements on their own.
+ */
 
 /* ------------------------------ errors ------------------------------ */
 
@@ -19,29 +25,39 @@ export function showError(err: unknown) {
 
 /* ------------------------------ basics ------------------------------ */
 
+type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "danger-outline" | "success";
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "success";
+  variant?: ButtonVariant;
   size?: "sm" | "md";
   loading?: boolean;
   icon?: ReactNode;
 };
 
-export function buttonClass(variant: NonNullable<ButtonProps["variant"]> = "secondary", size: NonNullable<ButtonProps["size"]> = "md", className?: string) {
+/** Focus ring shared by every interactive control. */
+export const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60 focus-visible:ring-offset-1 focus-visible:ring-offset-white";
+
+export function buttonClass(variant: ButtonVariant = "secondary", size: NonNullable<ButtonProps["size"]> = "md", className?: string, iconOnly = false) {
   return clsx(
-    "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap",
-    size === "sm" ? "h-8 px-3 text-xs" : "h-10 px-4 text-sm",
-    variant === "primary" && "bg-indigo-600 text-white hover:bg-indigo-700",
-    variant === "secondary" && "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-    variant === "ghost" && "text-slate-600 hover:bg-slate-100",
-    variant === "danger" && "bg-red-600 text-white hover:bg-red-700",
-    variant === "success" && "bg-emerald-600 text-white hover:bg-emerald-700",
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium",
+    "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-soft active:scale-[0.97]",
+    "disabled:pointer-events-none disabled:opacity-55",
+    focusRing,
+    size === "sm" ? clsx("h-8 text-xs", iconOnly ? "w-8" : "px-3") : clsx("h-9 text-sm", iconOnly ? "w-9" : "px-3.5"),
+    variant === "primary" && "bg-brand-600 text-white shadow-card hover:bg-brand-700 active:bg-brand-800",
+    variant === "secondary" && "border border-ink-200 bg-white text-ink-700 shadow-card hover:border-ink-300 hover:bg-ink-50 hover:text-ink-900",
+    variant === "outline" && "border border-brand-200 bg-transparent text-brand-600 hover:border-brand-300 hover:bg-brand-50",
+    variant === "ghost" && "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+    variant === "danger" && "bg-danger-600 text-white shadow-card hover:bg-danger-700",
+    variant === "danger-outline" && "border border-danger-200 bg-white text-danger-600 shadow-card hover:border-danger-300 hover:bg-danger-50 hover:text-danger-700",
+    variant === "success" && "bg-success-600 text-white shadow-card hover:bg-success-700",
     className,
   );
 }
 
 export function Button({ variant = "secondary", size = "md", loading, icon, className, children, disabled, ...rest }: ButtonProps) {
+  const iconOnly = !children && Boolean(icon || loading);
   return (
-    <button {...rest} disabled={disabled || loading} className={buttonClass(variant, size, className)}>
+    <button {...rest} disabled={disabled || loading} className={buttonClass(variant, size, className, iconOnly)}>
       {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
       {children}
     </button>
@@ -50,7 +66,7 @@ export function Button({ variant = "secondary", size = "md", loading, icon, clas
 
 /** An external link that looks like a button (opens in a new tab). */
 export function ButtonLink({ href, variant = "secondary", size = "md", icon, className, children }: {
-  href: string; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: ReactNode; className?: string; children: ReactNode;
+  href: string; variant?: ButtonVariant; size?: ButtonProps["size"]; icon?: ReactNode; className?: string; children: ReactNode;
 }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className={buttonClass(variant, size, className)}>
@@ -60,31 +76,36 @@ export function ButtonLink({ href, variant = "secondary", size = "md", icon, cla
   );
 }
 
+/** Surface for a section: white, soft border, subtle shadow. */
+export const cardClass = "rounded-card border border-ink-200 bg-white shadow-card";
+
 export function Card({ title, action, className, children }: { title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section className={clsx("rounded-xl border border-slate-200 bg-white shadow-sm", className)}>
+    <section className={clsx(cardClass, className)}>
       {(title || action) && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+        <header className="flex min-h-12 items-center justify-between gap-3 border-b border-ink-100 px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold tracking-tight text-ink-800">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4">{children}</div>
     </section>
   );
 }
 
-export function Badge({ tone = "slate", children, className }: { tone?: "slate" | "green" | "amber" | "red" | "blue" | "indigo"; children: ReactNode; className?: string }) {
+type Tone = "slate" | "green" | "amber" | "red" | "blue" | "indigo";
+
+export function Badge({ tone = "slate", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
   return (
     <span
       className={clsx(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
-        tone === "slate" && "bg-slate-100 text-slate-700",
-        tone === "green" && "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
-        tone === "amber" && "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
-        tone === "red" && "bg-red-50 text-red-700 ring-1 ring-red-200",
-        tone === "blue" && "bg-sky-50 text-sky-700 ring-1 ring-sky-200",
-        tone === "indigo" && "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ring-1 ring-inset",
+        tone === "slate" && "bg-ink-100 text-ink-700 ring-ink-200",
+        tone === "green" && "bg-success-50 text-success-700 ring-success-200",
+        tone === "amber" && "bg-warning-50 text-warning-700 ring-warning-200",
+        tone === "red" && "bg-danger-50 text-danger-700 ring-danger-200",
+        tone === "blue" && "bg-info-50 text-info-700 ring-info-200",
+        tone === "indigo" && "bg-brand-50 text-brand-600 ring-brand-200",
         className,
       )}
     >
@@ -94,9 +115,9 @@ export function Badge({ tone = "slate", children, className }: { tone?: "slate" 
 }
 
 export function PriorityBadge({ value }: { value: string }) {
-  if (!value) return <span className="text-slate-400">—</span>;
+  if (!value) return <span className="text-ink-400">—</span>;
   const tone = value === "HIGH" ? "green" : value === "MEDIUM" ? "amber" : "slate";
-  return <Badge tone={tone}>{value}</Badge>;
+  return <Badge tone={tone}>{humanize(value)}</Badge>;
 }
 
 export function ExecutionBadge({ value }: { value: string }) {
@@ -119,28 +140,41 @@ export function StatusBadge({ value }: { value: string }) {
 
 /* ------------------------------ form controls ------------------------------ */
 
-const fieldClass =
-  "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-50";
+/** Text inputs, selects and text areas share this look. */
+export const fieldClass = clsx(
+  "w-full rounded-control border border-ink-200 bg-white px-3 text-sm text-ink-800 shadow-[inset_0_1px_1px_rgb(31_29_26/0.03)]",
+  "placeholder:text-ink-400 transition-[border-color,box-shadow] duration-150",
+  "hover:border-ink-300 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15",
+  "disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-500",
+  "aria-[invalid=true]:border-danger-400 aria-[invalid=true]:focus:ring-danger-500/15",
+);
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={clsx(fieldClass, className)} />;
+  return <input {...rest} className={clsx(fieldClass, "h-9", className)} />;
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...rest} className={clsx(fieldClass, "pr-8", className)}>
+    <select {...rest} className={clsx(fieldClass, "select-chevron h-9 cursor-pointer appearance-none pr-9", className)}>
       {children}
     </select>
   );
 }
 
-export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: (id: string) => ReactNode }) {
+export function Field({ label, hint, error, hideLabel, children }: {
+  label: string; hint?: ReactNode; error?: string;
+  /** The label is still read by screen readers (use when a heading already names the field). */
+  hideLabel?: boolean;
+  children: (id: string) => ReactNode;
+}) {
   const id = useId();
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label}</label>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "block text-[13px] font-medium text-ink-700"}>{label}</label>
       {children(id)}
-      {error ? <p className="text-xs text-red-600">{error}</p> : hint ? <p className="text-xs text-slate-500">{hint}</p> : null}
+      {error
+        ? <p className="anim-fade flex items-start gap-1 text-xs text-danger-600"><AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />{error}</p>
+        : hint ? <p className="text-xs leading-relaxed text-ink-500">{hint}</p> : null}
     </div>
   );
 }
@@ -155,11 +189,12 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
       disabled={disabled}
       onClick={(e) => { e.stopPropagation(); onChange(!checked); }}
       className={clsx(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-60",
-        checked ? "bg-indigo-600" : "bg-slate-300",
+        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-soft disabled:cursor-not-allowed disabled:opacity-55",
+        focusRing,
+        checked ? "bg-brand-600" : "bg-ink-300",
       )}
     >
-      <span className={clsx("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-5" : "translate-x-0.5")} />
+      <span className={clsx("inline-block h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-200 ease-soft", checked ? "translate-x-5" : "translate-x-0.5")} />
     </button>
   );
 }
@@ -191,38 +226,65 @@ function useEscape(open: boolean, onClose: () => void) {
   }, [open]);
 }
 
+const EXIT_MS = 150;
+
+/**
+ * Keeps an overlay on screen for its closing animation. While closing it shows
+ * what it showed last (the page may already have cleared the data).
+ */
+function usePresence<T>(open: boolean, content: T) {
+  const [closing, setClosing] = useState(false);
+  const wasOpen = useRef(open);
+  const last = useRef(content);
+  if (open) last.current = content;
+  useEffect(() => {
+    if (open) { wasOpen.current = true; setClosing(false); return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    setClosing(true);
+    const t = setTimeout(() => setClosing(false), EXIT_MS);
+    return () => clearTimeout(t);
+  }, [open]);
+  return { visible: open || closing, closing: !open && closing, content: open ? content : last.current };
+}
+
+const closeButton = clsx("rounded-control p-1.5 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700", focusRing);
+
 export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode;
   /** xl: a wide popup for lists (full screen on phones). */
   size?: "sm" | "md" | "lg" | "xl";
 }) {
   useEscape(open, onClose);
-  if (!open) return null;
+  const p = usePresence(open, { title, description, children, footer });
+  if (!p.visible) return null;
+  const { content: c, closing } = p;
   const xl = size === "xl";
   return createPortal(
-    <div className={clsx("fixed inset-0 z-50 flex items-center justify-center", xl ? "sm:p-4" : "p-4")}>
-      <div className="anim-fade absolute inset-0 bg-slate-900/40" onClick={onClose} />
+    <div className={clsx("fixed inset-0 z-50 flex items-center justify-center", xl ? "sm:p-4" : "p-4", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
+      <div className={clsx("absolute inset-0 bg-ink-900/45", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={c.title}
         className={clsx(
-          "anim-pop relative flex w-full flex-col bg-white shadow-xl",
-          xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-xl" : "max-h-[90vh] rounded-xl",
+          "relative flex w-full flex-col overflow-hidden border border-ink-200 bg-white shadow-pop",
+          closing ? "anim-pop-out" : "anim-pop",
+          xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-card" : "max-h-[90vh] rounded-card",
           size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : size === "md" ? "max-w-lg" : "",
         )}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <header className="flex items-start justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-            {description && <div className="mt-0.5 text-sm text-slate-500">{description}</div>}
+            <h2 className="text-base font-semibold tracking-tight text-ink-900">{c.title}</h2>
+            {c.description && <div className="mt-0.5 text-[13px] text-ink-500">{c.description}</div>}
           </div>
-          <button onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
-            <X className="h-5 w-5" />
+          <button onClick={onClose} className={closeButton} aria-label="Close">
+            <X className="h-4.5 w-4.5" />
           </button>
         </header>
-        <div className={clsx("overflow-y-auto px-5 py-4", xl && "flex-1 bg-slate-50")}>{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</footer>}
+        <div className={clsx("overflow-y-auto overscroll-contain px-5 py-4", xl && "flex-1 bg-ink-50")}>{c.children}</div>
+        {c.footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-ink-100 bg-ink-50/60 px-5 py-3">{c.footer}</footer>}
       </div>
     </div>,
     document.body,
@@ -233,23 +295,28 @@ export function Drawer({ open, onClose, title, children, side = "right", width =
   open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; side?: "left" | "right"; width?: string;
 }) {
   useEscape(open, onClose);
-  if (!open) return null;
+  const p = usePresence(open, { title, children });
+  if (!p.visible) return null;
+  const { content: c, closing } = p;
+  const slide = side === "right"
+    ? (closing ? "anim-slide-right-out" : "anim-slide-right")
+    : (closing ? "anim-slide-left-out" : "anim-slide-left");
   return createPortal(
-    <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
+    <div className={clsx("fixed inset-0 z-50", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
+      <div className={clsx("absolute inset-0 bg-ink-900/45", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === "string" ? title : undefined}
-        className={clsx("absolute top-0 flex h-full w-full flex-col bg-white shadow-xl", width, side === "right" ? "right-0" : "left-0")}
+        aria-label={typeof c.title === "string" ? c.title : undefined}
+        className={clsx("absolute top-0 flex h-full w-full flex-col bg-white shadow-pop", slide, width, side === "right" ? "right-0 border-l border-ink-200" : "left-0 border-r border-ink-200")}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="min-w-0 text-base font-semibold text-slate-900">{title}</div>
-          <button onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
-            <X className="h-5 w-5" />
+        <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
+          <div className="min-w-0 text-base font-semibold tracking-tight text-ink-900">{c.title}</div>
+          <button onClick={onClose} className={closeButton} aria-label="Close">
+            <X className="h-4.5 w-4.5" />
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain">{c.children}</div>
       </aside>
     </div>,
     document.body,
@@ -271,7 +338,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
         <Button variant={danger ? "danger" : "primary"} onClick={onConfirm} loading={loading}>{confirmLabel}</Button>
       </>}
     >
-      <div className="text-sm text-slate-600">{message}</div>
+      <div className="text-sm leading-relaxed text-ink-600">{message}</div>
     </Dialog>
   );
 }
@@ -279,23 +346,23 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
 /* ------------------------------ states ------------------------------ */
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={clsx("animate-pulse rounded-md bg-slate-200/70", className)} />;
+  return <div className={clsx("skeleton rounded-control", className)} />;
 }
 
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="space-y-3 p-5">
-      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}
+    <div className="space-y-2.5 p-4">
+      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}
     </div>
   );
 }
 
 export function EmptyState({ title, message, action, icon }: { title: string; message?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-3 rounded-full bg-slate-100 p-3 text-slate-400">{icon ?? <Inbox className="h-6 w-6" />}</div>
-      <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-      {message && <p className="mt-1 max-w-sm text-sm text-slate-500">{message}</p>}
+    <div className="anim-fade flex flex-col items-center justify-center px-6 py-12 text-center">
+      <div className="mb-3 rounded-full bg-ink-100 p-2.5 text-ink-400 ring-1 ring-ink-200">{icon ?? <Inbox className="h-5 w-5" />}</div>
+      <h3 className="text-sm font-semibold text-ink-800">{title}</h3>
+      {message && <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-ink-500">{message}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -307,6 +374,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     <EmptyState
       title="Could not load data"
       message={message}
+      icon={<AlertCircle className="h-5 w-5 text-danger-500" />}
       action={onRetry && <Button onClick={onRetry}>Try again</Button>}
     />
   );
@@ -317,11 +385,11 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-600">
-      <span>Showing {from}–{to} of {total}</span>
+    <div className="flex items-center justify-between gap-3 border-t border-ink-100 px-4 py-2.5 text-[13px] text-ink-600">
+      <span className="tabular">Showing {from}–{to} of {total}</span>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => onPage(page - 1)} icon={<ChevronLeft className="h-4 w-4" />} aria-label="Previous page" />
-        <span className="text-xs">Page {page} of {pages}</span>
+        <span className="tabular text-xs">Page {page} of {pages}</span>
         <Button size="sm" variant="secondary" disabled={page >= pages} onClick={() => onPage(page + 1)} icon={<ChevronRight className="h-4 w-4" />} aria-label="Next page" />
       </div>
     </div>
@@ -330,12 +398,12 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-        {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-semibold leading-7 tracking-tight text-ink-900">{title}</h1>
+        {description && <p className="mt-1 text-sm text-ink-500">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -344,7 +412,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function ExtLink({ href, children, className }: { href?: string; children: ReactNode; className?: string }) {
   if (!href) return <>{children}</>;
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={clsx("text-indigo-600 hover:underline", className)}>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={clsx("text-brand-600 underline-offset-2 hover:text-brand-500 hover:underline", className)}>
       {children}
     </a>
   );

@@ -1,15 +1,143 @@
 @import "tailwindcss";
 
+/*
+ * Premium Classic design system: every colour, shadow, radius and timing used in
+ * the app comes from these tokens. Change a value here to restyle the whole app.
+ *   brand   deep navy (primary) to muted slate blue (500): actions, links, focus, selection
+ *   ink     warm neutrals: ivory page (50), warm-grey borders (200), charcoal text (800)
+ *   success / warning / danger / info: muted status colours
+ */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Malayalam", sans-serif;
+
+  --color-brand-50: #f3f5fa;
+  --color-brand-100: #e5eaf3;
+  --color-brand-200: #c9d2e3;
+  --color-brand-300: #9eadc9;
+  --color-brand-400: #6a7fa8;
+  --color-brand-500: #3a5383;
+  --color-brand-600: #1f3358;
+  --color-brand-700: #182a4a;
+  --color-brand-800: #13213b;
+  --color-brand-900: #0d172b;
+
+  --color-ink-50: #faf8f4;
+  --color-ink-100: #f3f0ea;
+  --color-ink-200: #e7e3db;
+  --color-ink-300: #d4cfc5;
+  --color-ink-400: #a8a297;
+  --color-ink-500: #7a7469;
+  --color-ink-600: #5c574f;
+  --color-ink-700: #45413b;
+  --color-ink-800: #2f2c28;
+  --color-ink-900: #1f1d1a;
+
+  --color-success-50: #eef7f2;
+  --color-success-100: #d6ede0;
+  --color-success-200: #b0dbc3;
+  --color-success-300: #80c19f;
+  --color-success-400: #52a37b;
+  --color-success-500: #368a62;
+  --color-success-600: #2a724f;
+  --color-success-700: #235c41;
+  --color-success-800: #1d4a35;
+  --color-success-900: #173c2b;
+
+  --color-warning-50: #fdf7ec;
+  --color-warning-100: #f9ebcf;
+  --color-warning-200: #f2d69e;
+  --color-warning-300: #e8bb68;
+  --color-warning-400: #dba043;
+  --color-warning-500: #c5862b;
+  --color-warning-600: #a66b21;
+  --color-warning-700: #85531d;
+  --color-warning-800: #6b431c;
+  --color-warning-900: #58381a;
+
+  --color-danger-50: #fbf1f0;
+  --color-danger-100: #f6dedb;
+  --color-danger-200: #ecbdb8;
+  --color-danger-300: #df948d;
+  --color-danger-400: #cd6b63;
+  --color-danger-500: #b84d45;
+  --color-danger-600: #a03d36;
+  --color-danger-700: #84322d;
+  --color-danger-800: #6c2b27;
+  --color-danger-900: #5a2623;
+
+  --color-info-50: #eff5f9;
+  --color-info-100: #dbe8f1;
+  --color-info-200: #b9d2e3;
+  --color-info-300: #8fb5cf;
+  --color-info-400: #6496b8;
+  --color-info-500: #477b9f;
+  --color-info-600: #386385;
+  --color-info-700: #2f516c;
+  --color-info-800: #29445a;
+  --color-info-900: #24394b;
+
+  /* Surfaces */
+  --shadow-card: 0 1px 2px rgb(31 29 26 / 0.04), 0 1px 3px rgb(31 29 26 / 0.05);
+  --shadow-card-hover: 0 2px 4px rgb(31 29 26 / 0.05), 0 8px 20px -6px rgb(31 29 26 / 0.12);
+  --shadow-pop: 0 4px 6px -2px rgb(31 29 26 / 0.06), 0 18px 40px -12px rgb(31 29 26 / 0.22);
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+
+  /* Motion */
+  --ease-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 html, body, #root { height: 100%; }
-body { @apply text-slate-800 antialiased; }
+body {
+  @apply bg-ink-50 text-ink-800 antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+::selection { @apply bg-brand-100 text-brand-800; }
 
-/* Popup open animation (respects reduced motion). */
+/* Dropdown arrow for <Select> (the native one differs per browser). */
+.select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237a7469' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 1rem;
+}
+
+/* Numbers line up in tables and cards. */
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* ------------------------------ animations ------------------------------ */
 @keyframes anim-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes anim-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
-.anim-fade { animation: anim-fade 150ms ease-out; }
-.anim-pop { animation: anim-pop 180ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .anim-fade, .anim-pop { animation: none; } }
+@keyframes anim-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes anim-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes anim-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes anim-page { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes anim-slide-left { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes anim-slide-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes anim-slide-left-out { to { transform: translateX(-100%); } }
+@keyframes anim-slide-right-out { to { transform: translateX(100%); } }
+@keyframes anim-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes anim-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+.anim-fade { animation: anim-fade 160ms var(--ease-soft) both; }
+.anim-fade-out { animation: anim-fade-out 150ms ease-in both; }
+.anim-pop { animation: anim-pop 200ms var(--ease-soft) both; }
+.anim-pop-out { animation: anim-pop-out 150ms ease-in both; }
+.anim-page { animation: anim-page 240ms var(--ease-soft) both; }
+.anim-slide-left { animation: anim-slide-left 220ms var(--ease-soft) both; }
+.anim-slide-right { animation: anim-slide-right 220ms var(--ease-soft) both; }
+.anim-slide-left-out { animation: anim-slide-left-out 160ms ease-in both; }
+.anim-slide-right-out { animation: anim-slide-right-out 160ms ease-in both; }
+.anim-bar { transform-origin: left; animation: anim-bar 500ms var(--ease-soft) both; }
+.skeleton {
+  background: linear-gradient(90deg, var(--color-ink-100) 25%, var(--color-ink-200) 37%, var(--color-ink-100) 63%);
+  background-size: 400% 100%;
+  animation: anim-shimmer 1.4s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

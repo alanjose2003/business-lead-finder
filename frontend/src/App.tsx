@@ -51,7 +51,14 @@ export default function App() {
           </Routes>
         </AuthProvider>
       </BrowserRouter>
-      <Toaster position="top-right" richColors closeButton />
+      <Toaster
+        position="top-right"
+        closeButton
+        toastOptions={{
+          // Matches the design tokens (index.css): white surface, warm border, Inter.
+          style: { fontFamily: "var(--font-sans)", borderRadius: "var(--radius-card)", border: "1px solid var(--color-ink-200)", boxShadow: "var(--shadow-pop)", color: "var(--color-ink-800)" },
+        }}
+      />
     </QueryClientProvider>
   );
 }

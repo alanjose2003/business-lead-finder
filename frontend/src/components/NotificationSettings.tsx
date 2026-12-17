@@ -36,11 +36,11 @@ export default function NotificationSettings() {
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                {p.enabled ? <Bell className="h-4 w-4 text-indigo-600" /> : <BellOff className="h-4 w-4 text-slate-400" />}
+              <div className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+                {p.enabled ? <Bell className="h-4 w-4 text-brand-600" /> : <BellOff className="h-4 w-4 text-ink-400" />}
                 Follow-up alerts {p.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>}
               </div>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-ink-500">
                 {p.enabled
                   ? "On a lead's follow-up date you get a reminder for leads where you set the date."
                   : "Off: no new dashboard notifications or reminder emails. Follow-up dates and remarks are kept."}
@@ -49,7 +49,7 @@ export default function NotificationSettings() {
             <Switch checked={p.enabled} disabled={busy} onChange={(v) => save.mutate({ enabled: v })} label="Follow-up alerts" />
           </div>
 
-          <div className={p.enabled ? "divide-y divide-slate-100 rounded-lg border border-slate-200" : "divide-y divide-slate-100 rounded-lg border border-slate-200 opacity-60"}>
+          <div className={p.enabled ? "divide-y divide-ink-100 rounded-control border border-ink-200" : "divide-y divide-ink-100 rounded-control border border-ink-200 opacity-60"}>
             <Option
               title="Dashboard notifications"
               text="Show due and overdue follow-ups under the bell at the top of the dashboard."
@@ -59,14 +59,14 @@ export default function NotificationSettings() {
             />
             <Option
               title="Email notifications"
-              text={<>Send one reminder email per follow-up date to <span className="font-medium text-slate-700 [overflow-wrap:anywhere]">{p.recipient}</span>.</>}
+              text={<>Send one reminder email per follow-up date to <span className="font-medium text-ink-700 [overflow-wrap:anywhere]">{p.recipient}</span>.</>}
               checked={p.email}
               disabled={busy || !p.enabled}
               onChange={(v) => save.mutate({ email: v })}
             />
           </div>
 
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-500">
             Reminders are sent to the email you sign in with. Leads whose reminder was turned off on their own stay off when you turn alerts on here.
           </p>
         </div>
@@ -81,8 +81,8 @@ function Option({ title, text, checked, disabled, onChange }: {
   return (
     <div className="flex items-start justify-between gap-4 p-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-800">{title}</p>
-        <p className="mt-0.5 text-xs text-slate-500">{text}</p>
+        <p className="text-sm font-medium text-ink-800">{title}</p>
+        <p className="mt-0.5 text-xs text-ink-500">{text}</p>
       </div>
       <Switch checked={checked} disabled={disabled} onChange={onChange} label={title} />
     </div>

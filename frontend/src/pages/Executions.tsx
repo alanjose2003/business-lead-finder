@@ -51,7 +51,7 @@ export default function Executions() {
             onClick={() => setConfirming(true)}
             disabled={!hasRows || clear.isPending}
             icon={<Trash2 className="h-4 w-4" />}
-            className="text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            variant="danger-outline"
           >
             Clear
           </Button>
@@ -70,14 +70,14 @@ export default function Executions() {
           Leads, review items, searches and settings are <b>not</b> changed. This cannot be undone.
         </>}
       />
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
           <EmptyState title="No runs yet" message="Runs appear here once automation is on or you press Run now." />
         ) : (
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
                     <th className="w-8 px-2 py-3" />
                     <th className="px-3 py-3 font-medium">Started</th>
@@ -88,26 +88,26 @@ export default function Executions() {
                     <th className="px-3 py-3 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ink-100">
                   {q.data.map(e => {
                     const isOpen = open === e.execution_id;
                     return (
                       <Fragment key={e.execution_id}>
-                        <tr onClick={() => setOpen(isOpen ? null : e.execution_id)} className="cursor-pointer hover:bg-slate-50">
-                          <td className="px-2 py-3 text-slate-400">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
-                          <td className="whitespace-nowrap px-3 py-3 text-slate-700">{formatDate(e.execution_start)}</td>
-                          <td className="whitespace-nowrap px-3 py-3 text-slate-500">{formatDate(e.execution_end)}</td>
-                          <td className="max-w-40 truncate px-3 py-3 text-slate-800">{e.category || "—"}</td>
-                          <td className="max-w-48 truncate px-3 py-3 text-slate-600">{e.location || "—"}</td>
+                        <tr onClick={() => setOpen(isOpen ? null : e.execution_id)} className="cursor-pointer hover:bg-ink-50">
+                          <td className="px-2 py-3 text-ink-400">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-ink-700">{formatDate(e.execution_start)}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-ink-500">{formatDate(e.execution_end)}</td>
+                          <td className="max-w-40 truncate px-3 py-3 text-ink-800">{e.category || "—"}</td>
+                          <td className="max-w-48 truncate px-3 py-3 text-ink-600">{e.location || "—"}</td>
                           {NUMBER_COLUMNS.map(([key]) => (
-                            <td key={key} className={"px-3 py-3 text-right " + (key === "failed_records" && Number(e[key]) > 0 ? "text-red-600" : "text-slate-700")}>
+                            <td key={key} className={"px-3 py-3 text-right " + (key === "failed_records" && Number(e[key]) > 0 ? "text-danger-600" : "text-ink-700")}>
                               {formatNumber(Number(e[key]))}
                             </td>
                           ))}
                           <td className="px-3 py-3"><ExecutionBadge value={e.execution_status} /></td>
                         </tr>
                         {isOpen && (
-                          <tr className="bg-slate-50/70">
+                          <tr className="bg-ink-50/70">
                             <td />
                             <td colSpan={NUMBER_COLUMNS.length + 5} className="px-3 py-3"><RunDetails e={e} /></td>
                           </tr>
@@ -119,20 +119,20 @@ export default function Executions() {
               </table>
             </div>
 
-            <ul className="divide-y divide-slate-100 lg:hidden">
+            <ul className="divide-y divide-ink-100 lg:hidden">
               {q.data.map(e => {
                 const isOpen = open === e.execution_id;
                 return (
                   <li key={e.execution_id}>
-                    <button onClick={() => setOpen(isOpen ? null : e.execution_id)} className="w-full px-4 py-3 text-left hover:bg-slate-50">
+                    <button onClick={() => setOpen(isOpen ? null : e.execution_id)} className="w-full px-4 py-3 text-left hover:bg-ink-50">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-medium text-slate-900">{e.category || "—"}</div>
-                          <div className="text-xs text-slate-500">{e.location}</div>
+                          <div className="font-medium text-ink-900">{e.category || "—"}</div>
+                          <div className="text-xs text-ink-500">{e.location}</div>
                         </div>
                         <ExecutionBadge value={e.execution_status} />
                       </div>
-                      <div className="mt-1 text-xs text-slate-500">
+                      <div className="mt-1 text-xs text-ink-500">
                         {formatDate(e.execution_start)} · {formatNumber(e.total_processed)} processed · {formatNumber(e.new_leads_inserted)} new leads
                       </div>
                     </button>
@@ -152,23 +152,23 @@ function RunDetails({ e }: { e: ExecutionLog }) {
   return (
     <div className="space-y-2 text-sm">
       <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
-        <span className="text-slate-500">Discovered</span><span>{formatNumber(e.total_discovered)}</span>
-        <span className="text-slate-500">No website</span><span>{formatNumber(e.no_website_found)}</span>
+        <span className="text-ink-500">Discovered</span><span>{formatNumber(e.total_discovered)}</span>
+        <span className="text-ink-500">No website</span><span>{formatNumber(e.no_website_found)}</span>
         {NUMBER_COLUMNS.map(([key, label]) => (
-          <Fragment key={key}><span className="text-slate-500">{label}</span><span>{formatNumber(Number(e[key]))}</span></Fragment>
+          <Fragment key={key}><span className="text-ink-500">{label}</span><span>{formatNumber(Number(e[key]))}</span></Fragment>
         ))}
-        <span className="text-slate-500">Run ID</span><span className="font-mono text-xs">{e.execution_id}</span>
-        <span className="text-slate-500">Search ID</span><span className="font-mono text-xs">{e.config_id || "—"}</span>
+        <span className="text-ink-500">Run ID</span><span className="font-mono text-xs">{e.execution_id}</span>
+        <span className="text-ink-500">Search ID</span><span className="font-mono text-xs">{e.config_id || "—"}</span>
       </div>
       {e.category_breakdown && (
         <div>
-          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Results per business type</div>
-          <pre className="whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 font-sans text-xs leading-5 text-slate-700">{e.category_breakdown}</pre>
+          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">Results per business type</div>
+          <pre className="whitespace-pre-wrap rounded-control bg-ink-50 px-3 py-2 font-sans text-xs leading-5 text-ink-700">{e.category_breakdown}</pre>
         </div>
       )}
       {e.error_message
-        ? <p className="whitespace-pre-wrap rounded-lg bg-red-50 px-3 py-2 text-red-700">{e.error_message}</p>
-        : <p className="text-slate-500">No errors.</p>}
+        ? <p className="whitespace-pre-wrap rounded-control bg-danger-50 px-3 py-2 text-danger-700">{e.error_message}</p>
+        : <p className="text-ink-500">No errors.</p>}
     </div>
   );
 }

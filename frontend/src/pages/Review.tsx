@@ -105,13 +105,13 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
   };
 
   const Notes = ({ item }: { item: ReviewItem }) => {
-    if (!item.verification_notes) return <span className="text-slate-400">—</span>;
+    if (!item.verification_notes) return <span className="text-ink-400">—</span>;
     const open = expanded === item.business_id;
     return (
       <button
         onClick={() => setExpanded(open ? null : item.business_id)}
         title={open ? undefined : item.verification_notes}
-        className={open ? "whitespace-pre-wrap text-left text-slate-600" : "line-clamp-2 text-left text-slate-600"}
+        className={open ? "whitespace-pre-wrap text-left text-ink-600" : "line-clamp-2 text-left text-ink-600"}
       >
         {item.verification_notes}
       </button>
@@ -123,13 +123,13 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
       {embedded ? (
         // Popup: search only; the Overview filters are applied through initial/scope.
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-slate-600" aria-live="polite">
+          <p className="text-sm text-ink-600" aria-live="polite">
             {q.data ? (
-              <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching business{q.data.total === 1 ? "" : "es"}</>
+              <><span className="font-semibold text-ink-900">{q.data.total.toLocaleString()}</span> matching business{q.data.total === 1 ? "" : "es"}</>
             ) : "Loading businesses…"}
           </p>
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <Input
               className="pl-9"
               placeholder="Search by business name…"
@@ -143,7 +143,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         <PageHeader title="Review Required" />
       )}
 
-      <div className="mb-4 flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+      <div className="mb-4 flex gap-3 rounded-card border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
           These businesses could not be verified automatically. Check them and decide.
@@ -154,7 +154,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
       {!embedded && <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <Input className="pl-9" placeholder="Search name, phone, address…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search" />
           </div>
           <Select value={reviewStatus} onChange={e => setReviewStatus(e.target.value)} aria-label="Review status">
@@ -173,7 +173,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         </div>
       </Card>}
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.items.length === 0 ? (
           <EmptyState
             icon={<CheckCircle2 className="h-6 w-6" />}
@@ -184,7 +184,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
           <div className={q.isPlaceholderData ? "opacity-60 transition-opacity" : "transition-opacity"}>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Business</th>
                     <th className="px-4 py-3 font-medium">Website</th>
@@ -192,23 +192,23 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
                     <th className="px-4 py-3 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ink-100">
                   {q.data.items.map(item => (
                     <tr key={item.business_id} className="align-top">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{item.business_name}</div>
-                        <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
-                        {item.phone && <div className="mt-0.5 text-xs text-slate-600">{item.phone}</div>}
-                        {item.email && <div className="text-xs text-slate-600">{item.email}</div>}
+                        <div className="font-medium text-ink-900">{item.business_name}</div>
+                        <div className="text-xs text-ink-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
+                        {item.phone && <div className="mt-0.5 text-xs text-ink-600">{item.phone}</div>}
+                        {item.email && <div className="text-xs text-ink-600">{item.email}</div>}
                         <div className="mt-3"><Actions item={item} /></div>
                       </td>
                       <td className="max-w-56 break-all px-4 py-3">
-                        {item.website_url ? <ExtLink href={safeUrl(item.website_url)}>{item.website_url}</ExtLink> : <span className="text-slate-400">—</span>}
+                        {item.website_url ? <ExtLink href={safeUrl(item.website_url)}>{item.website_url}</ExtLink> : <span className="text-ink-400">—</span>}
                       </td>
                       <td className="px-4 py-3"><Notes item={item} /></td>
                       <td className="px-4 py-3">
                         <StatusBadge value={item.review_status} />
-                        <div className="mt-1 text-xs text-slate-400">{formatDate(item.discovered_at)}</div>
+                        <div className="mt-1 text-xs text-ink-400">{formatDate(item.discovered_at)}</div>
                       </td>
                     </tr>
                   ))}
@@ -216,15 +216,15 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
               </table>
             </div>
 
-            <ul className="divide-y divide-slate-100 lg:hidden">
+            <ul className="divide-y divide-ink-100 lg:hidden">
               {q.data.items.map(item => (
                 <li key={item.business_id} className="space-y-2 px-4 py-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-medium text-slate-900">{item.business_name}</div>
-                      <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
+                      <div className="font-medium text-ink-900">{item.business_name}</div>
+                      <div className="text-xs text-ink-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
                       {(item.phone || item.email) && (
-                        <div className="text-xs text-slate-600">{[item.phone, item.email].filter(Boolean).join(" · ")}</div>
+                        <div className="text-xs text-ink-600">{[item.phone, item.email].filter(Boolean).join(" · ")}</div>
                       )}
                     </div>
                     <StatusBadge value={item.review_status} />
@@ -254,7 +254,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
           </Button>
         </>}
       >
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-ink-600">
           <b>{websiteFor?.business_name}</b> will not become a lead. Add its website address if you know it (optional).
         </p>
         <Field label="Website URL">{id => <Input id={id} value={websiteUrl} onChange={e => setWebsiteUrl(e.target.value)} placeholder="https://example.com" autoFocus />}</Field>

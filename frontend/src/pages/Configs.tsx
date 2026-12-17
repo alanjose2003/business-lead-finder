@@ -106,7 +106,7 @@ export default function Configs() {
         actions={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New search</Button>}
       />
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
         {q.isPending ? <TableSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
           <EmptyState
             title="No searches yet"
@@ -117,7 +117,7 @@ export default function Configs() {
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Category</th>
                     <th className="px-4 py-3 font-medium">City</th>
@@ -131,30 +131,30 @@ export default function Configs() {
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ink-100">
                   {q.data.map(c => (
                     <tr key={c.config_id} className="align-top">
                       <td className="max-w-72 px-4 py-3">
-                        <div className="font-medium text-slate-900">{c.business_category || "—"}</div>
+                        <div className="font-medium text-ink-900">{c.business_category || "—"}</div>
                         <ConfigTags c={c} />
                         {c.errors?.length > 0 && (
-                          <div className="mt-1 flex items-start gap-1 text-xs text-red-600"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{c.errors.join("; ")}</div>
+                          <div className="mt-1 flex items-start gap-1 text-xs text-danger-600"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{c.errors.join("; ")}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{c.target_city || "—"}</td>
-                      <td className="px-4 py-3 text-slate-600">{c.target_district || "—"}</td>
-                      <td className="px-4 py-3 text-slate-600">{c.target_state || "—"}</td>
-                      <td className="max-w-40 truncate px-4 py-3 text-slate-600" title={c.search_keywords}>{c.search_keywords || "—"}</td>
-                      <td className="px-4 py-3 text-right text-slate-600">{c.max_results}</td>
+                      <td className="px-4 py-3 text-ink-600">{c.target_city || "—"}</td>
+                      <td className="px-4 py-3 text-ink-600">{c.target_district || "—"}</td>
+                      <td className="px-4 py-3 text-ink-600">{c.target_state || "—"}</td>
+                      <td className="max-w-40 truncate px-4 py-3 text-ink-600" title={c.search_keywords}>{c.search_keywords || "—"}</td>
+                      <td className="px-4 py-3 text-right text-ink-600">{c.max_results}</td>
                       <td className="px-4 py-3">
                         <Switch checked={c.enabled} label={`Enable ${c.business_category}`} disabled={toggle.isPending && toggle.variables?.config_id === c.config_id} onChange={() => toggle.mutate(c)} />
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-500">{formatDate(c.last_executed)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-500">{c.enabled ? formatDate(c.next_execution) : "—"}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-ink-500">{formatDate(c.last_executed)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-ink-500">{c.enabled ? formatDate(c.next_execution) : "—"}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Button size="sm" variant="ghost" aria-label="Test categories" title="Test categories here (live, saves nothing)" icon={<FlaskConical className="h-4 w-4" />} onClick={() => setTesting(c)} />
                         <Button size="sm" variant="ghost" aria-label="Edit" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(toForm(c))} />
-                        <Button size="sm" variant="ghost" aria-label="Delete" icon={<Trash2 className="h-4 w-4 text-red-500" />} onClick={() => setDeleting(c)} />
+                        <Button size="sm" variant="ghost" aria-label="Delete" icon={<Trash2 className="h-4 w-4 text-danger-500" />} onClick={() => setDeleting(c)} />
                       </td>
                     </tr>
                   ))}
@@ -162,23 +162,23 @@ export default function Configs() {
               </table>
             </div>
 
-            <ul className="divide-y divide-slate-100 lg:hidden">
+            <ul className="divide-y divide-ink-100 lg:hidden">
               {q.data.map(c => (
                 <li key={c.config_id} className="space-y-2 px-4 py-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="font-medium text-slate-900">{c.business_category}</div>
-                      <div className="text-xs text-slate-500">{where(c) || "—"}</div>
+                      <div className="font-medium text-ink-900">{c.business_category}</div>
+                      <div className="text-xs text-ink-500">{where(c) || "—"}</div>
                       <ConfigTags c={c} />
                     </div>
                     <Switch checked={c.enabled} label={`Enable ${c.business_category}`} disabled={toggle.isPending && toggle.variables?.config_id === c.config_id} onChange={() => toggle.mutate(c)} />
                   </div>
-                  {c.errors?.length > 0 && <div className="text-xs text-red-600">{c.errors.join("; ")}</div>}
-                  <div className="text-xs text-slate-500">Last run {formatDate(c.last_executed)} · Next {c.enabled ? formatDate(c.next_execution) : "—"} · Max {c.max_results}</div>
+                  {c.errors?.length > 0 && <div className="text-xs text-danger-600">{c.errors.join("; ")}</div>}
+                  <div className="text-xs text-ink-500">Last run {formatDate(c.last_executed)} · Next {c.enabled ? formatDate(c.next_execution) : "—"} · Max {c.max_results}</div>
                   <div className="flex gap-2">
                     <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(toForm(c))}>Edit</Button>
                     <Button size="sm" icon={<FlaskConical className="h-3.5 w-3.5" />} onClick={() => setTesting(c)}>Test</Button>
-                    <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />} onClick={() => setDeleting(c)}>Delete</Button>
+                    <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5 text-danger-500" />} onClick={() => setDeleting(c)}>Delete</Button>
                   </div>
                 </li>
               ))}
@@ -187,8 +187,8 @@ export default function Configs() {
         )}
       </section>
 
-      <div className="mt-4 flex gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
+      <div className="mt-4 flex gap-3 rounded-card border border-ink-200 bg-white p-4 text-sm text-ink-600">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
         <p>To cover more places, click <b>New search</b> and pick several places: one row is created for each. Only enabled rows are searched, one row per run, in turn. Use <FlaskConical className="inline h-3.5 w-3.5" /> to test each main category live in a row's place before a full run.</p>
       </div>
 
@@ -224,13 +224,13 @@ function ConfigTags({ c }: { c: SearchConfig }) {
 /** One numbered block of the search form. */
 function Section({ n, title, hint, children, action }: { n: number; title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+    <section className="rounded-card border border-ink-200 bg-white p-4 sm:p-5">
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-semibold text-white">{n}</span>
+          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[11px] font-semibold text-white">{n}</span>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-            {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+            <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
+            {hint && <p className="mt-0.5 text-xs text-ink-500">{hint}</p>}
           </div>
         </div>
         {action}
@@ -245,7 +245,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
   value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[]; label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex w-full rounded-lg bg-slate-100 p-1 sm:w-auto">
+    <div role="radiogroup" aria-label={label} className="inline-flex w-full rounded-control bg-ink-100 p-1 sm:w-auto">
       {options.map(o => (
         <button
           key={o.value}
@@ -255,7 +255,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
           onClick={() => onChange(o.value)}
           className={clsx(
             "flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition sm:flex-none",
-            value === o.value ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900",
+            value === o.value ? "bg-white text-brand-700 shadow-card" : "text-ink-600 hover:text-ink-900",
           )}
         >
           {o.icon}{o.label}
@@ -448,17 +448,17 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
           {useMap ? (
             <div className="space-y-2">
               <PlacePicker onPick={onPick} pickedIds={places.map(p => p.place_id)} />
-              <p className="text-xs text-slate-500">Any city, district or region on OpenStreetMap. Each new search text uses 1 Geoapify credit.</p>
-              {errors.places && <p className="text-xs text-red-600">{errors.places}</p>}
+              <p className="text-xs text-ink-500">Any city, district or region on OpenStreetMap. Each new search text uses 1 Geoapify credit.</p>
+              {errors.places && <p className="text-xs text-danger-600">{errors.places}</p>}
               {places.length > 0 && (
                 <ul className="flex flex-wrap gap-2 pt-1" aria-label="Picked places">
                   {places.map(o => (
-                    <li key={o.place_id} className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 py-1 pl-3 pr-1 text-sm text-indigo-800 ring-1 ring-indigo-200">
+                    <li key={o.place_id} className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 py-1 pl-3 pr-1 text-sm text-brand-800 ring-1 ring-brand-200">
                       <MapPin className="h-3.5 w-3.5" />
                       <span title={o.label}>{o.name}</span>
-                      <span className="text-xs text-indigo-500">· {PLACE_TYPE_LABELS[o.type]}</span>
+                      <span className="text-xs text-brand-500">· {PLACE_TYPE_LABELS[o.type]}</span>
                       <button type="button" onClick={() => setPlaces(list => list.filter(p => p.place_id !== o.place_id))}
-                        className="rounded-full p-0.5 hover:bg-indigo-100" aria-label={`Remove ${o.name}`}>
+                        className="rounded-full p-0.5 hover:bg-brand-100" aria-label={`Remove ${o.name}`}>
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </li>
@@ -477,14 +477,14 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                 <Field label="Country">{id => <Input id={id} value={form.country} onChange={e => setLocation("country", e.target.value)} />}</Field>
               </div>
               {isEdit && (
-                <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                  <summary className="cursor-pointer text-xs font-medium text-indigo-600">Find the place on the map instead</summary>
+                <details className="rounded-control border border-ink-200 px-3 py-2 text-sm">
+                  <summary className="cursor-pointer text-xs font-medium text-brand-600">Find the place on the map instead</summary>
                   <div className="pt-2"><PlacePicker onPick={onPick} pickedIds={[]} /></div>
                 </details>
               )}
               {pinnedId
-                ? <p className="text-xs text-emerald-700">Exact place selected from the map.</p>
-                : typedWhere && <p className="text-xs text-slate-500">Will search: <span className="font-medium text-slate-700">{typedWhere}{form.country.trim() ? `, ${form.country.trim()}` : ""}</span></p>}
+                ? <p className="text-xs text-success-700">Exact place selected from the map.</p>
+                : typedWhere && <p className="text-xs text-ink-500">Will search: <span className="font-medium text-ink-700">{typedWhere}{form.country.trim() ? `, ${form.country.trim()}` : ""}</span></p>}
             </div>
           )}
         </Section>
@@ -514,7 +514,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                         aria-label="Custom radius in km" value={form.radius_km} placeholder="e.g. 15"
                         onChange={e => set("radius_km", e.target.value)} className="pr-10"
                       />
-                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">km</span>
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-400">km</span>
                     </div>
                   )}
                 </div>
@@ -524,10 +524,10 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
               {id => <Input id={id} type="number" min={1} max={500} value={form.max_results} onChange={e => set("max_results", e.target.value)} />}
             </Field>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-ink-100 pt-4">
             <Switch checked={form.enabled} onChange={v => set("enabled", v)} label="Enabled" />
-            <span className="text-sm text-slate-700">{form.enabled ? "Enabled: also searched by the automation" : "Disabled"}</span>
-            {errors.enabled && <span className="text-xs text-red-600">{errors.enabled}</span>}
+            <span className="text-sm text-ink-700">{form.enabled ? "Enabled: also searched by the automation" : "Disabled"}</span>
+            {errors.enabled && <span className="text-xs text-danger-600">{errors.enabled}</span>}
           </div>
         </Section>
       </form>
@@ -551,7 +551,7 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
   return (
     <Dialog open onClose={onClose} title="Test categories" size="lg" footer={<Button onClick={onClose}>Close</Button>}>
       <div className="space-y-4">
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-600">
           Searches every type of one main category in <b>{where || "this search's place"}</b>
           {config.radius_meters ? ` (${config.radius_meters / 1000} km radius)` : ""}: Overture Maps and OpenStreetMap, real data, nothing is saved.
           Uses about 1 Geoapify credit and 10 MB of BigQuery per type. Can take a minute.
@@ -565,24 +565,24 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
 
         {r && (
           <div className="space-y-2">
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-ink-500">
               {r.name} in {r.location} · {r.seconds} s · Geoapify credits used today: {formatNumber(r.credits_used_today)}
               {r.overture_gb_this_month !== null && ` · BigQuery this month: ${r.overture_gb_this_month} GB`}
             </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div className="overflow-x-auto rounded-card border border-ink-200">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
                     <th className="px-3 py-2 font-medium">Type</th>
                     <th className="px-3 py-2 font-medium">Overture Maps</th>
                     <th className="px-3 py-2 font-medium">OpenStreetMap</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 align-top">
+                <tbody className="divide-y divide-ink-100 align-top">
                   {r.results.map(x => (
                     <tr key={x.sub}>
-                      <td className="px-3 py-2 font-medium text-slate-800">{x.name}</td>
-                      {x.skipped ? <td colSpan={2} className="px-3 py-2 text-amber-700">{x.skipped}</td> : <>
+                      <td className="px-3 py-2 font-medium text-ink-800">{x.name}</td>
+                      {x.skipped ? <td colSpan={2} className="px-3 py-2 text-warning-700">{x.skipped}</td> : <>
                         <td className="px-3 py-2"><SourceCell s={x.overture} kind="overture" /></td>
                         <td className="px-3 py-2"><SourceCell s={x.osm} kind="osm" /></td>
                       </>}
@@ -591,7 +591,7 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-500">
               Found = places of this type in the area (first 20). Possible leads = no website listed; a full run still checks each one.
               0 found is a real result: that source has no such places here.
             </p>
@@ -603,15 +603,15 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
 }
 
 function SourceCell({ s, kind }: { s?: CategoryTestResult["results"][number]["overture"]; kind: "overture" | "osm" }) {
-  if (!s) return <span className="text-slate-400">—</span>;
-  if (!s.ok) return <span className="text-red-600">{s.error}</span>;
+  if (!s) return <span className="text-ink-400">—</span>;
+  if (!s.ok) return <span className="text-danger-600">{s.error}</span>;
   return (
     <div className="space-y-0.5">
-      <div className="text-slate-700">
+      <div className="text-ink-700">
         {s.rows} found · {kind === "overture" ? `${s.with_website} with website · ${s.candidates} possible leads` : `${s.candidates} kept`}
-        {kind === "overture" && s.mb !== undefined && <span className="text-xs text-slate-400"> · {s.mb} MB</span>}
+        {kind === "overture" && s.mb !== undefined && <span className="text-xs text-ink-400"> · {s.mb} MB</span>}
       </div>
-      {s.samples.length > 0 && <div className="text-xs text-slate-500">e.g. {s.samples.slice(0, 3).map(x => x.name).join(" · ")}</div>}
+      {s.samples.length > 0 && <div className="text-xs text-ink-500">e.g. {s.samples.slice(0, 3).map(x => x.name).join(" · ")}</div>}
     </div>
   );
 }

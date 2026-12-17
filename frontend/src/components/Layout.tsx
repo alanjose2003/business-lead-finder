@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
 import { useAuth } from "../lib/auth";
-import { Drawer } from "./ui";
+import { Drawer, focusRing } from "./ui";
 import { WhatsAppLauncher } from "./whatsapp/Launcher";
 import FollowUpBell from "./FollowUpBell";
 
@@ -17,19 +17,68 @@ const NAV = [
 
 function Brand() {
   return (
-    <NavLink to="/" className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-        <Search className="h-5 w-5" />
+    <NavLink to="/" className={clsx("flex shrink-0 items-center gap-2.5 rounded-control", focusRing)}>
+      <span className="flex h-8 w-8 items-center justify-center rounded-control bg-brand-600 text-white shadow-card ring-1 ring-brand-700">
+        <Search className="h-4 w-4" strokeWidth={2.25} />
       </span>
-      <span className="whitespace-nowrap text-sm font-semibold text-slate-900">Business Lead Finder</span>
+      <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-ink-900">Business Lead Finder</span>
     </NavLink>
   );
 }
 
-/** Top bar links (desktop) or a vertical list (mobile menu). */
-function NavItems({ vertical = false, onNavigate }: { vertical?: boolean; onNavigate?: () => void }) {
+/**
+ * Desktop links. Hover: a soft background and darker text. Active: navy text and a
+ * slim underline that slides to the selected link (stays when the cursor leaves).
+ */
+function TopNav() {
+  const { pathname } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const update = () => {
+      const el = navRef.current?.querySelector<HTMLElement>('a[aria-current="page"]');
+      setBar(el ? { left: el.offsetLeft + 10, width: el.offsetWidth - 20 } : null);
+    };
+    update();
+    window.addEventListener("resize", update);
+    void document.fonts?.ready.then(update); // link widths change once Inter has loaded
+    return () => window.removeEventListener("resize", update);
+  }, [pathname]);
+
   return (
-    <nav aria-label="Main" className={vertical ? "space-y-1 px-3" : "flex items-center gap-1"}>
+    <nav ref={navRef} aria-label="Main" className="relative flex h-16 items-center gap-0.5">
+      {NAV.map(({ to, label, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={to === "/"}
+          className={({ isActive }) => clsx(
+            "group flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-1.5 text-[13.5px] font-medium",
+            "transition-[background-color,color] duration-150 ease-soft",
+            focusRing,
+            isActive ? "text-brand-600" : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+          )}
+        >
+          {({ isActive }) => <>
+            <Icon className={clsx("h-4 w-4 shrink-0 transition-colors duration-150", isActive ? "text-brand-600" : "text-ink-400 group-hover:text-ink-700")} />
+            {label}
+          </>}
+        </NavLink>
+      ))}
+      <span
+        aria-hidden
+        className={clsx("absolute bottom-0 h-[2px] rounded-full bg-brand-600 transition-[left,width,opacity] duration-300 ease-soft", !bar && "opacity-0")}
+        style={bar ? { left: bar.left, width: bar.width } : undefined}
+      />
+    </nav>
+  );
+}
+
+/** Mobile and tablet menu: a list with a navy marker on the selected page and touch feedback. */
+function MobileNav({ onNavigate }: { onNavigate: () => void }) {
+  return (
+    <nav aria-label="Main" className="space-y-0.5 p-3">
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
@@ -37,9 +86,12 @@ function NavItems({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
           end={to === "/"}
           onClick={onNavigate}
           className={({ isActive }) => clsx(
-            "flex items-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
-            vertical ? "px-3 py-2.5" : "px-3 py-2",
-            isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+            "relative flex items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium",
+            "transition-[background-color,color,transform] duration-150 ease-soft active:scale-[0.99] active:bg-ink-200",
+            focusRing,
+            isActive
+              ? "bg-brand-50 text-brand-600 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-brand-600"
+              : "text-ink-700 hover:bg-ink-100 hover:text-ink-900",
           )}
         >
           <Icon className="h-4 w-4 shrink-0" />
@@ -52,13 +104,13 @@ function NavItems({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
 
 export function Attribution() {
   return (
-    <p className="text-xs text-slate-500">
+    <p className="text-xs text-ink-500">
       Data ©{" "}
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">OpenStreetMap contributors</a>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-700">OpenStreetMap contributors</a>
       {", "}
-      <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">Overture Maps Foundation</a>
+      <a href="https://overturemaps.org/" target="_blank" rel="noopener noreferrer" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-700">Overture Maps Foundation</a>
       {" · "}Powered by{" "}
-      <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">Geoapify</a>
+      <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-700">Geoapify</a>
     </p>
   );
 }
@@ -72,27 +124,27 @@ function UserMenu() {
     <div className="relative">
       <button
         onClick={() => setOpen(o => !o)}
-        className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-slate-100"
+        className={clsx("flex items-center gap-2 rounded-full py-1 pl-1 pr-1 transition-colors hover:bg-ink-100 sm:pr-3", focusRing)}
         aria-haspopup="menu"
         aria-expanded={open}
       >
         {user.picture
-          ? <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-8 w-8 rounded-full" />
-          : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">{initial}</span>}
-        <span className="hidden max-w-40 truncate text-sm font-medium text-slate-700 sm:block">{user.name || user.email}</span>
+          ? <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-7 w-7 rounded-full ring-1 ring-ink-200" />
+          : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-600 ring-1 ring-brand-200">{initial}</span>}
+        <span className="hidden max-w-40 truncate text-[13px] font-medium text-ink-700 sm:block">{user.name || user.email}</span>
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
-            <div className="border-b border-slate-100 px-3 py-2">
-              <div className="truncate text-sm font-medium text-slate-800">{user.name}</div>
-              <div className="truncate text-xs text-slate-500">{user.email}</div>
+          <div role="menu" className="anim-pop absolute right-0 z-40 mt-2 w-60 rounded-card border border-ink-200 bg-white p-1 shadow-pop">
+            <div className="border-b border-ink-100 px-3 py-2">
+              <div className="truncate text-sm font-medium text-ink-800">{user.name}</div>
+              <div className="truncate text-xs text-ink-500">{user.email}</div>
             </div>
             <button
               role="menuitem"
               onClick={() => { setOpen(false); signOut(); }}
-              className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+              className="mt-1 flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm text-ink-700 transition-colors hover:bg-ink-100"
             >
               <LogOut className="h-4 w-4" /> Sign out
             </button>
@@ -105,17 +157,18 @@ function UserMenu() {
 
 export default function Layout({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-ink-200 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-          <button className="rounded-md p-2 text-slate-600 hover:bg-slate-100 xl:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+          <button className={clsx("-ml-1 rounded-control p-2 text-ink-600 transition-colors hover:bg-ink-100 active:bg-ink-200 xl:hidden", focusRing)} onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
           <Brand />
           <div className="hidden min-w-0 flex-1 justify-center xl:flex">
-            <NavItems />
+            <TopNav />
           </div>
           <div className="ml-auto flex items-center gap-1 sm:gap-2 xl:ml-0">
             <FollowUpBell />
@@ -125,14 +178,15 @@ export default function Layout({ children }: { children?: ReactNode }) {
       </header>
 
       <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} title="Menu" side="left" width="max-w-72">
-        <NavItems vertical onNavigate={() => setMobileOpen(false)} />
+        <MobileNav onNavigate={() => setMobileOpen(false)} />
       </Drawer>
 
       <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+        {/* key: each page fades in when it opens */}
+        <div key={pathname} className="anim-page mx-auto max-w-7xl">{children ?? <Outlet />}</div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
+      <footer className="border-t border-ink-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl"><Attribution /></div>
       </footer>
       <WhatsAppLauncher />

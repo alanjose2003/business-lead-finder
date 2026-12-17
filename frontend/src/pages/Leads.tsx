@@ -1,6 +1,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import clsx from "clsx";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -21,7 +22,7 @@ import { waMeLink } from "../lib/whatsapp";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
-  Select, StatusBadge, TableSkeleton, showError,
+  Select, StatusBadge, TableSkeleton, fieldClass, showError,
 } from "../components/ui";
 
 const PAGE_SIZE = 25;
@@ -228,12 +229,12 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   }) => (
     <button
       onClick={() => toggleSort(k)}
-      className="inline-flex items-center gap-1 font-medium hover:text-slate-900"
+      className="inline-flex items-center gap-1 rounded font-semibold uppercase tracking-[0.06em] hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
     >
       {children}
 
       {sortBy !== k ? (
-        <ArrowUpDown className="h-3.5 w-3.5 text-slate-300" />
+        <ArrowUpDown className="h-3.5 w-3.5 text-ink-300" />
       ) : sortDir === "asc" ? (
         <ArrowUp className="h-3.5 w-3.5" />
       ) : (
@@ -246,15 +247,15 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
     <>
       {embedded ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-600" aria-live="polite">
+          <p className="text-sm text-ink-600" aria-live="polite">
             {q.data ? (
-              <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching lead{q.data.total === 1 ? "" : "s"}</>
+              <><span className="font-semibold text-ink-900">{q.data.total.toLocaleString()}</span> matching lead{q.data.total === 1 ? "" : "s"}</>
             ) : "Loading leads…"}
           </p>
           {/* Popup: search only; the Overview filters are applied through initial/scope. */}
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <Input
               className="pl-9"
               placeholder="Search by business name…"
@@ -293,7 +294,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       {!embedded && <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_1fr_auto]">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
 
             <Input
               className="pl-9"
@@ -397,7 +398,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       </Card>}
 
       {/* LEADS TABLE */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
         {q.isPending ? (
           <TableSkeleton />
         ) : q.isError ? (
@@ -431,7 +432,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
                     <th className="px-4 py-3">
                       <SortHeader k="business_name">
@@ -459,34 +460,34 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ink-100">
                   {q.data.items.map((lead) => (
                     <tr
                       key={lead.business_id}
                       onClick={() => setSelected(lead)}
-                      className="cursor-pointer hover:bg-indigo-50/40"
+                      className="cursor-pointer hover:bg-brand-50/40"
                     >
-                      <td className="max-w-64 truncate px-4 py-3 font-medium text-slate-900">
+                      <td className="max-w-64 truncate px-4 py-3 font-medium text-ink-900">
                         {lead.business_name}
                       </td>
 
-                      <td className="max-w-48 px-4 py-3 text-slate-600">
+                      <td className="max-w-48 px-4 py-3 text-ink-600">
                         <div className="truncate">
                           {lead.subcategory || lead.category || "—"}
                         </div>
 
                         {lead.main_category && (
-                          <div className="truncate text-xs text-slate-400">
+                          <div className="truncate text-xs text-ink-400">
                             {lead.main_category}
                           </div>
                         )}
                       </td>
 
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-ink-600">
                         {lead.city || "—"}
                       </td>
 
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-ink-600">
                         {lead.phone ? (
                           splitPhones(lead.phone).map((n) => (
                             <div key={n} className="whitespace-nowrap">
@@ -494,7 +495,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                             </div>
                           ))
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-ink-400">—</span>
                         )}
                       </td>
 
@@ -506,7 +507,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                         <StatusBadge value={lead.lead_status} />
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                      <td className="whitespace-nowrap px-4 py-3 text-ink-500">
                         {formatDate(lead.discovered_at)}
                       </td>
                     </tr>
@@ -516,29 +517,29 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             </div>
 
             {/* Mobile cards */}
-            <ul className="divide-y divide-slate-100 md:hidden">
+            <ul className="divide-y divide-ink-100 md:hidden">
               {q.data.items.map((lead) => (
                 <li key={lead.business_id}>
                   <button
                     onClick={() => setSelected(lead)}
-                    className="w-full px-4 py-3 text-left hover:bg-slate-50"
+                    className="w-full px-4 py-3 text-left hover:bg-ink-50"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-medium text-slate-900">
+                      <span className="font-medium text-ink-900">
                         {lead.business_name}
                       </span>
 
                       <PriorityBadge value={lead.lead_priority} />
                     </div>
 
-                    <div className="mt-1 text-xs text-slate-500">
+                    <div className="mt-1 text-xs text-ink-500">
                       {[lead.subcategory || lead.category, lead.city]
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
 
                     <div className="mt-2 flex items-center justify-between text-xs">
-                      <span className="text-slate-600">
+                      <span className="text-ink-600">
                         {lead.phone || "No phone yet"}
                       </span>
 
@@ -575,6 +576,16 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   );
 }
 
+/** A titled block of the lead panel. */
+function PanelSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
 function Detail({
   label,
   children,
@@ -584,10 +595,10 @@ function Detail({
 }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2 text-sm">
-      <dt className="text-slate-500">{label}</dt>
+      <dt className="text-ink-500">{label}</dt>
 
-      <dd className="col-span-2 break-words text-slate-800">
-        {children || <span className="text-slate-400">—</span>}
+      <dd className="col-span-2 break-words text-ink-800">
+        {children || <span className="text-ink-400">—</span>}
       </dd>
     </div>
   );
@@ -683,108 +694,219 @@ function LeadDrawer({
         <div>
           <div className="truncate">{lead.business_name}</div>
 
-          <div className="mt-0.5 text-xs font-normal text-slate-500">
+          <div className="mt-0.5 text-xs font-normal text-ink-500">
             {lead.category}
           </div>
         </div>
       }
     >
-      <div className="space-y-6 p-5">
-        <div className="flex items-center gap-2">
-          <PriorityBadge value={lead.lead_priority} />
-          <StatusBadge value={lead.lead_status} />
-        </div>
+      {/* 1 Business information · 2 Lead status · 3 Remarks · 4 Follow-up date, saved together */}
+      <form
+        className="flex min-h-full flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (dirty && !dateError) save.mutate();
+        }}
+      >
+        <div className="flex-1 space-y-6 p-5">
+          <PanelSection title="Business information">
+            <div className="flex items-center gap-2">
+              <PriorityBadge value={lead.lead_priority} />
+              <StatusBadge value={lead.lead_status} />
+            </div>
 
-        {findUrl && (
-          <div
-            className={
-              lead.phone
-                ? ""
-                : "rounded-xl border border-indigo-200 bg-indigo-50 p-4"
-            }
-          >
-            <ButtonLink
-              href={findUrl}
-              variant={lead.phone ? "secondary" : "primary"}
-              className="w-full"
-              icon={<MapPin className="h-4 w-4" />}
-            >
-              Find contact on Google Maps
-            </ButtonLink>
-
-            {!lead.phone && (
-              <p className="mt-2 text-xs text-indigo-800">
-                Open Google Maps, then type the phone number below.
-              </p>
+            {findUrl && (
+              <div className={lead.phone ? "" : "rounded-card border border-brand-200 bg-brand-50 p-3"}>
+                <ButtonLink
+                  href={findUrl}
+                  variant={lead.phone ? "secondary" : "primary"}
+                  className="w-full"
+                  icon={<MapPin className="h-4 w-4" />}
+                >
+                  Find contact on Google Maps
+                </ButtonLink>
+                {!lead.phone && (
+                  <p className="mt-2 text-xs text-brand-600">
+                    Open Google Maps, then type the phone number below.
+                  </p>
+                )}
+              </div>
             )}
-          </div>
-        )}
 
-        {/* EDIT LEAD */}
-        <form
-          className="space-y-4 rounded-xl border border-slate-200 p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (dirty && !dateError) save.mutate();
-          }}
-        >
-          <Field
-            label="Phone"
-            hint="Several numbers? Separate them with commas. Any country or area code works."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="9082937498, 04842345678"
-              />
-            )}
-          </Field>
-
-          <Field label="Email">
-            {(id) => (
-              <Input
-                id={id}
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-              />
-            )}
-          </Field>
-
-          <Field
-            label="Lead status"
-            error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
-          >
-            {(id) => (
-              <Select
-                id={id}
-                value={leadStatus}
-                onChange={(e) => setLeadStatus(e.target.value)}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label="Phone"
+                hint="Several numbers? Separate them with commas."
               >
-                {statuses.map((s) => (
-                  <option key={s} value={s}>
-                    {humanize(s)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="9082937498, 04842345678"
+                  />
+                )}
+              </Field>
 
-          {/* key: start closed and empty for each lead */}
-          <CustomStatusManager
-            key={lead.business_id}
-            onAdded={setLeadStatus}
-            // A status still selected but not saved can be deleted: fall back to the saved one.
-            onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
-          />
+              <Field label="Email">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                  />
+                )}
+              </Field>
+            </div>
 
-          {/* FOLLOW-UP: remarks, date and alert, saved with the lead */}
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <Field label="Remarks" hint={`Notes about the business or your conversation. ${remarks.length}/2000`}>
+          {/* read-only details */}
+          <dl className="divide-y divide-ink-100">
+            <Detail label="Phone">
+              {lead.phone && (
+                <ul className="space-y-1">
+                  {splitPhones(lead.phone).map((n) => {
+                    const wa = waMeLink(n, lead.country);
+
+                    return (
+                      <li
+                        key={n}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                      >
+                        <a
+                          href={`tel:${n.replace(/[^\d+]/g, "")}`}
+                          className="inline-flex items-center gap-1 text-brand-600 hover:underline"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          {n}
+                        </a>
+
+                        {wa && (
+                          <a
+                            href={wa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Opens WhatsApp on your phone or computer, from your own account"
+                            className="inline-flex items-center gap-1 text-xs text-success-700 hover:underline"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Detail>
+
+            <Detail label="Email">
+              {lead.email && (
+                <a
+                  href={`mailto:${lead.email}`}
+                  className="text-brand-600 hover:underline"
+                >
+                  {lead.email}
+                </a>
+              )}
+            </Detail>
+
+            <Detail label="Address">{address}</Detail>
+            <Detail label="Country">{lead.country}</Detail>
+            <Detail label="Website status">{humanize(lead.website_status)}</Detail>
+            <Detail label="Main category">{lead.main_category}</Detail>
+            <Detail label="Subcategory">{lead.subcategory}</Detail>
+            <Detail label="Searched in">{lead.search_location}</Detail>
+
+            <Detail label="Coordinates">
+              {lead.latitude !== undefined &&
+                lead.latitude !== "" &&
+                lead.longitude !== undefined &&
+                lead.longitude !== ""
+                ? `${lead.latitude}, ${lead.longitude}`
+                : ""}
+            </Detail>
+
+            <Detail label="Last verified">
+              {lead.last_verified ? formatDate(lead.last_verified) : ""}
+            </Detail>
+
+            <Detail label="Social links">
+              {socials.length > 0 && (
+                <ul className="space-y-1">
+                  {socials.map((u) => (
+                    <li key={u}>
+                      <ExtLink href={u} className="break-all">
+                        {u}
+                      </ExtLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Detail>
+
+            <Detail label="Verification notes">
+              <span className="whitespace-pre-wrap text-ink-600">
+                {lead.verification_notes}
+              </span>
+            </Detail>
+
+            <Detail label="Discovery source">{lead.source}</Detail>
+            <Detail label="Discovered">{formatDate(lead.discovered_at)}</Detail>
+            <Detail label="Last updated">{formatDate(lead.last_updated)}</Detail>
+
+            <Detail label="ID">
+              <span className="font-mono text-xs text-ink-500">
+                {lead.business_id}
+              </span>
+            </Detail>
+          </dl>
+
+          {osmUrl && (
+            <ExtLink
+              href={osmUrl}
+              className="inline-flex items-center gap-1 text-sm"
+            >
+              View on OpenStreetMap
+              <ExternalLink className="h-3.5 w-3.5" />
+            </ExtLink>
+          )}
+          </PanelSection>
+
+          <PanelSection title="Lead status">
+            <Field
+              label="Lead status"
+              hideLabel
+              error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={leadStatus}
+                  onChange={(e) => setLeadStatus(e.target.value)}
+                >
+                  {statuses.map((s) => (
+                    <option key={s} value={s}>
+                      {humanize(s)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+
+            {/* key: start closed and empty for each lead */}
+            <CustomStatusManager
+              key={lead.business_id}
+              onAdded={setLeadStatus}
+              // A status still selected but not saved can be deleted: fall back to the saved one.
+              onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
+            />
+          </PanelSection>
+
+          <PanelSection title="Remarks">
+            <Field label="Remarks" hideLabel hint={`Notes about the business or your conversation. ${remarks.length}/2000`}>
               {(id) => (
                 <textarea
                   id={id}
@@ -793,18 +915,21 @@ function LeadDrawer({
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="Example: Spoke to the owner, call back after the festival."
-                  className="block w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className={clsx(fieldClass, "block resize-y py-2 leading-relaxed")}
                 />
               )}
             </Field>
+          </PanelSection>
 
+          <PanelSection title="Follow-up date">
             <Field
               label="Follow-up date"
+              hideLabel
               error={dateError}
               hint={followUp ? (
                 <>
-                  Selected: <span className="font-medium text-slate-700">{formatDay(followUp)}</span>
-                  {keepsOverdue && <span className="ml-1 font-medium text-red-600">(overdue)</span>}
+                  Selected: <span className="font-medium text-ink-700">{formatDay(followUp)}</span>
+                  {keepsOverdue && <span className="ml-1 font-medium text-danger-600">(overdue)</span>}
                 </>
               ) : "No follow-up date set."}
             >
@@ -816,6 +941,7 @@ function LeadDrawer({
                     min={keepsOverdue ? undefined : today}
                     value={followUp}
                     onChange={(e) => setFollowUp(e.target.value)}
+                    aria-invalid={Boolean(dateError) || undefined}
                   />
                   {followUp && (
                     <Button type="button" variant="ghost" onClick={() => setFollowUp("")}>
@@ -827,24 +953,27 @@ function LeadDrawer({
             </Field>
 
             {followUp && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+              <div className="rounded-control border border-ink-200 bg-ink-50 p-3 text-xs leading-relaxed text-ink-600">
                 {lead.alert_enabled === false && followUp === savedDate ? (
                   "Reminders are turned off for this lead. Choose a new follow-up date to turn them on."
                 ) : (
                   <>
                     On the follow-up date you get a reminder as set in{" "}
-                    <Link to="/settings" className="font-medium text-indigo-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
+                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
                   </>
                 )}
                 {lead.reminder_status && followUp === savedDate && (
-                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-emerald-700" : "mt-1 text-red-600"}>
+                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-success-700" : "mt-1 text-danger-600"}>
                     {lead.reminder_status === "SENT" ? "Reminder email sent." : `Reminder email: ${lead.reminder_status}`}
                   </p>
                 )}
               </div>
             )}
-          </div>
+          </PanelSection>
+        </div>
 
+        {/* Save stays in reach at the bottom of the panel */}
+        <div className="sticky bottom-0 border-t border-ink-200 bg-white/95 px-5 py-3 backdrop-blur-sm">
           <Button
             type="submit"
             variant="primary"
@@ -852,122 +981,10 @@ function LeadDrawer({
             loading={save.isPending}
             disabled={!dirty || Boolean(dateError)}
           >
-            Save changes
+            {dirty ? "Save changes" : "No changes to save"}
           </Button>
-        </form>
-
-        {/* LEAD DETAILS */}
-        <dl className="divide-y divide-slate-100">
-          <Detail label="Phone">
-            {lead.phone && (
-              <ul className="space-y-1">
-                {splitPhones(lead.phone).map((n) => {
-                  const wa = waMeLink(n, lead.country);
-
-                  return (
-                    <li
-                      key={n}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1"
-                    >
-                      <a
-                        href={`tel:${n.replace(/[^\d+]/g, "")}`}
-                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline"
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                        {n}
-                      </a>
-
-                      {wa && (
-                        <a
-                          href={wa}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Opens WhatsApp on your phone or computer, from your own account"
-                          className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:underline"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          WhatsApp
-                        </a>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Detail>
-
-          <Detail label="Email">
-            {lead.email && (
-              <a
-                href={`mailto:${lead.email}`}
-                className="text-indigo-600 hover:underline"
-              >
-                {lead.email}
-              </a>
-            )}
-          </Detail>
-
-          <Detail label="Address">{address}</Detail>
-          <Detail label="Country">{lead.country}</Detail>
-          <Detail label="Website status">{humanize(lead.website_status)}</Detail>
-          <Detail label="Main category">{lead.main_category}</Detail>
-          <Detail label="Subcategory">{lead.subcategory}</Detail>
-          <Detail label="Searched in">{lead.search_location}</Detail>
-
-          <Detail label="Coordinates">
-            {lead.latitude !== undefined &&
-              lead.latitude !== "" &&
-              lead.longitude !== undefined &&
-              lead.longitude !== ""
-              ? `${lead.latitude}, ${lead.longitude}`
-              : ""}
-          </Detail>
-
-          <Detail label="Last verified">
-            {lead.last_verified ? formatDate(lead.last_verified) : ""}
-          </Detail>
-
-          <Detail label="Social links">
-            {socials.length > 0 && (
-              <ul className="space-y-1">
-                {socials.map((u) => (
-                  <li key={u}>
-                    <ExtLink href={u} className="break-all">
-                      {u}
-                    </ExtLink>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Detail>
-
-          <Detail label="Verification notes">
-            <span className="whitespace-pre-wrap text-slate-600">
-              {lead.verification_notes}
-            </span>
-          </Detail>
-
-          <Detail label="Discovery source">{lead.source}</Detail>
-          <Detail label="Discovered">{formatDate(lead.discovered_at)}</Detail>
-          <Detail label="Last updated">{formatDate(lead.last_updated)}</Detail>
-
-          <Detail label="ID">
-            <span className="font-mono text-xs text-slate-500">
-              {lead.business_id}
-            </span>
-          </Detail>
-        </dl>
-
-        {osmUrl && (
-          <ExtLink
-            href={osmUrl}
-            className="inline-flex items-center gap-1 text-sm"
-          >
-            View on OpenStreetMap
-            <ExternalLink className="h-3.5 w-3.5" />
-          </ExtLink>
-        )}
-      </div>
+        </div>
+      </form>
     </Drawer>
   );
 }
@@ -1017,7 +1034,7 @@ function CustomStatusManager({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="-mt-2 inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700"
+        className="-mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700"
       >
         <Tags className="h-4 w-4" />
         Manage custom statuses
@@ -1028,13 +1045,13 @@ function CustomStatusManager({
   const statuses = mine.data ?? [];
 
   return (
-    <div className="-mt-2 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+    <div className="-mt-2 space-y-3 rounded-control border border-ink-200 bg-ink-50 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-800">Your custom statuses</p>
+        <p className="text-sm font-semibold text-ink-800">Your custom statuses</p>
         <button
           type="button"
           onClick={close}
-          className="rounded-md p-1 text-slate-500 hover:bg-slate-200"
+          className="rounded-md p-1 text-ink-500 hover:bg-ink-200"
           aria-label="Close custom statuses"
         >
           <X className="h-4 w-4" />
@@ -1075,19 +1092,19 @@ function CustomStatusManager({
       </Field>
 
       {mine.isPending ? (
-        <p className="text-sm text-slate-500">Loading your statuses…</p>
+        <p className="text-sm text-ink-500">Loading your statuses…</p>
       ) : mine.isError ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm text-red-600">Could not load your statuses: {mine.error.message}</p>
+          <p className="text-sm text-danger-600">Could not load your statuses: {mine.error.message}</p>
           <Button type="button" size="sm" onClick={() => mine.refetch()}>Retry</Button>
         </div>
       ) : statuses.length === 0 ? (
-        <p className="text-sm text-slate-500">You haven't added any custom statuses yet.</p>
+        <p className="text-sm text-ink-500">You haven't added any custom statuses yet.</p>
       ) : (
-        <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+        <ul className="divide-y divide-ink-200 rounded-md border border-ink-200 bg-white">
           {statuses.map((s) => (
             <li key={s} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="min-w-0 truncate text-sm text-slate-800">{humanize(s)}</span>
+              <span className="min-w-0 truncate text-sm text-ink-800">{humanize(s)}</span>
               <Button
                 type="button"
                 size="sm"
@@ -1104,7 +1121,7 @@ function CustomStatusManager({
           ))}
         </ul>
       )}
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-ink-500">
         A status can't be deleted while a lead has it. Change those leads first.
       </p>
     </div>
