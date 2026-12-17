@@ -1,15 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { ClipboardCheck, History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings, Users } from "lucide-react";
+import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { Drawer } from "./ui";
 import { WhatsAppLauncher } from "./whatsapp/Launcher";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/leads", label: "Qualified Leads", icon: Users },
-  { to: "/review", label: "Review Required", icon: ClipboardCheck },
   { to: "/configs", label: "Search Configuration", icon: Search },
   { to: "/executions", label: "Execution History", icon: History },
   { to: "/settings", label: "Automation Settings", icon: Settings },

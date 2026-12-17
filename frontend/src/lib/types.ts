@@ -13,6 +13,19 @@ export type Lead = {
 
 export type ReviewItem = Omit<Lead, "lead_priority" | "lead_status"> & { review_status: string };
 
+/** A business found to have a website (phone/email only when it also went through review). */
+export type WebsiteItem = {
+  business_id: string; business_name: string; website_url: string; main_category: string; subcategory: string;
+  category: string; phone: string; email: string; city: string; state: string; search_location: string;
+  review_status: string; discovered_at: string;
+};
+
+/** Overview filter: shared by the three cards and their popups. */
+export type OverviewFilters = {
+  main_category: string; city: string; status: string;
+  website: "" | "with" | "without"; group: "" | "qualified" | "review" | "website";
+};
+
 export type SearchConfig = {
   config_id: string; business_category: string; target_city: string; target_district: string;
   target_state: string; country: string; search_keywords: string; max_results: number; enabled: boolean;
@@ -61,6 +74,8 @@ export type Overview = {
     businesses_checked: number; total_discovered: number; qualified_leads: number; with_website: number;
     without_website: number; review_pending: number; review_total: number;
   };
+  /** Values for the Overview filter (from all records). */
+  filter_options?: { cities: string[]; lead_statuses: string[] };
   leads_by_priority: Partial<Record<"HIGH" | "MEDIUM" | "LOW" | "(blank)", number>>;
   leads_by_status: Record<string, number>;
   executions: { total: number; success: number; partial: number; failed: number; running: number };
@@ -87,7 +102,7 @@ export type Paged<T> = { items: T[]; total: number; page: number; pageSize: numb
 
 export type ListParams = {
   search?: string; category?: string; main_category?: string; subcategory?: string; city?: string; priority?: string; status?: string;
-  review_status?: string; sortBy?: string; sortDir?: "asc" | "desc"; page?: number; pageSize?: number;
+  review_status?: string; website?: "with" | "without" | ""; sortBy?: string; sortDir?: "asc" | "desc"; page?: number; pageSize?: number;
 };
 
 export type Settings = {

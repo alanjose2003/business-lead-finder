@@ -135,12 +135,13 @@ const DashboardAPI = {
 
   ACTIONS: {
     whoami: function (p, email) { return { email: email }; },
-    getOverview: function () { return DashboardAPI.getOverview_(); },
+    getOverview: function (p) { return DashboardAPI.getOverview_(p); },
     listLeads: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p); },
     getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
     updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
     exportLeadsCsv: function (p) { return DashboardAPI.exportCsv_(p); },
     listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
+    listWebsites: function (p) { return DashboardAPI.listWebsites_(p); },
     updateReview: function (p, email) { return DashboardAPI.updateReview_(p, email); },
     listConfigs: function () { return DashboardAPI.listConfigs_(); },
     searchPlaces: function (p) { return DashboardAPI.searchPlaces_(p); },
@@ -162,12 +163,43 @@ const DashboardAPI = {
 
   /* ------------------------- overview ------------------------- */
 
-  getOverview_() {
+  /**
+   * Overview filters, all optional. Filtering only changes what is counted
+   * and listed; the sheets are never changed.
+   *   main_category, city   - leads, review items and businesses with websites
+   *   status                - lead status: Qualified Leads only (other records have none)
+   *   website               - 'with' | 'without'
+   *   group                 - 'qualified' | 'review' | 'website': only that group is counted
+   */
+  overviewFilters_(p) {
+    p = p || {};
+    const pick = function (v, allowed) { v = Util.str(v); return allowed.indexOf(v) !== -1 ? v : ''; };
+    return {
+      main_category: Util.str(p.main_category),
+      city: Util.str(p.city),
+      status: Util.str(p.status),
+      website: pick(p.website, ['with', 'without']),
+      group: pick(p.group, ['qualified', 'review', 'website']),
+    };
+  },
+
+  getOverview_(params) {
     const S = CONFIG.WEBSITE_STATUS;
-    const leads = SheetsManager.readObjects(CONFIG.SHEETS.LEADS);
-    const reviews = SheetsManager.readObjects(CONFIG.SHEETS.REVIEW);
+    const f = DashboardAPI.overviewFilters_(params);
+    const allLeads = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.withCategory_);
+    const allReviews = SheetsManager.readObjects(CONFIG.SHEETS.REVIEW).map(DashboardAPI.withCategory_);
     const index = SheetsManager.readObjects(CONFIG.SHEETS.INDEX);
     const logs = SheetsManager.readObjects(CONFIG.SHEETS.LOGS);
+    const allWebsites = DashboardAPI.websiteRows_(index, allReviews);
+
+    // The three Overview cards, each with the same filters as its popup list.
+    const shared = { main_category: f.main_category, city: f.city, website: f.website };
+    const inGroup = function (g) { return !f.group || f.group === g; };
+    const leads = inGroup('qualified')
+      ? DashboardAPI.filter_(allLeads, Object.assign({ status: f.status }, shared)) : [];
+    const pendingReviews = inGroup('review')
+      ? DashboardAPI.filter_(allReviews, Object.assign({ review_status: 'PENDING' }, shared)) : [];
+    const websites = inGroup('website') ? DashboardAPI.filter_(allWebsites, shared) : [];
 
     const countBy = function (rows, field) {
       return rows.reduce(function (acc, r) {
@@ -176,6 +208,10 @@ const DashboardAPI = {
         return acc;
       }, {});
     };
+    const distinct = function (rows, field) {
+      return rows.map(function (r) { return Util.str(r[field]); })
+        .filter(function (v, i, arr) { return v && arr.indexOf(v) === i; });
+    };
     const statusCounts = countBy(logs, 'execution_status');
     const latest = logs.slice().sort(function (a, b) {
       return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0);
@@ -183,13 +219,21 @@ const DashboardAPI = {
 
     return {
       totals: {
+        // Not filtered: these describe the runs, not the records.
         businesses_checked: index.length,
         total_discovered: logs.reduce(function (sum, l) { return sum + (Number(l.total_discovered) || 0); }, 0),
-        qualified_leads: leads.length,
-        with_website: index.filter(function (r) { return r.website_status === S.FOUND; }).length,
         without_website: index.filter(function (r) { return r.website_status === S.NONE; }).length,
-        review_pending: reviews.filter(function (r) { return r.review_status === 'PENDING'; }).length,
-        review_total: reviews.length,
+        review_total: allReviews.length,
+        // The three cards (filtered).
+        qualified_leads: leads.length,
+        review_pending: pendingReviews.length,
+        with_website: websites.length,
+      },
+      // Values for the Overview filter (from all records, so they do not shrink when filtering).
+      filter_options: {
+        cities: distinct(allLeads.concat(allReviews, allWebsites), 'city').sort(),
+        lead_statuses: CONFIG.LEAD_STATUSES.concat(distinct(allLeads, 'lead_status')
+          .filter(function (v) { return CONFIG.LEAD_STATUSES.indexOf(v) === -1; }).sort()),
       },
       leads_by_priority: countBy(leads, 'lead_priority'),
       leads_by_status: countBy(leads, 'lead_status'),
@@ -204,6 +248,56 @@ const DashboardAPI = {
       automation: DashboardAPI.automationSummary_(),
       reports: DashboardAPI.reports_(leads),
     };
+  },
+
+  /**
+   * Businesses found to have a website (Processed Index, WEBSITE_FOUND).
+   * The index keeps only name, website and search: category and location come
+   * from the review copy of the business when there is one, else from the
+   * search config that found it. Phone and email are only known from a review copy.
+   */
+  websiteRows_(index, reviews) {
+    const FOUND = CONFIG.WEBSITE_STATUS.FOUND;
+    const reviewById = {};
+    (reviews || []).forEach(function (r) { reviewById[Util.str(r.business_id)] = r; });
+    const configs = {};
+    ConfigurationManager.getAllConfigs().forEach(function (c) { configs[c.configId] = c; });
+    const mainName = {};
+    CATEGORY_CATALOG.forEach(function (m) { mainName[m.id] = m.name; });
+
+    return index.filter(function (r) { return Util.str(r.website_status) === FOUND; }).map(function (r) {
+      const id = Util.str(r.business_id);
+      const rev = reviewById[id] || null;
+      const cfg = configs[Util.str(r.config_id)] || null;
+      // A search for one main category tells us the category; "All" or several do not.
+      const cfgMain = cfg && !cfg.allCategories && cfg.mainCategories.length === 1
+        ? (mainName[cfg.mainCategories[0]] || '') : '';
+      return {
+        business_id: id,
+        business_name: Util.firstNonEmpty(r.business_name, rev && rev.business_name),
+        website_url: Util.firstNonEmpty(r.website_url, rev && rev.website_url),
+        website_status: FOUND,
+        main_category: rev ? Util.str(rev.main_category) : cfgMain,
+        subcategory: rev ? Util.str(rev.subcategory) : '',
+        category: rev ? Util.str(rev.category) : (cfg ? cfg.category : ''),
+        phone: rev ? Util.str(rev.phone) : '',
+        email: rev ? Util.str(rev.email) : '',
+        city: rev ? Util.str(rev.city) : (cfg ? Util.firstNonEmpty(cfg.city, cfg.district) : ''),
+        state: rev ? Util.str(rev.state) : (cfg ? cfg.state : ''),
+        search_location: cfg ? cfg.locationLabel : '',
+        review_status: rev ? Util.str(rev.review_status) : '',
+        config_id: Util.str(r.config_id),
+        discovered_at: r.checked_at, // when the website was found (sort key)
+      };
+    });
+  },
+
+  /** params: search, main_category, city, website, sortBy, sortDir, page, pageSize */
+  listWebsites_(params) {
+    const rows = DashboardAPI.websiteRows_(
+      SheetsManager.readObjects(CONFIG.SHEETS.INDEX),
+      SheetsManager.readObjects(CONFIG.SHEETS.REVIEW).map(DashboardAPI.withCategory_));
+    return DashboardAPI.page_(rows.map(DashboardAPI.clean_), params);
   },
 
   /**
@@ -370,6 +464,11 @@ const DashboardAPI = {
    */
   listRows_(sheetName, params) {
     const all = SheetsManager.readObjects(sheetName).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_);
+    return DashboardAPI.page_(all, params);
+  },
+
+  /** Filters, sorts and pages rows already read (see listRows_ for params). */
+  page_(all, params) {
     const filtered = DashboardAPI.filter_(all, params);
 
     const sortBy = Util.str(params.sortBy) || 'discovered_at';
@@ -425,14 +524,20 @@ const DashboardAPI = {
       if (p.priority && !eq(r.lead_priority, p.priority)) return false;
       if (p.status && !eq(r.lead_status, p.status)) return false;
       if (p.review_status && !eq(r.review_status, p.review_status)) return false;
+      if (p.website === 'with' && !DashboardAPI.hasWebsite_(r)) return false;
+      if (p.website === 'without' && DashboardAPI.hasWebsite_(r)) return false;
       if (search) {
         const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id,
-        r.main_category, r.subcategory, r.search_location]
+        r.main_category, r.subcategory, r.search_location, r.website_url]
           .join(' ').toLowerCase();
         if (haystack.indexOf(search) === -1) return false;
       }
       return true;
     });
+  },
+
+  hasWebsite_(r) {
+    return Util.str(r.website_status) === CONFIG.WEBSITE_STATUS.FOUND || Util.str(r.website_url) !== '';
   },
 
   /** One row by business_id. raw=true keeps real Date objects (for writing back). */

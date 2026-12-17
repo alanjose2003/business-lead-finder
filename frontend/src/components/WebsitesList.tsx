@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Globe, Search } from "lucide-react";
+import { api } from "../lib/api";
+import type { ListParams, Paged, WebsiteItem } from "../lib/types";
+import { formatDate, safeUrl } from "../lib/format";
+import { useDebounced } from "../lib/hooks";
+import { EmptyState, ErrorState, ExtLink, Input, Pagination, StatusBadge, TableSkeleton } from "./ui";
+
+const PAGE_SIZE = 25;
+
+/**
+ * Businesses found to have a website (the With Websites popup).
+ * The backend keeps only name and website for most of them: category and
+ * location come from the search that found them, phone and email only when
+ * the business also went through review.
+ */
+export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_category" | "city" | "website"> }) {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const debouncedSearch = useDebounced(search, 400);
+  useEffect(() => { setPage(1); }, [debouncedSearch]);
+
+  const params: ListParams = {
+    ...scope, search: debouncedSearch.trim(), sortBy: "discovered_at", sortDir: "desc", page, pageSize: PAGE_SIZE,
+  };
+  const q = useQuery({
+    queryKey: ["websites", params],
+    queryFn: () => api<Paged<WebsiteItem>>("listWebsites", params),
+    placeholderData: keepPreviousData,
+  });
+
+  const category = (w: WebsiteItem) =>
+    [w.main_category, w.subcategory].filter(Boolean).join(" › ") || w.category || "—";
+  const location = (w: WebsiteItem) =>
+    [w.city, w.state].filter(Boolean).join(", ") || w.search_location || "—";
+  const status = (w: WebsiteItem) =>
+    w.review_status ? <StatusBadge value={w.review_status} /> : <span className="text-xs text-slate-500">Found automatically</span>;
+  const dash = <span className="text-slate-400">—</span>;
+
+  return (
+    <>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-600" aria-live="polite">
+          {q.data ? (
+            <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> business{q.data.total === 1 ? "" : "es"} with a website</>
+          ) : "Loading businesses…"}
+        </p>
+        <div className="relative sm:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input className="pl-9" placeholder="Search name, website, phone…" value={search}
+            onChange={(e) => setSearch(e.target.value)} aria-label="Search businesses with a website" />
+        </div>
+      </div>
+
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {q.isPending ? <TableSkeleton /> : q.isError ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : q.data.items.length === 0 ? (
+          <EmptyState
+            icon={<Globe className="h-6 w-6" />}
+            title={search ? "No matches" : "No businesses with a website"}
+            message={search ? "Try a different search." : "None match the current Overview filters."}
+          />
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Business</th>
+                    <th className="px-4 py-3 font-medium">Website</th>
+                    <th className="px-4 py-3 font-medium">Phone / email</th>
+                    <th className="px-4 py-3 font-medium">Location</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {q.data.items.map((w) => (
+                    <tr key={w.business_id} className="align-top">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{w.business_name || "—"}</div>
+                        <div className="text-xs text-slate-500">{category(w)}</div>
+                      </td>
+                      <td className="max-w-64 break-all px-4 py-3">
+                        {w.website_url ? <ExtLink href={safeUrl(w.website_url)}>{w.website_url}</ExtLink> : dash}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {w.phone || w.email ? <>
+                          {w.phone && <div>{w.phone}</div>}
+                          {w.email && <div className="break-all text-xs text-slate-600">{w.email}</div>}
+                        </> : dash}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">{location(w)}</td>
+                      <td className="px-4 py-3">
+                        {status(w)}
+                        {w.discovered_at && <div className="mt-1 text-xs text-slate-400">{formatDate(w.discovered_at)}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="divide-y divide-slate-100 lg:hidden">
+              {q.data.items.map((w) => (
+                <li key={w.business_id} className="space-y-1.5 px-4 py-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-900">{w.business_name || "—"}</div>
+                      <div className="text-xs text-slate-500">{category(w)} · {location(w)}</div>
+                    </div>
+                    {status(w)}
+                  </div>
+                  {w.website_url && <div className="break-all text-sm"><ExtLink href={safeUrl(w.website_url)}>{w.website_url}</ExtLink></div>}
+                  {(w.phone || w.email) && (
+                    <div className="break-all text-xs text-slate-600">{[w.phone, w.email].filter(Boolean).join(" · ")}</div>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            <Pagination page={q.data.page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
+          </>
+        )}
+      </section>
+      <p className="mt-3 text-xs text-slate-500">
+        Phone and email are only known for businesses that also went through review. Category and location
+        otherwise come from the search that found the business.
+      </p>
+    </>
+  );
+}

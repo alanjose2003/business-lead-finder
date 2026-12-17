@@ -7,7 +7,7 @@ import {
   MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
 import { api } from "../lib/api";
-import type { Lead, ListParams, Paged } from "../lib/types";
+import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
 import {
   downloadText, formatDate, humanize, safeUrl,
   splitLinks, splitPhones,
@@ -27,16 +27,25 @@ const PAGE_SIZE = 25;
 
 type SortKey = "business_name" | "discovered_at" | "lead_priority";
 
-export default function Leads() {
+type LeadsProps = {
+  /** Shown inside an Overview popup: no page title, compact header. */
+  embedded?: boolean;
+  /** Starting filter values (the user can still change them). */
+  initial?: Partial<Pick<OverviewFilters, "main_category" | "city" | "status">>;
+  /** Fixed extra filters from the Overview (not shown as inputs here). */
+  scope?: Pick<ListParams, "website">;
+};
+
+export default function Leads({ embedded = false, initial, scope }: LeadsProps = {}) {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
-  const [mainCategory, setMainCategory] = useState("");
+  const [mainCategory, setMainCategory] = useState(initial?.main_category ?? "");
   const [subcategory, setSubcategory] = useState("");
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(initial?.city ?? "");
   const [priority, setPriority] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(initial?.status ?? "");
   const [sortBy, setSortBy] = useState<SortKey>("discovered_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
@@ -77,6 +86,7 @@ export default function Leads() {
     city,
     priority,
     status,
+    ...scope,
   };
 
   const params: ListParams = {
@@ -214,20 +224,37 @@ export default function Leads() {
 
   return (
     <>
-      <PageHeader
-        title="Qualified Leads"
-        description="Businesses checked and confirmed to have no website of their own."
-        actions={
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-600" aria-live="polite">
+            {q.data ? (
+              <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching lead{q.data.total === 1 ? "" : "s"}</>
+            ) : "Loading leads…"}
+          </p>
           <Button
-            variant="primary"
             icon={<Download className="h-4 w-4" />}
             loading={exportCsv.isPending}
             onClick={() => exportCsv.mutate()}
           >
             Export CSV
           </Button>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeader
+          title="Qualified Leads"
+          description="Businesses checked and confirmed to have no website of their own."
+          actions={
+            <Button
+              variant="primary"
+              icon={<Download className="h-4 w-4" />}
+              loading={exportCsv.isPending}
+              onClick={() => exportCsv.mutate()}
+            >
+              Export CSV
+            </Button>
+          }
+        />
+      )}
 
       {/* LEAD FILTERS */}
       <Card className="mb-4">

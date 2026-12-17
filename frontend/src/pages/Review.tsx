@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { CheckCircle2, ExternalLink, Globe, Info, MapPin, Search, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
-import type { ListParams, Paged, ReviewItem, UpdateReviewResult } from "../lib/types";
+import type { ListParams, OverviewFilters, Paged, ReviewItem, UpdateReviewResult } from "../lib/types";
 import { formatDate, humanize, safeUrl } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import {
@@ -16,11 +16,20 @@ const DEFAULT_REVIEW_STATUSES = ["PENDING", "CONFIRMED_NO_WEBSITE", "HAS_WEBSITE
 
 type Decision = "CONFIRMED_NO_WEBSITE" | "HAS_WEBSITE" | "DISCARDED" | "PENDING";
 
-export default function Review() {
+type ReviewProps = {
+  /** Shown inside an Overview popup: no page title, compact header. */
+  embedded?: boolean;
+  /** Starting filter values (the user can still change them). */
+  initial?: Partial<Pick<OverviewFilters, "city">>;
+  /** Fixed extra filters from the Overview (not shown as inputs here). */
+  scope?: Pick<ListParams, "main_category" | "website">;
+};
+
+export default function Review({ embedded = false, initial, scope }: ReviewProps = {}) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(initial?.city ?? "");
   const [reviewStatus, setReviewStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -31,7 +40,7 @@ export default function Review() {
   useEffect(() => { setPage(1); }, [debouncedSearch, category, city, reviewStatus]);
 
   const params: ListParams = {
-    search: debouncedSearch.trim(), category, city, review_status: reviewStatus,
+    search: debouncedSearch.trim(), category, city, review_status: reviewStatus, ...scope,
     sortBy: "discovered_at", sortDir: "desc", page, pageSize: PAGE_SIZE,
   };
 
@@ -111,7 +120,15 @@ export default function Review() {
 
   return (
     <>
-      <PageHeader title="Review Required" />
+      {embedded ? (
+        <p className="mb-4 text-sm text-slate-600" aria-live="polite">
+          {q.data ? (
+            <><span className="font-semibold text-slate-900">{q.data.total.toLocaleString()}</span> matching business{q.data.total === 1 ? "" : "es"}</>
+          ) : "Loading businesses…"}
+        </p>
+      ) : (
+        <PageHeader title="Review Required" />
+      )}
 
       <div className="mb-4 flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -169,6 +186,7 @@ export default function Review() {
                         <div className="font-medium text-slate-900">{item.business_name}</div>
                         <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
                         {item.phone && <div className="mt-0.5 text-xs text-slate-600">{item.phone}</div>}
+                        {item.email && <div className="text-xs text-slate-600">{item.email}</div>}
                         <div className="mt-3"><Actions item={item} /></div>
                       </td>
                       <td className="max-w-56 break-all px-4 py-3">
@@ -192,6 +210,9 @@ export default function Review() {
                     <div>
                       <div className="font-medium text-slate-900">{item.business_name}</div>
                       <div className="text-xs text-slate-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
+                      {(item.phone || item.email) && (
+                        <div className="text-xs text-slate-600">{[item.phone, item.email].filter(Boolean).join(" · ")}</div>
+                      )}
                     </div>
                     <StatusBadge value={item.review_status} />
                   </div>

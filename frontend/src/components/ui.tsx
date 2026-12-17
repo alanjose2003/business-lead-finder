@@ -1,4 +1,4 @@
-import { useEffect, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Inbox, Loader2, X } from "lucide-react";
@@ -166,41 +166,62 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 
 /* ------------------------------ overlays ------------------------------ */
 
+// Open dialogs and drawers, newest last: Escape closes only the top one
+// (e.g. a lead panel opened from an Overview popup).
+const escapeStack: (() => void)[] = [];
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && escapeStack.length) escapeStack[escapeStack.length - 1]();
+});
+
 function useEscape(open: boolean, onClose: () => void) {
+  // Keep the latest onClose without re-registering, so the stack order stays the opening order.
+  const latest = useRef(onClose);
+  useEffect(() => { latest.current = onClose; });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
+    const close = () => latest.current();
+    escapeStack.push(close);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; };
-  }, [open, onClose]);
+    return () => {
+      const i = escapeStack.indexOf(close);
+      if (i !== -1) escapeStack.splice(i, 1);
+      document.body.style.overflow = overflow;
+    };
+  }, [open]);
 }
 
-export function Dialog({ open, onClose, title, children, footer, size = "md" }: {
-  open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; size?: "sm" | "md" | "lg";
+export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: {
+  open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode;
+  /** xl: a wide popup for lists (full screen on phones). */
+  size?: "sm" | "md" | "lg" | "xl";
 }) {
   useEscape(open, onClose);
   if (!open) return null;
+  const xl = size === "xl";
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
+    <div className={clsx("fixed inset-0 z-50 flex items-center justify-center", xl ? "sm:p-4" : "p-4")}>
+      <div className="anim-fade absolute inset-0 bg-slate-900/40" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={clsx(
-          "relative flex max-h-[90vh] w-full flex-col rounded-xl bg-white shadow-xl",
-          size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : "max-w-lg",
+          "anim-pop relative flex w-full flex-col bg-white shadow-xl",
+          xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-xl" : "max-h-[90vh] rounded-xl",
+          size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : size === "md" ? "max-w-lg" : "",
         )}
       >
-        <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+            {description && <div className="mt-0.5 text-sm text-slate-500">{description}</div>}
+          </div>
           <button onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className={clsx("overflow-y-auto px-5 py-4", xl && "flex-1 bg-slate-50")}>{children}</div>
         {footer && <footer className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</footer>}
       </div>
     </div>,
