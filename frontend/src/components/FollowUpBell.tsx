@@ -60,11 +60,11 @@ export default function FollowUpBell() {
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={unread ? `Follow-up reminders: ${unread} unread` : "Follow-up reminders"}
-        className={clsx("relative rounded-full p-2 text-ink-600 transition-colors duration-150 hover:bg-ink-100 hover:text-ink-900 active:bg-ink-200", focusRing, open && "bg-ink-100 text-ink-900")}
+        className={clsx("relative rounded-full p-2 text-white/80 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/15", focusRing, open && "bg-white/10 text-white")}
       >
         <Bell className="h-[18px] w-[18px]" />
         {unread > 0 && (
-          <span className="anim-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-semibold text-white ring-2 ring-white">
+          <span className="anim-pop absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger-600 px-1 text-[10px] font-semibold text-white ring-2 ring-forest-900">
             {unread > 9 ? "9+" : unread}
           </span>
         )}

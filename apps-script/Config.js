@@ -17,6 +17,7 @@ const SHEET_NAMES = Object.freeze({
   LOGS: 'Execution Logs',
   INDEX: 'Processed Index',
   CUSTOM_STATUSES: 'User Lead Statuses',
+  SAVED_FILTERS: 'Saved Filters',
 });
 
 const CONFIG = Object.freeze({
@@ -172,6 +173,13 @@ const CONFIG = Object.freeze({
         'created_at',
       ],
       dateColumns: ['created_at'],
+      numberColumns: [],
+      listColumns: {},
+    },
+    // Per-user New Search filters (SavedFilters.js). filter_json holds the form values.
+    [SHEET_NAMES.SAVED_FILTERS]: {
+      columns: ['user_email', 'filter_id', 'name', 'filter_json', 'created_at', 'updated_at'],
+      dateColumns: ['created_at', 'updated_at'],
       numberColumns: [],
       listColumns: {},
     },

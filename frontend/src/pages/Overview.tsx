@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import clsx from "clsx";
-import { ArrowRight, ClipboardCheck, Filter, Globe, Play, RotateCcw, Users, X } from "lucide-react";
+import { ArrowRight, ClipboardCheck, Compass, Filter, Globe, Loader2, MousePointerClick, Play, RotateCcw, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api } from "../lib/api";
-import type { Overview as OverviewData, OverviewFilters } from "../lib/types";
+import { api, ApiError } from "../lib/api";
+import type { CategoryCatalog, Overview as OverviewData, OverviewFilters, SavedFilter, SearchConfig } from "../lib/types";
 import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/format";
 import {
-  Badge, Button, Card, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, PageHeader, Select, Skeleton, cardClass, focusRing,
+  Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, Input, PageHeader, Skeleton, cardClass, focusRing,
 } from "../components/ui";
 import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRunNow, useSettingsQuery } from "../lib/queries";
 import Leads from "./Leads";
+import { NAME_MAX, SAVED_FILTERS_KEY, SavedFiltersDropdown, cleanName, noFilters, sameFilters, useSavedFilters } from "../components/SavedFilters";
 import Review from "./Review";
 import WebsitesList from "../components/WebsitesList";
 
@@ -75,6 +78,20 @@ function LeadCard({ title, hint, icon, tone, value, onOpen }: {
   );
 }
 
+/* Filter panel controls. Empty (default) choices use lighter text. */
+const panelFocus = "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50";
+const pill = clsx("inline-flex h-10 shrink-0 items-center rounded-full border px-5 text-sm font-semibold transition-colors duration-150", panelFocus);
+const panelLabel = "mb-1.5 block text-[13px] font-semibold text-ink-700";
+const panelSelect = (v: string) => clsx(
+  "select-chevron h-10 w-full cursor-pointer appearance-none rounded-full border border-ink-200 bg-white pl-4 pr-10 text-sm font-medium transition-colors duration-150",
+  "hover:border-ink-300 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 [&>option]:text-ink-800",
+  v ? "text-ink-800" : "text-ink-400",
+);
+function PanelField({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return <div><label htmlFor={id} className={panelLabel}>{label}</label>{children(id)}</div>;
+}
+
 /** Filter button with a panel: edits a draft, Apply sets the active filters. */
 function FilterMenu({ value, onApply, options }: {
   value: OverviewFilters;
@@ -83,21 +100,77 @@ function FilterMenu({ value, onApply, options }: {
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
+  const [naming, setNaming] = useState<string | null>(null);   // name typed in the "Name this filter" pop-up
+  const [saveError, setSaveError] = useState("");
+  const [replace, setReplace] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);   // desktop: panel sits over the Filter button
+  const qc = useQueryClient();
+  const saved = useSavedFilters(open);
+
+  // The panel opens above a dimmed page: placed over the Filter button, page scroll paused.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect();
+      setPos(r && window.innerWidth >= 640 ? { top: Math.max(8, r.top - 8), right: Math.max(8, window.innerWidth - r.right - 8) } : null);
+    };
+    place();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("resize", place); document.body.style.overflow = overflow; };
+  }, [open]);
   const active = Object.values(value).filter(Boolean).length;
 
   useEffect(() => { if (open) setDraft(value); }, [open, value]);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    // A pop-up opened from the panel is not "outside", and Escape closes it first.
+    const inModal = (t: EventTarget | null) => t instanceof Element && Boolean(t.closest('[aria-modal="true"]'));
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !panelRef.current?.contains(t) && !inModal(e.target)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setOpen(false); };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
   const set = <K extends keyof OverviewFilters>(k: K, v: OverviewFilters[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const apply = (f: OverviewFilters) => { onApply(f); setOpen(false); };
+  const apply = (f: OverviewFilters) => { setNaming(null); setSaveError(""); onApply(f); setOpen(false); };
+  // Saving uses the same backend action and cache as the Saved filters dropdown.
+  const save = useMutation({
+    mutationFn: (p: { name: string; filter: OverviewFilters; overwrite?: boolean }) =>
+      api<{ filters: SavedFilter[] }>("saveSavedFilter", p),
+    onSuccess: (r, p) => {
+      qc.setQueryData(SAVED_FILTERS_KEY, r.filters);
+      setReplace(null);
+      toast.success(p.overwrite ? `Filter "${p.name}" replaced` : `Filter "${p.name}" saved`);
+      apply(p.filter);
+    },
+    onError: (err, p) => {
+      if (err instanceof ApiError && err.code === "DUPLICATE" && !p.overwrite) { setReplace(p.name); return; }
+      setReplace(null);
+      if (err instanceof ApiError && err.code === "UNKNOWN_ACTION") setSaveError("Saving filters needs the latest Apps Script deployment.");
+      else setSaveError(err instanceof Error ? err.message : "Could not save the filter.");
+    },
+  });
+  // Apply asks for a name, unless nothing is selected or these filters are already saved.
+  const onApplyClick = () => {
+    if (noFilters(draft) || (saved.data ?? []).some((f) => sameFilters(f.filter, draft))) { apply(draft); return; }
+    setSaveError(""); setNaming("");
+  };
+  const saveNamed = () => {
+    if (save.isPending) return;
+    const name = cleanName(naming ?? "");
+    if (!name) { setSaveError("Enter a name, or choose Skip."); return; }
+    if (name.length > NAME_MAX) { setSaveError(`Use at most ${NAME_MAX} characters.`); return; }
+    setSaveError("");
+    save.mutate({ name, filter: draft });
+  };
 
   return (
     <div className="relative" ref={ref}>
@@ -114,78 +187,125 @@ function FilterMenu({ value, onApply, options }: {
         )}
       </Button>
 
-      {open && (
+      {open && createPortal(<>
+        <div aria-hidden className="anim-fade fixed inset-0 z-40 bg-ink-900/35 backdrop-blur-[2px]" />
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="Overview filters"
-          className="anim-pop fixed inset-x-4 top-20 z-40 rounded-card border border-ink-200 bg-white shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          style={pos ? { top: pos.top, right: pos.right } : undefined}
+          className="anim-pop fixed inset-x-3 top-20 z-40 max-h-[calc(100dvh-6rem)] origin-top-right overflow-y-auto overscroll-contain rounded-[1.25rem] border border-ink-200 bg-white text-ink-900 shadow-pop sm:left-auto sm:max-h-none sm:w-[38rem] sm:overflow-visible"
         >
-          <div className="border-b border-ink-100 px-4 py-3">
-            <p className="text-sm font-semibold text-ink-900">Filter the Overview</p>
-            <p className="text-xs text-ink-500">Applies to the three cards, their lists and the priority chart.</p>
+          <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-100">
+                <Filter className="h-4 w-4 text-brand-600" />
+              </span>
+              <p className="text-[15px] font-semibold tracking-tight">Filter</p>
+            </div>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close filters" title="Close" className={clsx("flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ink-200 text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-800", panelFocus)}>
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <div className="max-h-[60vh] space-y-3 overflow-y-auto px-4 py-3">
-            <Field label="Business category">
+          <div className="px-5 pb-3">
+            <p className={panelLabel}>Saved filters</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1"><SavedFiltersDropdown current={draft} onPick={setDraft} /></div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setDraft(NO_FILTERS)} className={clsx(pill, "border-brand-300 text-brand-700 hover:border-brand-400 hover:bg-brand-50")}>Clear</button>
+                <button type="button" onClick={() => setOpen(false)} className={clsx(pill, "border-ink-200 text-ink-700 hover:border-ink-300 hover:bg-ink-50")}>Cancel</button>
+              </div>
+            </div>
+          </div>
+          <div className="grid gap-x-6 gap-y-3.5 px-5 py-3 sm:grid-cols-2">
+            <PanelField label="Business category">
               {(id) => (
-                <Select id={id} value={draft.main_category} onChange={(e) => set("main_category", e.target.value)}>
+                <select id={id} className={panelSelect(draft.main_category)} value={draft.main_category} onChange={(e) => set("main_category", e.target.value)}>
                   <option value="">All categories</option>
                   {options.categories.map((c) => <option key={c} value={c}>{c}</option>)}
-                </Select>
+                </select>
               )}
-            </Field>
-            <Field label="Location">
+            </PanelField>
+            <PanelField label="Priority">
               {(id) => (
-                <Select id={id} value={draft.city} onChange={(e) => set("city", e.target.value)}>
-                  <option value="">All locations</option>
-                  {options.cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                </Select>
-              )}
-            </Field>
-            <Field label="Lead status" hint="Only qualified leads have a lead status.">
-              {(id) => (
-                <Select id={id} value={draft.status} onChange={(e) => set("status", e.target.value)}>
-                  <option value="">All statuses</option>
-                  {options.statuses.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
-                </Select>
-              )}
-            </Field>
-            <Field label="Priority" hint="Only qualified leads have a priority.">
-              {(id) => (
-                <Select id={id} value={draft.priority} onChange={(e) => set("priority", e.target.value as OverviewFilters["priority"])}>
+                <select id={id} className={panelSelect(draft.priority)} value={draft.priority} onChange={(e) => set("priority", e.target.value as OverviewFilters["priority"])}>
                   <option value="">All priorities</option>
                   {options.priorities.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
-                </Select>
+                </select>
               )}
-            </Field>
-            <Field label="Website availability">
+            </PanelField>
+            <PanelField label="Location">
               {(id) => (
-                <Select id={id} value={draft.website} onChange={(e) => set("website", e.target.value as OverviewFilters["website"])}>
+                <select id={id} className={panelSelect(draft.city)} value={draft.city} onChange={(e) => set("city", e.target.value)}>
+                  <option value="">All locations</option>
+                  {options.cities.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              )}
+            </PanelField>
+            <PanelField label="Website availability">
+              {(id) => (
+                <select id={id} className={panelSelect(draft.website)} value={draft.website} onChange={(e) => set("website", e.target.value as OverviewFilters["website"])}>
                   <option value="">Any</option>
                   <option value="with">{WEBSITE_LABELS.with}</option>
                   <option value="without">{WEBSITE_LABELS.without}</option>
-                </Select>
+                </select>
               )}
-            </Field>
-            <Field label="Lead qualification">
+            </PanelField>
+            <PanelField label="Lead status">
               {(id) => (
-                <Select id={id} value={draft.group} onChange={(e) => set("group", e.target.value as OverviewFilters["group"])}>
+                <select id={id} className={panelSelect(draft.status)} value={draft.status} onChange={(e) => set("status", e.target.value)}>
+                  <option value="">All statuses</option>
+                  {options.statuses.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
+                </select>
+              )}
+            </PanelField>
+            <PanelField label="Lead qualification">
+              {(id) => (
+                <select id={id} className={panelSelect(draft.group)} value={draft.group} onChange={(e) => set("group", e.target.value as OverviewFilters["group"])}>
                   <option value="">All</option>
                   <option value="qualified">{GROUP_LABELS.qualified}</option>
                   <option value="review">{GROUP_LABELS.review}</option>
                   <option value="website">{GROUP_LABELS.website}</option>
-                </Select>
+                </select>
               )}
-            </Field>
+            </PanelField>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-ink-100 px-4 py-3">
-            <Button variant="ghost" size="sm" onClick={() => setDraft(NO_FILTERS)}>Clear</Button>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button size="sm" variant="primary" onClick={() => apply(draft)}>Apply</Button>
-            </div>
+          <div className="flex justify-end px-5 pb-4 pt-3">
+            <button type="button" onClick={onApplyClick} className={clsx(pill, "border-transparent bg-brand-600 px-7 text-white shadow-[0_6px_16px_-6px_rgb(15_85_96/0.55)] hover:bg-brand-700")}>Apply</button>
           </div>
         </div>
-      )}
+      </>, document.body)}
+      <Dialog
+        open={naming !== null && replace === null}
+        onClose={() => { setNaming(null); setSaveError(""); }}
+        title="Name this filter"
+        size="sm"
+        footer={<>
+          <Button onClick={() => apply(draft)} disabled={save.isPending}>Skip</Button>
+          <Button variant="primary" onClick={saveNamed} aria-busy={save.isPending || undefined}
+            icon={save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}>Save &amp; apply</Button>
+        </>}
+      >
+        <Field label="Filter name" hideLabel error={saveError}>
+          {(id) => (
+            <Input
+              id={id} autoFocus value={naming ?? ""} maxLength={NAME_MAX + 10} placeholder="e.g. Kochi high priority"
+              aria-invalid={saveError ? true : undefined}
+              onChange={(e) => { setNaming(e.target.value); setSaveError(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveNamed(); } }}
+            />
+          )}
+        </Field>
+      </Dialog>
+      <ConfirmDialog
+        open={replace !== null}
+        onClose={() => setReplace(null)}
+        onConfirm={() => replace && save.mutate({ name: replace, filter: draft, overwrite: true })}
+        loading={save.isPending}
+        title="Replace saved filter?"
+        message={<>You already have a filter named <b>{replace}</b>. Replace it with these filters?</>}
+        confirmLabel="Replace"
+      />
     </div>
   );
 }
@@ -280,10 +400,81 @@ function PriorityList({ priority, filters }: { priority: Priority | "ALL"; filte
 
 function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
+    <div className="flex items-center justify-between gap-3 py-[7px] text-sm">
       <span className="text-ink-500">{label}</span>
       <span className="text-right font-medium text-ink-800">{value}</span>
     </div>
+  );
+}
+
+/** One figure in the compact Run statistics grid. */
+function Stat({ label, value, tone }: { label: string; value: number; tone?: "success" | "warning" | "danger" | "info" }) {
+  return (
+    <div className="rounded-control border border-ink-100 bg-ink-50/70 px-3 py-1.5">
+      <div className="text-[11px] font-medium text-ink-500">{label}</div>
+      <div className={clsx("tabular text-base font-semibold leading-snug",
+        tone === "success" ? "text-success-700" : tone === "warning" ? "text-warning-700" : tone === "danger" ? "text-danger-700" : tone === "info" ? "text-info-700" : "text-ink-900")}>
+        {formatNumber(value)}
+      </div>
+    </div>
+  );
+}
+
+/** "Fashion & Clothing in Kochi" for a saved search row. */
+function searchLabel(c: SearchConfig, catalog?: CategoryCatalog) {
+  const what = c.all_categories ? (catalog?.all_label ?? "All categories")
+    : c.main_categories.length ? c.main_categories.map(id => catalog?.mains.find(m => m.id === id)?.name ?? id).join(", ")
+    : c.business_category || "Businesses";
+  const where = [c.target_city, c.target_district, c.target_state].filter(Boolean)[0] ?? "";
+  return where ? `${what} in ${where}` : what;
+}
+
+/**
+ * Invitation to start a run. Points at the existing Run now button (no second button)
+ * and names the searches a run would use.
+ */
+function DiscoveryBanner({ configs, catalog, onShowRun }: { configs?: SearchConfig[]; catalog?: CategoryCatalog; onShowRun: () => void }) {
+  const enabled = (configs ?? []).filter(c => c.enabled);
+  return (
+    <section aria-labelledby="discover-title" className="relative mb-4 overflow-hidden rounded-card bg-forest-900 text-white shadow-card">
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_140%_at_0%_0%,var(--color-forest-700)_0%,transparent_55%)]" />
+      <svg aria-hidden viewBox="0 0 200 200" className="pointer-events-none absolute -right-10 top-1/2 h-56 w-56 -translate-y-1/2 opacity-60" fill="none">
+        <g stroke="var(--color-gold-500)">
+          <circle cx="100" cy="100" r="92" strokeOpacity="0.14" /><circle cx="100" cy="100" r="64" strokeOpacity="0.2" /><circle cx="100" cy="100" r="36" strokeOpacity="0.28" />
+        </g>
+        <circle cx="54" cy="70" r="3" fill="var(--color-gold-400)" /><circle cx="140" cy="128" r="3" fill="var(--color-gold-400)" opacity="0.7" />
+      </svg>
+      <div className="relative flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gold-400/40 bg-white/[0.06] text-gold-400">
+          <Compass className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="discover-title" className="text-[15px] font-semibold tracking-tight">Ready to discover new business opportunities?</h2>
+          <p className="mt-0.5 text-sm text-white/70">Just click the Run button to start finding businesses based on your search configuration.</p>
+          {configs && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-xs text-white/55">
+              {enabled.length === 0 ? (
+                <>No searches are switched on yet. <Link to="/configs" className="font-medium text-gold-400 underline-offset-2 hover:underline">Add a search</Link></>
+              ) : (
+                <>
+                  <span className="font-medium text-gold-200">{enabled.length} active search{enabled.length === 1 ? "" : "es"}</span>
+                  <span aria-hidden>·</span>
+                  <span className="truncate">{searchLabel(enabled[0], catalog)}{enabled.length > 1 ? ` and ${enabled.length - 1} more` : ""}</span>
+                  <span aria-hidden>·</span>
+                  <Link to="/configs" className="font-medium text-gold-400 underline-offset-2 hover:underline">Manage</Link>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+        <button
+          type="button" onClick={onShowRun}
+          className={clsx("inline-flex shrink-0 items-center gap-1.5 self-start rounded-control border border-gold-400/40 px-3 py-1.5 text-xs font-medium text-gold-200 transition-colors duration-200 hover:border-gold-400 hover:bg-white/[0.06] hover:text-white sm:self-center", focusRing)}
+        >
+          <MousePointerClick className="h-3.5 w-3.5" /> Show me the Run button
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -303,6 +494,17 @@ export default function Overview() {
   const runNow = useRunNow();
   const catalog = useCategories();
   const mine = useMyLeadStatuses();
+  const configs = useQuery({ queryKey: ["configs"], queryFn: () => api<SearchConfig[]>("listConfigs"), staleTime: 60_000 });
+  const [pointRun, setPointRun] = useState(0);
+  const showRun = () => {
+    const btn = document.getElementById("overview-run-now");
+    btn?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    setPointRun(n => n + 1);
+  };
+  // After the button remounts (restarting its highlight), move keyboard focus to it.
+  useEffect(() => {
+    if (pointRun) document.getElementById("overview-run-now")?.focus({ preventScroll: true });
+  }, [pointRun]);
 
   const d = q.data;
   const t = d?.totals;
@@ -322,7 +524,11 @@ export default function Overview() {
     />
   );
   const header = (
-    <PageHeader title="Overview" description="A summary of everything the lead finder has done so far." actions={filterMenu} />
+    <PageHeader
+      title="Overview"
+      description="A summary of everything the lead finder has done so far."
+      actions={filterMenu}
+    />
   );
 
   if (q.isError && !d) {
@@ -339,6 +545,7 @@ export default function Overview() {
     <>
       {header}
       <ActiveFilters value={filters} onChange={setFilters} />
+      <DiscoveryBanner configs={configs.data} catalog={catalog.data} onShowRun={showRun} />
 
       <div className={clsx("grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
         {!t ? CARDS.map((c) => <Skeleton key={c.key} className="h-[88px] rounded-card" />) : CARDS.map((c) => (
@@ -360,10 +567,10 @@ export default function Overview() {
         {card && <CardList key={card.key + JSON.stringify(filters)} card={card.key} filters={filters} />}
       </Dialog>
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
         <Card
           title={filtered ? "Leads by priority (filtered)" : "Leads by priority"}
-          className="lg:col-span-2"
+          className="md:col-span-2 xl:col-span-5"
           action={d && (
             <button
               type="button"
@@ -409,7 +616,7 @@ export default function Overview() {
                   </button>
                 );
               })}
-              <p className="px-2.5 pt-2 text-xs text-ink-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
+              <p className="px-2.5 pt-1.5 text-xs text-ink-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
             </div>
           )}
         </Card>
@@ -431,31 +638,50 @@ export default function Overview() {
           {openPriority && <PriorityList key={openPriority + JSON.stringify(filters)} priority={openPriority} filters={filters} />}
         </Dialog>
 
-        <Card title="Run statistics">
-          {!d ? <Skeleton className="h-24" /> : (
-            <div className="divide-y divide-ink-100">
-              <Row label="Businesses checked" value={formatNumber(d.totals.businesses_checked)} />
-              <Row label="Total discovered" value={formatNumber(d.totals.total_discovered)} />
-              <Row label="Total runs" value={formatNumber(d.executions.total)} />
-              <Row label="Success" value={formatNumber(d.executions.success)} />
-              <Row label="Partial" value={formatNumber(d.executions.partial)} />
-              <Row label="Failed" value={formatNumber(d.executions.failed)} />
-              <Row label="Running" value={formatNumber(d.executions.running)} />
+        <Card title="Run statistics" className="xl:col-span-3">
+          {!d ? <Skeleton className="h-40" /> : (
+            <div className="grid grid-cols-2 gap-2">
+              <Stat label="Businesses checked" value={d.totals.businesses_checked} />
+              <Stat label="Total discovered" value={d.totals.total_discovered} />
+              <Stat label="Total runs" value={d.executions.total} />
+              <Stat label="Success" value={d.executions.success} tone="success" />
+              <Stat label="Partial" value={d.executions.partial} tone="warning" />
+              <Stat label="Failed" value={d.executions.failed} tone="danger" />
+              <div className="col-span-2"><Stat label="Running" value={d.executions.running} tone="info" /></div>
             </div>
           )}
         </Card>
 
-        <Card title="Latest run" className="lg:col-span-2" action={<Link to="/executions" className="text-xs font-medium text-brand-600 hover:underline">All runs</Link>}>
+        <Card title="Automation" className="xl:col-span-4" action={<Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Settings</Link>}>
+          {!auto ? <Skeleton className="h-32" /> : (
+            <div className="space-y-3">
+              <div className="divide-y divide-ink-100">
+                <Row label="Status" value={auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>} />
+                <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
+                <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
+                <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : "None"} />
+              </div>
+              {auto.job_in_progress?.note && <p className="text-xs text-warning-700">{auto.job_in_progress.note}</p>}
+              <Button
+                id="overview-run-now" key={pointRun} variant="primary" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}
+                className={clsx("w-full", pointRun > 0 && "run-attention")}
+              >
+                Run now
+              </Button>
+            </div>
+          )}
+        </Card>
+        <Card title="Latest run" className="md:col-span-2 xl:col-span-12" action={<Link to="/executions" className="text-xs font-medium text-brand-600 hover:underline">All runs</Link>}>
           {!d ? <Skeleton className="h-32" /> : !latest ? (
             <p className="text-sm text-ink-500">No runs yet. Add a search on the Search Configuration page, then press Run now.</p>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <ExecutionBadge value={latest.execution_status} />
                 <span className="text-sm font-medium text-ink-800">{latest.category || "—"}</span>
                 <span className="text-sm text-ink-500">· {latest.location || "—"}</span>
               </div>
-              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 xl:grid-cols-4">
                 <Row label="Started" value={formatDate(latest.execution_start)} />
                 <Row label="Ended" value={formatDate(latest.execution_end)} />
                 <Row label="Processed" value={formatNumber(latest.total_processed)} />
@@ -470,22 +696,6 @@ export default function Overview() {
           )}
         </Card>
 
-        <Card title="Automation" action={<Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Settings</Link>}>
-          {!auto ? <Skeleton className="h-32" /> : (
-            <div className="space-y-3">
-              <div className="divide-y divide-ink-100">
-                <Row label="Status" value={auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>} />
-                <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
-                <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
-                <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : "None"} />
-              </div>
-              {auto.job_in_progress?.note && <p className="text-xs text-warning-700">{auto.job_in_progress.note}</p>}
-              <Button variant="primary" className="w-full" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}>
-                Run now
-              </Button>
-            </div>
-          )}
-        </Card>
       </div>
 
     </>

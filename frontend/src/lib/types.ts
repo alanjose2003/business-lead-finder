@@ -134,3 +134,6 @@ export type PlaceOption = {
   target_city: string; target_district: string; target_state: string; country: string;
   lat: number; lon: number;
 };
+
+/** A named Overview filter selection (see apps-script/SavedFilters.js). */
+export type SavedFilter = { filter_id: string; name: string; filter: OverviewFilters; created_at: string; updated_at: string };

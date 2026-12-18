@@ -164,6 +164,10 @@ const DashboardAPI = {
     addMyLeadStatus: function (p, email) { return DashboardAPI.addMyLeadStatus_(p, email); },
     deleteMyLeadStatus: function (p, email) { return DashboardAPI.deleteMyLeadStatus_(p, email); },
     testCategory: function (p) { return DashboardAPI.testCategory_(p); },
+
+    listSavedFilters: function (p, email) { return SavedFilters.list(email); },
+    saveSavedFilter: function (p, email) { return SavedFilters.save(p, email); },
+    deleteSavedFilter: function (p, email) { return SavedFilters.remove(p, email); },
   },
 
   /* ------------------------- overview ------------------------- */

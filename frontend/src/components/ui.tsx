@@ -204,8 +204,9 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 // Open dialogs and drawers, newest last: Escape closes only the top one
 // (e.g. a lead panel opened from an Overview popup).
 const escapeStack: (() => void)[] = [];
+// The handled key is marked (defaultPrevented) so other Escape listeners, e.g. a popover under the dialog, leave it alone.
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && escapeStack.length) escapeStack[escapeStack.length - 1]();
+  if (e.key === "Escape" && escapeStack.length) { e.preventDefault(); escapeStack[escapeStack.length - 1](); }
 });
 
 function useEscape(open: boolean, onClose: () => void) {

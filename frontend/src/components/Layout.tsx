@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
+import logo from "../assets/creztio-logo.jpg";
 import { useAuth } from "../lib/auth";
 import { Drawer, focusRing } from "./ui";
 import { WhatsAppLauncher } from "./whatsapp/Launcher";
@@ -15,30 +16,38 @@ const NAV = [
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 
+/** Company logo (white on black: blends into the dark header) and the product name. */
 function Brand() {
   return (
-    <NavLink to="/" className={clsx("flex shrink-0 items-center gap-2.5 rounded-control", focusRing)}>
-      <span className="flex h-8 w-8 items-center justify-center rounded-control bg-brand-600 text-white shadow-card ring-1 ring-brand-700">
-        <Search className="h-4 w-4" strokeWidth={2.25} />
-      </span>
-      <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-ink-900">Business Lead Finder</span>
+    <NavLink to="/" className={clsx("flex shrink-0 items-center gap-3 rounded-control", focusRing)} aria-label="Business Lead Finder, Overview">
+      <img src={logo} alt="Creztio" width={1581} height={314} draggable={false} className="logo-on-dark hidden h-[18px] w-auto select-none sm:block" />
+      <span aria-hidden className="hidden h-5 w-px bg-white/20 sm:block" />
+      <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-white">Business Lead Finder</span>
     </NavLink>
   );
 }
 
+type Box = { left: number; width: number };
+const boxOf = (el: HTMLElement): Box => ({ left: el.offsetLeft, width: el.offsetWidth });
+
 /**
- * Desktop links. Hover: a soft background and darker text. Active: navy text and a
- * slim underline that slides to the selected link (stays when the cursor leaves).
+ * Desktop links on the dark header.
+ * Hover: a soft highlight slides from link to link following the cursor (or keyboard focus)
+ * and fades out when the pointer leaves the bar.
+ * Active: a gold underline under the current page; it stays put while other links are hovered.
  */
 function TopNav() {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
-  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  const [active, setActive] = useState<Box | null>(null);
+  const [hover, setHover] = useState<Box | null>(null);   // last hovered link (kept while fading out)
+  const [visible, setVisible] = useState(false);
+  const [glide, setGlide] = useState(false);   // false on first hover: appear in place instead of sliding in
 
   useLayoutEffect(() => {
     const update = () => {
       const el = navRef.current?.querySelector<HTMLElement>('a[aria-current="page"]');
-      setBar(el ? { left: el.offsetLeft + 10, width: el.offsetWidth - 20 } : null);
+      setActive(el ? boxOf(el) : null);
     };
     update();
     window.addEventListener("resize", update);
@@ -46,36 +55,63 @@ function TopNav() {
     return () => window.removeEventListener("resize", update);
   }, [pathname]);
 
+  const point = (el: HTMLElement) => {
+    setGlide(visible);
+    setHover(boxOf(el));
+    setVisible(true);
+  };
+  const leave = () => setVisible(false);
+
   return (
-    <nav ref={navRef} aria-label="Main" className="relative flex h-16 items-center gap-0.5">
+    <nav
+      ref={navRef} aria-label="Main" className="relative flex h-16 items-center gap-0.5"
+      onMouseLeave={leave}
+      onBlur={e => { if (!navRef.current?.contains(e.relatedTarget as Node)) leave(); }}
+    >
+      {/* hover highlight */}
+      <span
+        aria-hidden
+        className={clsx(
+          "pointer-events-none absolute top-1/2 h-9 -translate-y-1/2 rounded-control bg-white/[0.09] ring-1 ring-inset ring-white/10",
+          // one transition class only (two would override each other)
+          glide ? "transition-[left,width,opacity] duration-300 ease-soft" : "transition-opacity duration-200 ease-soft",
+          visible && hover ? "opacity-100" : "opacity-0",
+        )}
+        style={hover ?? undefined}
+      />
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
           end={to === "/"}
+          onMouseEnter={e => point(e.currentTarget)}
+          onFocus={e => point(e.currentTarget)}
           className={({ isActive }) => clsx(
-            "group flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-1.5 text-[13.5px] font-medium",
-            "transition-[background-color,color] duration-150 ease-soft",
-            focusRing,
-            isActive ? "text-brand-600" : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+            "group relative flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-2 text-[13.5px] font-medium",
+            "transition-colors duration-200 ease-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/60",
+            isActive ? "text-white" : "text-white/70 hover:text-white",
           )}
         >
           {({ isActive }) => <>
-            <Icon className={clsx("h-4 w-4 shrink-0 transition-colors duration-150", isActive ? "text-brand-600" : "text-ink-400 group-hover:text-ink-700")} />
+            <Icon className={clsx(
+              "h-4 w-4 shrink-0 transition-[color,transform] duration-200 ease-soft group-hover:-translate-y-px",
+              isActive ? "text-gold-400" : "text-white/55 group-hover:text-gold-200",
+            )} />
             {label}
           </>}
         </NavLink>
       ))}
+      {/* active page marker */}
       <span
         aria-hidden
-        className={clsx("absolute bottom-0 h-[2px] rounded-full bg-brand-600 transition-[left,width,opacity] duration-300 ease-soft", !bar && "opacity-0")}
-        style={bar ? { left: bar.left, width: bar.width } : undefined}
+        className={clsx("pointer-events-none absolute bottom-0 h-[2px] rounded-full bg-gold-400 shadow-[0_0_10px_rgb(216_189_130/0.55)] transition-[left,width,opacity] duration-300 ease-soft", !active && "opacity-0")}
+        style={active ? { left: active.left + 12, width: active.width - 24 } : undefined}
       />
     </nav>
   );
 }
 
-/** Mobile and tablet menu: a list with a navy marker on the selected page and touch feedback. */
+/** Mobile and tablet menu: a list with a gold marker on the selected page and touch feedback. */
 function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   return (
     <nav aria-label="Main" className="space-y-0.5 p-3">
@@ -90,7 +126,7 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
             "transition-[background-color,color,transform] duration-150 ease-soft active:scale-[0.99] active:bg-ink-200",
             focusRing,
             isActive
-              ? "bg-brand-50 text-brand-600 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-brand-600"
+              ? "bg-brand-50 text-brand-700 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-gold-500"
               : "text-ink-700 hover:bg-ink-100 hover:text-ink-900",
           )}
         >
@@ -124,14 +160,14 @@ function UserMenu() {
     <div className="relative">
       <button
         onClick={() => setOpen(o => !o)}
-        className={clsx("flex items-center gap-2 rounded-full py-1 pl-1 pr-1 transition-colors hover:bg-ink-100 sm:pr-3", focusRing)}
+        className={clsx("flex items-center gap-2 rounded-full py-1 pl-1 pr-1 transition-colors hover:bg-white/10 active:bg-white/15 sm:pr-3", focusRing, open && "bg-white/10")}
         aria-haspopup="menu"
         aria-expanded={open}
       >
         {user.picture
-          ? <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-7 w-7 rounded-full ring-1 ring-ink-200" />
-          : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-600 ring-1 ring-brand-200">{initial}</span>}
-        <span className="hidden max-w-40 truncate text-[13px] font-medium text-ink-700 sm:block">{user.name || user.email}</span>
+          ? <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-7 w-7 rounded-full ring-1 ring-gold-400/50" />
+          : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-gold-200 ring-1 ring-gold-400/40">{initial}</span>}
+        <span className="hidden max-w-40 truncate text-[13px] font-medium text-white/85 sm:block">{user.name || user.email}</span>
       </button>
       {open && (
         <>
@@ -161,9 +197,9 @@ export default function Layout({ children }: { children?: ReactNode }) {
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 border-b border-ink-200 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-          <button className={clsx("-ml-1 rounded-control p-2 text-ink-600 transition-colors hover:bg-ink-100 active:bg-ink-200 xl:hidden", focusRing)} onClick={() => setMobileOpen(true)} aria-label="Open menu">
+      <header className="sticky top-0 z-20 bg-forest-900 shadow-[0_1px_0_rgb(216_189_130/0.18),0_6px_20px_-12px_rgb(0_0_0/0.5)]">
+        <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-4 px-4 sm:px-6 lg:px-8">
+          <button className={clsx("-ml-1 rounded-control p-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 xl:hidden", focusRing)} onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
           <Brand />
@@ -181,13 +217,13 @@ export default function Layout({ children }: { children?: ReactNode }) {
         <MobileNav onNavigate={() => setMobileOpen(false)} />
       </Drawer>
 
-      <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8">
         {/* key: each page fades in when it opens */}
-        <div key={pathname} className="anim-page mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+        <div key={pathname} className="anim-page mx-auto max-w-[1400px]">{children ?? <Outlet />}</div>
       </main>
 
       <footer className="border-t border-ink-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl"><Attribution /></div>
+        <div className="mx-auto max-w-[1400px]"><Attribution /></div>
       </footer>
       <WhatsAppLauncher />
     </div>
