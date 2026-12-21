@@ -22,9 +22,15 @@ type CardKey = "qualified" | "review" | "website";
 const NO_FILTERS: OverviewFilters = { main_category: "", city: "", status: "", priority: "", website: "", group: "" };
 
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
-type Priority = (typeof PRIORITIES)[number];
-/** Muted chart colours from the design tokens. */
-const PRIORITY_COLORS: Record<Priority, string> = { HIGH: "bg-success-500", MEDIUM: "bg-warning-400", LOW: "bg-ink-400" };
+/** Dot colours for the default lead statuses (design tokens); other statuses cycle through EXTRA_DOTS. */
+const STATUS_DOTS: Record<string, string> = {
+  NEW: "bg-brand-500", CONTACTED: "bg-gold-500", FOLLOW_UP: "bg-warning-400", INTERESTED: "bg-forest-600",
+  CONVERTED: "bg-success-500", NOT_INTERESTED: "bg-ink-400", INVALID: "bg-danger-500",
+};
+const EXTRA_DOTS = ["bg-brand-300", "bg-gold-400", "bg-forest-600", "bg-ink-500"];
+const statusDot = (status: string, extraIndex: number) => STATUS_DOTS[status] ?? EXTRA_DOTS[extraIndex % EXTRA_DOTS.length];
+/** Rows shown on the card itself; the popup lists every status. */
+const CARD_STATUS_ROWS = 6;
 
 const WEBSITE_LABELS = { with: "Has a website", without: "No website" } as const;
 const GROUP_LABELS = { qualified: "Qualified leads", review: "Review required", website: "With websites" } as const;
@@ -376,8 +382,8 @@ function CardList({ card, filters }: { card: CardKey; filters: OverviewFilters }
   return <WebsitesList scope={{ main_category: filters.main_category || undefined, city: filters.city || undefined, website }} />;
 }
 
-/** Qualified leads of one priority (or all), with the other active filters. */
-function PriorityList({ priority, filters }: { priority: Priority | "ALL"; filters: OverviewFilters }) {
+/** Qualified leads of one status (or all), with the other active filters. */
+function StatusList({ status, filters }: { status: string; filters: OverviewFilters }) {
   if (filters.group && filters.group !== "qualified") {
     return (
       <EmptyState
@@ -389,10 +395,7 @@ function PriorityList({ priority, filters }: { priority: Priority | "ALL"; filte
   return (
     <Leads
       embedded
-      initial={{
-        main_category: filters.main_category, city: filters.city, status: filters.status,
-        priority: priority === "ALL" ? filters.priority : priority,
-      }}
+      initial={{ main_category: filters.main_category, city: filters.city, status: status || filters.status, priority: filters.priority }}
       scope={{ website: filters.website || undefined }}
     />
   );
@@ -481,7 +484,8 @@ function DiscoveryBanner({ configs, catalog, onShowRun }: { configs?: SearchConf
 export default function Overview() {
   const [filters, setFilters] = useState<OverviewFilters>(NO_FILTERS);
   const [openCard, setOpenCard] = useState<CardKey | null>(null);
-  const [openPriority, setOpenPriority] = useState<Priority | "ALL" | null>(null);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [statusTab, setStatusTab] = useState("");
   const filtered = Object.values(filters).some(Boolean);
 
   const q = useQuery({
@@ -537,8 +541,19 @@ export default function Overview() {
     return <>{header}<ActiveFilters value={filters} onChange={setFilters} /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
   }
 
-  const priorityMax = Math.max(1, ...PRIORITIES.map(p => d?.leads_by_priority[p] ?? 0));
-  const priorityTotal = PRIORITIES.reduce((sum, p) => sum + (d?.leads_by_priority[p] ?? 0), 0);
+  // Every status that has leads: the defaults in their usual order, then custom statuses A-Z. Real counts from the backend.
+  const statusCounts = d?.leads_by_status ?? {};
+  const statusRows = Object.keys(statusCounts)
+    .filter((k) => (statusCounts[k] ?? 0) > 0 && k !== "(blank)")
+    .sort((a, b) => {
+      const ia = DEFAULT_LEAD_STATUSES.indexOf(a as never), ib = DEFAULT_LEAD_STATUSES.indexOf(b as never);
+      return ia === -1 && ib === -1 ? a.localeCompare(b) : ia === -1 ? 1 : ib === -1 ? -1 : ia - ib;
+    });
+  const blankCount = statusCounts["(blank)"] ?? 0;
+  const statusTotal = statusRows.reduce((sum, k) => sum + statusCounts[k], 0) + blankCount;
+  const statusMax = Math.max(1, ...statusRows.map((k) => statusCounts[k]));
+  const extraIndex = (k: string) => statusRows.filter((x) => !(x in STATUS_DOTS)).indexOf(k);
+  const openStatus = () => { setStatusTab(""); setStatusOpen(true); };
   const latest = d?.latest_execution;
   const auto = d?.automation;
   const card = CARDS.find((c) => c.key === openCard);
@@ -570,74 +585,99 @@ export default function Overview() {
       </Dialog>
 
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
-        <Card
-          title={filtered ? "Leads by priority (filtered)" : "Leads by priority"}
-          className="md:col-span-2 xl:col-span-5"
-          action={d && (
-            <button
-              type="button"
-              onClick={() => setOpenPriority("ALL")}
-              aria-haspopup="dialog"
-              className="text-xs font-medium text-brand-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-            >
-              View all {formatNumber(priorityTotal)}
-            </button>
-          )}
+        {/* The whole card opens the popup */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-haspopup="dialog"
+          aria-label={`Leads by status: ${formatNumber(statusTotal)} leads. Open the list by status.`}
+          onClick={openStatus}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStatus(); } }}
+          className={clsx("group/card cursor-pointer rounded-card transition-shadow duration-200 hover:shadow-pop md:col-span-2 xl:col-span-5", focusRing)}
         >
-          {!d ? <Skeleton className="h-24" /> : (
-            <div className={clsx("space-y-1 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
-              {PRIORITIES.map(p => {
-                const n = d.leads_by_priority[p] ?? 0;
-                const share = priorityTotal ? Math.round((n / priorityTotal) * 100) : 0;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setOpenPriority(p)}
-                    aria-haspopup="dialog"
-                    aria-label={`${humanize(p)} priority: ${formatNumber(n)} leads. Open the list.`}
-                    className={clsx("group block w-full cursor-pointer rounded-control px-2.5 py-2 text-left transition-colors duration-150 hover:bg-ink-50 active:bg-ink-100", focusRing)}
-                  >
-                    <div className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
-                      <span className="flex items-center gap-2 font-medium text-ink-700 group-hover:text-brand-600">
-                        <span className={clsx("h-2 w-2 rounded-full", PRIORITY_COLORS[p])} />
-                        {humanize(p)}
-                      </span>
-                      <span className="tabular flex items-center gap-2 text-ink-500">
-                        <span className="font-semibold text-ink-800">{formatNumber(n)}</span>
-                        <span className="w-9 text-right text-xs">{share}%</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-ink-300 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:text-brand-500" />
-                      </span>
+          <Card
+            title={filtered ? "Leads by status (filtered)" : "Leads by status"}
+            className="h-full"
+            action={d && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 group-hover/card:underline">
+                View all {formatNumber(statusTotal)}
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover/card:translate-x-0.5" />
+              </span>
+            )}
+          >
+            {!d ? <Skeleton className="h-24" /> : statusRows.length === 0 && blankCount === 0 ? (
+              <p className="py-6 text-center text-sm text-ink-500">No qualified leads{filtered ? " match these filters" : " yet"}.</p>
+            ) : (
+              <div className={clsx("space-y-2.5 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
+                {statusRows.slice(0, CARD_STATUS_ROWS).map((k) => {
+                  const n = statusCounts[k];
+                  const share = statusTotal ? Math.round((n / statusTotal) * 100) : 0;
+                  return (
+                    <div key={k}>
+                      <div className="mb-1 flex items-center justify-between gap-3 text-[13px]">
+                        <span className="flex min-w-0 items-center gap-2 font-medium text-ink-700">
+                          <span className={clsx("h-2 w-2 shrink-0 rounded-full", statusDot(k, extraIndex(k)))} />
+                          <span className="truncate">{humanize(k)}</span>
+                        </span>
+                        <span className="tabular flex items-center gap-2 text-ink-500">
+                          <span className="font-semibold text-ink-800">{formatNumber(n)}</span>
+                          <span className="w-9 text-right text-xs">{share}%</span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
+                        <div
+                          className={clsx("anim-bar h-full rounded-full transition-[width] duration-500 ease-soft", statusDot(k, extraIndex(k)))}
+                          style={{ width: `${(n / statusMax) * 100}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
-                      <div
-                        className={clsx("anim-bar h-full rounded-full transition-[width] duration-500 ease-soft", PRIORITY_COLORS[p])}
-                        style={{ width: `${(n / priorityMax) * 100}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-              <p className="px-2.5 pt-1.5 text-xs text-ink-500">High = phone and email, Medium = phone only, Low = no phone yet. Select a priority to see its leads.</p>
-            </div>
-          )}
-        </Card>
+                  );
+                })}
+                {statusRows.length > CARD_STATUS_ROWS && (
+                  <p className="pt-0.5 text-xs text-ink-500">+ {statusRows.length - CARD_STATUS_ROWS} more status{statusRows.length - CARD_STATUS_ROWS === 1 ? "" : "es"} in the list</p>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
 
         <Dialog
-          open={openPriority !== null}
-          onClose={() => setOpenPriority(null)}
-          title={openPriority === "ALL" || openPriority === null ? "Qualified leads by priority" : `${humanize(openPriority)} priority leads`}
+          open={statusOpen}
+          onClose={() => setStatusOpen(false)}
+          title="Qualified leads by status"
           size="xl"
-          description={openPriority && (
+          blurBackdrop
+          description={
             <>
-              {openPriority === "ALL"
-                ? `${formatNumber(priorityTotal)} leads across all priorities`
-                : `${formatNumber(d?.leads_by_priority[openPriority] ?? 0)} leads with ${humanize(openPriority).toLowerCase()} priority`}
+              {formatNumber(statusTotal)} leads across {formatNumber(statusRows.length)} status{statusRows.length === 1 ? "" : "es"}
               {filtered && <span className="text-brand-600"> · {filterSummary(filters)}</span>}
             </>
-          )}
+          }
         >
-          {openPriority && <PriorityList key={openPriority + JSON.stringify(filters)} priority={openPriority} filters={filters} />}
+          <div role="tablist" aria-label="Lead status" className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            {[{ key: "", label: "All", count: statusTotal }, ...statusRows.map((k) => ({ key: k, label: humanize(k), count: statusCounts[k] }))].map((t) => {
+              const active = statusTab === t.key;
+              return (
+                <button
+                  key={t.key || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStatusTab(t.key)}
+                  className={clsx(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors duration-150",
+                    active ? "border-brand-600 bg-brand-600 text-white shadow-card" : "border-ink-200 bg-white text-ink-700 hover:border-brand-300 hover:bg-brand-50",
+                    focusRing,
+                  )}
+                >
+                  {t.key && <span className={clsx("h-1.5 w-1.5 rounded-full", active ? "bg-white" : statusDot(t.key, extraIndex(t.key)))} />}
+                  {t.label}
+                  <span className={clsx("tabular text-xs", active ? "text-white/80" : "text-ink-500")}>{formatNumber(t.count)}</span>
+                </button>
+              );
+            })}
+          </div>
+          {statusOpen && <StatusList key={statusTab + JSON.stringify(filters)} status={statusTab} filters={filters} />}
         </Dialog>
 
         <Card title="Run statistics" className="xl:col-span-3">

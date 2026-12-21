@@ -251,8 +251,10 @@ function usePresence<T>(open: boolean, content: T) {
 
 const closeButton = clsx("rounded-control p-1.5 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700", focusRing);
 
-export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: {
+export function Dialog({ open, onClose, title, description, children, footer, size = "md", blurBackdrop = false }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode;
+  /** A subtle blur of the page behind the popup (the popup itself stays sharp). */
+  blurBackdrop?: boolean;
   /** xl: a wide popup for lists (full screen on phones). */
   size?: "sm" | "md" | "lg" | "xl";
 }) {
@@ -263,7 +265,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   const xl = size === "xl";
   return createPortal(
     <div className={clsx("fixed inset-0 z-50 flex items-center justify-center", xl ? "sm:p-4" : "p-4", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
-      <div className={clsx("absolute inset-0 bg-ink-900/45", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
+      <div className={clsx("absolute inset-0 bg-ink-900/45", blurBackdrop && "backdrop-blur-[3px]", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"

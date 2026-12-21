@@ -823,6 +823,111 @@ function LeadDrawer({
               )}
             </Detail>
 
+          </dl>
+
+          {/* editable: lead status, remarks and follow-up date sit right above the address */}
+          <div className="space-y-5 border-t border-ink-100 py-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Lead status</span><StatusBadge value={leadStatus} /></div>
+            <Field
+              label="Lead status"
+              hideLabel
+              error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={leadStatus}
+                  onChange={(e) => setLeadStatus(e.target.value)}
+                >
+                  {statuses.map((s) => (
+                    <option key={s} value={s}>
+                      {humanize(s)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+
+            {/* key: start closed and empty for each lead */}
+            <CustomStatusManager
+              key={lead.business_id}
+              onAdded={setLeadStatus}
+              // A status still selected but not saved can be deleted: fall back to the saved one.
+              onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
+            />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Remarks</span></div>
+            <Field label="Remarks" hideLabel hint={`Notes about the business or your conversation. ${remarks.length}/2000`}>
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={3}
+                  maxLength={2000}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Example: Spoke to the owner, call back after the festival."
+                  className={clsx(fieldClass, "block resize-y py-2 leading-relaxed")}
+                />
+              )}
+            </Field>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Follow-up date</span></div>
+            <Field
+              label="Follow-up date"
+              hideLabel
+              error={dateError}
+              hint={followUp ? (
+                <>
+                  Selected: <span className="font-medium text-ink-700">{formatDay(followUp)}</span>
+                  {keepsOverdue && <span className="ml-1 font-medium text-danger-600">(overdue)</span>}
+                </>
+              ) : "No follow-up date set."}
+            >
+              {(id) => (
+                <div className="flex gap-2">
+                  <Input
+                    id={id}
+                    type="date"
+                    min={keepsOverdue ? undefined : today}
+                    value={followUp}
+                    onChange={(e) => setFollowUp(e.target.value)}
+                    aria-invalid={Boolean(dateError) || undefined}
+                  />
+                  {followUp && (
+                    <Button type="button" variant="ghost" onClick={() => setFollowUp("")}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              )}
+            </Field>
+
+            {followUp && (
+              <div className="rounded-control border border-ink-200 bg-ink-50 p-3 text-xs leading-relaxed text-ink-600">
+                {lead.alert_enabled === false && followUp === savedDate ? (
+                  "Reminders are turned off for this lead. Choose a new follow-up date to turn them on."
+                ) : (
+                  <>
+                    On the follow-up date you get a reminder as set in{" "}
+                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
+                  </>
+                )}
+                {lead.reminder_status && followUp === savedDate && (
+                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-success-700" : "mt-1 text-danger-600"}>
+                    {lead.reminder_status === "SENT" ? "Reminder email sent." : `Reminder email: ${lead.reminder_status}`}
+                  </p>
+                )}
+              </div>
+            )}
+            </div>
+          </div>
+
+          <dl className="divide-y divide-ink-100 border-t border-ink-100">
             <Detail label="Address">{address}</Detail>
             <Detail label="Country">{lead.country}</Detail>
             <Detail label="Website status">{humanize(lead.website_status)}</Detail>
@@ -885,101 +990,7 @@ function LeadDrawer({
           )}
           </PanelSection>
 
-          <PanelSection title="Lead status">
-            <Field
-              label="Lead status"
-              hideLabel
-              error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
-            >
-              {(id) => (
-                <Select
-                  id={id}
-                  value={leadStatus}
-                  onChange={(e) => setLeadStatus(e.target.value)}
-                >
-                  {statuses.map((s) => (
-                    <option key={s} value={s}>
-                      {humanize(s)}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
 
-            {/* key: start closed and empty for each lead */}
-            <CustomStatusManager
-              key={lead.business_id}
-              onAdded={setLeadStatus}
-              // A status still selected but not saved can be deleted: fall back to the saved one.
-              onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
-            />
-          </PanelSection>
-
-          <PanelSection title="Remarks">
-            <Field label="Remarks" hideLabel hint={`Notes about the business or your conversation. ${remarks.length}/2000`}>
-              {(id) => (
-                <textarea
-                  id={id}
-                  rows={4}
-                  maxLength={2000}
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Example: Spoke to the owner, call back after the festival."
-                  className={clsx(fieldClass, "block resize-y py-2 leading-relaxed")}
-                />
-              )}
-            </Field>
-          </PanelSection>
-
-          <PanelSection title="Follow-up date">
-            <Field
-              label="Follow-up date"
-              hideLabel
-              error={dateError}
-              hint={followUp ? (
-                <>
-                  Selected: <span className="font-medium text-ink-700">{formatDay(followUp)}</span>
-                  {keepsOverdue && <span className="ml-1 font-medium text-danger-600">(overdue)</span>}
-                </>
-              ) : "No follow-up date set."}
-            >
-              {(id) => (
-                <div className="flex gap-2">
-                  <Input
-                    id={id}
-                    type="date"
-                    min={keepsOverdue ? undefined : today}
-                    value={followUp}
-                    onChange={(e) => setFollowUp(e.target.value)}
-                    aria-invalid={Boolean(dateError) || undefined}
-                  />
-                  {followUp && (
-                    <Button type="button" variant="ghost" onClick={() => setFollowUp("")}>
-                      Clear
-                    </Button>
-                  )}
-                </div>
-              )}
-            </Field>
-
-            {followUp && (
-              <div className="rounded-control border border-ink-200 bg-ink-50 p-3 text-xs leading-relaxed text-ink-600">
-                {lead.alert_enabled === false && followUp === savedDate ? (
-                  "Reminders are turned off for this lead. Choose a new follow-up date to turn them on."
-                ) : (
-                  <>
-                    On the follow-up date you get a reminder as set in{" "}
-                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
-                  </>
-                )}
-                {lead.reminder_status && followUp === savedDate && (
-                  <p className={lead.reminder_status === "SENT" ? "mt-1 text-success-700" : "mt-1 text-danger-600"}>
-                    {lead.reminder_status === "SENT" ? "Reminder email sent." : `Reminder email: ${lead.reminder_status}`}
-                  </p>
-                )}
-              </div>
-            )}
-          </PanelSection>
         </div>
 
         {/* Save stays in reach at the bottom of the panel */}
