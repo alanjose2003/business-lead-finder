@@ -201,6 +201,7 @@ const DashboardAPI = {
     upsertSocialProfiles: function (p) { return SocialMedia.upsertProfiles(p); },
     updateSocialProfile: function (p) { return SocialMedia.updateProfile(p); },
     deleteSocialProfile: function (p) { return SocialMedia.deleteProfile(p); },
+    queueSocialBacklog: function () { return DashboardAPI.withLock_(function () { return SocialMedia.queueBacklog(); }); },
     queueSocialTasks: function (p) { return SocialMedia.queueTasks((p || {}).business_ids, Boolean((p || {}).force)); },
     updateSocialTask: function (p) { return SocialMedia.updateTask(p); },
     socialWorkerClaim: function (p) { return SocialMedia.claimTasks(p); },

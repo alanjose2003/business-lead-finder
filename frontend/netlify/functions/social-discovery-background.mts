@@ -25,6 +25,7 @@ function secretMatches(header: string | null, expected: string): boolean {
 export default async (req: Request) => {
     const secret = env("WORKER_API_SECRET");
     if (req.method !== "POST" || !secretMatches(req.headers.get("authorization"), secret)) {
+        console.warn("[social-auto] rejected: " + (!secret ? "WORKER_API_SECRET is not set in Netlify" : req.method !== "POST" ? "not a POST" : "secret does not match SOCIAL_WORKER_SECRET in Apps Script"));
         return new Response("Unauthorized", { status: 401 });
     }
     const gasUrl = env("APPS_SCRIPT_URL") || env("VITE_API_URL");

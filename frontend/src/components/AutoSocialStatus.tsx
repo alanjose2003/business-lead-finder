@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { formatNumber } from "../lib/format";
 import { useSettingsQuery } from "../lib/queries";
 import { useSocialOverview } from "../lib/social";
-import { Badge, Card, Skeleton, Switch, showError } from "./ui";
+import { Badge, Button, Card, Skeleton, Switch, showError } from "./ui";
 
 /**
  * Automatic social discovery: on/off, and what the background worker is doing.
@@ -20,6 +20,17 @@ export function AutoSocialStatus({ withSwitch = false }: { withSwitch?: boolean 
       void qc.invalidateQueries({ queryKey: ["settings"] });
       void qc.invalidateQueries({ queryKey: ["social", "overview"] });
       toast.success(enabled ? "Automatic social discovery is ON" : "Automatic social discovery is OFF");
+    },
+    onError: showError,
+  });
+
+  const backlog = useMutation({
+    mutationFn: () => api<{ queued: number; remaining: number }>("queueSocialBacklog"),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["social"] });
+      toast.success(r.queued
+        ? `Queued ${r.queued} business${r.queued === 1 ? "" : "es"}${r.remaining ? `; click again for the remaining ${r.remaining}` : ""}.`
+        : "Every business already has a discovery task.");
     },
     onError: showError,
   });
@@ -52,6 +63,14 @@ export function AutoSocialStatus({ withSwitch = false }: { withSwitch?: boolean 
               onChange={(v) => toggle.mutate(v)}
               label="Toggle automatic social media discovery"
             />
+          </div>
+        )}
+        {withSwitch && (
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm text-ink-600">Leads found before this was switched on have no social links yet.</p>
+            <Button variant="outline" loading={backlog.isPending} onClick={() => backlog.mutate()}>
+              Find links for existing leads
+            </Button>
           </div>
         )}
         {overview.isLoading ? <Skeleton className="h-16" /> : (

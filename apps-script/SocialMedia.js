@@ -474,6 +474,23 @@ const SocialMedia = {
     if (result.queued.length) SocialMedia.wake_();
   },
 
+  /**
+   * Queues discovery for leads and review items that never had a task (found before automatic
+   * discovery was on). At most 200 per call; call again for the rest. Returns { queued, remaining }.
+   */
+  queueBacklog() {
+    SocialMedia.ensureSheets();
+    const hasTask = {};
+    SheetsManager.readObjects(CONFIG.SHEETS.SOCIAL_TASKS).forEach(function (t) { hasTask[Util.str(t.business_id)] = true; });
+    const ids = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).concat(SheetsManager.readObjects(CONFIG.SHEETS.REVIEW))
+      .map(function (r) { return Util.str(r.business_id); })
+      .filter(function (id, i, all) { return id && !hasTask[id] && all.indexOf(id) === i; });
+    const batch = ids.slice(0, 200);
+    const result = batch.length ? SocialMedia.queueTasks(batch, false) : { queued: [] };
+    if (result.queued.length) SocialMedia.wake_();
+    return { queued: result.queued.length, remaining: ids.length - batch.length };
+  },
+
   autoEnabled_() {
     return Util.bool(Settings.get(CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY));
   },
