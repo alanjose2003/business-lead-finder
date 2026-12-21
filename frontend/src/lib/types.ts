@@ -81,6 +81,8 @@ export type Automation = {
   enabled: boolean; schedule: string; triggers: string[]; credits_used_today: number;
   /** Schedule the installed trigger was made for, and how many schedule triggers exist. */
   installed_schedule?: string; scheduled_triggers?: number;
+  /** A manual run is waiting for Google to start it. */
+  queued?: boolean;
   job_in_progress: { execution_id: string; config_id: string; processed_so_far: number; note: string } | null;
 };
 

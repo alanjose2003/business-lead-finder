@@ -260,6 +260,16 @@ const DashboardAPI = {
         .filter(function (v, i, arr) { return v && arr.indexOf(v) === i; });
     };
     const statusCounts = countBy(logs, 'execution_status');
+    // A run that was cut off (Apps Script timeout, crash) leaves its log row RUNNING for ever.
+    // Only a paused job that can still continue, or a run that started in the last 15 minutes, is running.
+    const pausedJob = Runner.loadJob_();
+    const pausedId = pausedJob ? Util.str(pausedJob.executionId) : '';
+    const liveSince = Date.now() - 15 * 60 * 1000;
+    const runningNow = logs.filter(function (l) {
+      if (Util.str(l.execution_status) !== CONFIG.EXECUTION_STATUS.RUNNING) return false;
+      const started = Util.date(l.execution_start);
+      return Util.str(l.execution_id) === pausedId || Boolean(started && started.getTime() >= liveSince);
+    }).length;
     const latest = logs.slice().sort(function (a, b) {
       return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0);
     })[0] || null;
@@ -293,7 +303,7 @@ const DashboardAPI = {
         success: statusCounts.SUCCESS || 0,
         partial: statusCounts.PARTIAL || 0,
         failed: statusCounts.FAILED || 0,
-        running: statusCounts.RUNNING || 0,
+        running: runningNow,
       },
       latest_execution: latest ? DashboardAPI.clean_(latest) : null,
       automation: DashboardAPI.automationSummary_(),
@@ -669,7 +679,8 @@ const DashboardAPI = {
 
   /**
    * Deletes the selected rows from the Qualified Leads sheet (params: business_ids, up to 200).
-   * Only that sheet changes: the Processed Index keeps the business, so discovery does not add it again.
+   * The business is also removed from the hidden Processed Index, so a later run can find it again
+   * (otherwise it would be skipped as "already known"). Social profile rows are left alone.
    * Returns { deleted, not_found }.
    */
   deleteLeads_(p, email) {
@@ -696,6 +707,22 @@ const DashboardAPI = {
         while (j + 1 < rowNumbers.length && rowNumbers[j + 1] === rowNumbers[j] - 1) j++;
         sheet.deleteRows(rowNumbers[j], j - i + 1);
         i = j + 1;
+      }
+      // Forget the businesses too (same bottom-up deletion), so they are not skipped as duplicates later.
+      if (SheetsManager.getSpreadsheet().getSheetByName(CONFIG.SHEETS.INDEX)) {
+        const gone = {};
+        hit.forEach(function (r) { gone[Util.str(r.business_id)] = true; });
+        const indexRows = SheetsManager.readObjects(CONFIG.SHEETS.INDEX)
+          .filter(function (r) { return gone[Util.str(r.business_id)]; })
+          .map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
+        const indexSheet = SheetsManager.getSheet(CONFIG.SHEETS.INDEX);
+        let k = 0;
+        while (k < indexRows.length) {
+          let m = k;
+          while (m + 1 < indexRows.length && indexRows[m + 1] === indexRows[m] - 1) m++;
+          indexSheet.deleteRows(indexRows[m], m - k + 1);
+          k = m + 1;
+        }
       }
       console.log('Leads deleted by ' + email + ': ' + hit.length);
       return { deleted: hit.length, not_found: ids.filter(function (id) { return !found[id]; }) };
@@ -1060,6 +1087,7 @@ const DashboardAPI = {
       schedule: s.schedule,
       installed_schedule: s.installedSchedule,
       scheduled_triggers: s.scheduledTriggers,
+      queued: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; }),
       triggers: s.triggers,
       credits_used_today: s.creditsUsedToday,
       job_in_progress: s.job ? {

@@ -645,6 +645,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       >
         <p className="text-sm text-ink-700">
           {pickedIds.length === 1 ? "This lead is" : "These leads are"} removed from the Qualified Leads sheet. This cannot be undone.
+          A later run can find {pickedIds.length === 1 ? "this business" : "these businesses"} again.
         </p>
         <ul className="mt-3 max-h-40 list-inside list-disc overflow-y-auto text-sm text-ink-600">
           {pickedIds.slice(0, 8).map((id) => <li key={id}>{picked[id]}</li>)}

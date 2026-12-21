@@ -488,16 +488,20 @@ export default function Overview() {
   const [statusTab, setStatusTab] = useState("");
   const filtered = Object.values(filters).some(Boolean);
 
+  const runNow = useRunNow();
+  const recentlyQueued = useRecentlyQueued(runNow.isSuccess);
   const q = useQuery({
     queryKey: ["overview", filters],
     queryFn: () => api<OverviewData>("getOverview", filters),
-    refetchInterval: 60_000, // keeps the counts current (replaces the old Refresh button)
+    // Every minute normally; every 5 seconds while a run is queued or working, so it shows up straight away.
+    refetchInterval: (query) => {
+      const a = query.state.data?.automation;
+      return recentlyQueued || a?.queued || a?.job_in_progress || (query.state.data?.executions.running ?? 0) > 0 ? 5_000 : 60_000;
+    },
     placeholderData: keepPreviousData,
   });
   const settings = useSettingsQuery();
-  const runNow = useRunNow();
   const stopRun = useStopRun();
-  const recentlyQueued = useRecentlyQueued(runNow.isSuccess);
   const catalog = useCategories();
   const mine = useMyLeadStatuses();
   const configs = useQuery({ queryKey: ["configs"], queryFn: () => api<SearchConfig[]>("listConfigs"), staleTime: 60_000 });
@@ -701,7 +705,7 @@ export default function Overview() {
                 <Row label="Status" value={auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>} />
                 <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
                 <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
-                <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : "None"} />
+                <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : auto.queued ? "Queued, starting…" : "None"} />
               </div>
               {auto.job_in_progress?.note && <p className="text-xs text-warning-700">{auto.job_in_progress.note}</p>}
               <Button

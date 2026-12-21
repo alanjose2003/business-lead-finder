@@ -11,9 +11,14 @@ export function useSettingsQuery() {
 }
 
 export function useRunNow() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<{ queued: boolean; message: string }>("runNow"),
-    onSuccess: (r) => toast.success(r.message),
+    onSuccess: (r) => {
+      toast.success(r.message);
+      qc.invalidateQueries({ queryKey: ["overview"] });
+      qc.invalidateQueries({ queryKey: ["settings"] });
+    },
     onError: showError,
   });
 }
