@@ -751,6 +751,18 @@ function LeadDrawer({
     onError: showError,
   });
 
+  // A link found by hand: saved straight away (it does not use the Save changes button).
+  const [socialInput, setSocialInput] = useState("");
+  const addSocial = useMutation({
+    mutationFn: () => api<Lead>("updateLead", { business_id: lead!.business_id, add_social_link: socialInput.trim() }),
+    onSuccess: (updated) => {
+      toast.success("Social link saved.");
+      setSocialInput("");
+      onSaved(updated);
+    },
+    onError: showError,
+  });
+
   // Hooks must run on every render, so this sits above the early return below.
   const foundProfiles = useBusinessSocialProfiles(lead?.business_id).data ?? [];
 
@@ -1052,6 +1064,34 @@ function LeadDrawer({
                   ))}
                 </ul>
               )}
+              <div className={socials.length > 0 ? "mt-3 space-y-2" : "space-y-2"}>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {[["Instagram", "instagram.com"], ["Facebook", "facebook.com"]].map(([name, site]) => (
+                    <a
+                      key={site}
+                      href={`https://www.google.com/search?q=${encodeURIComponent(`"${lead.business_name}" ${lead.city} site:${site}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-control border border-ink-200 px-2 py-1 font-medium text-brand-600 hover:bg-ink-50"
+                    >
+                      Search {name}
+                    </a>
+                  ))}
+                </div>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => { e.preventDefault(); if (socialInput.trim()) addSocial.mutate(); }}
+                >
+                  <input
+                    value={socialInput}
+                    onChange={(e) => setSocialInput(e.target.value)}
+                    placeholder="Paste the Instagram or Facebook link"
+                    aria-label="Instagram or Facebook link"
+                    className="min-w-0 flex-1 rounded-control border border-ink-200 px-2 py-1 text-xs"
+                  />
+                  <Button type="submit" variant="outline" disabled={!socialInput.trim()} loading={addSocial.isPending}>Add</Button>
+                </form>
+              </div>
             </Detail>
 
             <Detail label="Verification notes">

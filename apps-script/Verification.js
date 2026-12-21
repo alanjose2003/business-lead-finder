@@ -117,10 +117,12 @@ const WebsiteVerification = {
 
     let clean = 0;
     const unrelated = [];
+    // All likely domains are fetched at the same time; the results are then judged in the usual order.
+    if (outOfTime()) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, '', true); }
+    const pages = WebsiteVerification.fetchPages_(candidates.map(function (d) { return 'https://' + d; }));
     for (let i = 0; i < candidates.length; i++) {
-      if (outOfTime()) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, '', true); }
       const domain = candidates[i];
-      const page = WebsiteVerification.fetchPage_('https://' + domain); fetches += page.attempts;
+      const page = pages[i]; fetches += page.attempts;
       if (page.outcome === 'live') {
         const match = WebsiteVerification.pageMatch_(page.text, business);
         if (match === 'yes') {
@@ -192,31 +194,103 @@ const WebsiteVerification = {
     return first;
   },
 
+  /**
+   * Fetches several pages at once (same outcomes as fetchPage_, in the same order).
+   * Pages that fail with an error or timeout on https:// get one more try on http://, also together.
+   */
+  fetchPages_(urls) {
+    // Names that do not exist are dropped first: fetchAll fails for the whole group on one of them.
+    const missing = WebsiteVerification.missingDomains_(urls);
+    const real = urls.filter(function (u, i) { return !missing[i]; });
+    const first = WebsiteVerification.fetchMany_(real);
+    const retry = [];
+    first.forEach(function (r, i) {
+      if ((r.outcome === 'error' || r.outcome === 'timeout') && /^https:/i.test(real[i])) retry.push(i);
+    });
+    const second = WebsiteVerification.fetchMany_(retry.map(function (i) { return real[i].replace(/^https:/i, 'http:'); }));
+    const merged = first.map(function (r, i) {
+      const k = retry.indexOf(i);
+      if (k === -1) return Object.assign(r, { attempts: 1 });
+      return second[k].outcome === 'error' ? Object.assign(r, { attempts: 2 }) : Object.assign(second[k], { attempts: 2 });
+    });
+    let next = 0;
+    return urls.map(function (u, i) { return missing[i] ? { outcome: 'no_domain', attempts: 1 } : merged[next++]; });
+  },
+
+  /**
+   * For each URL: true when its domain is known not to exist (a DNS "no such domain" answer from
+   * Google Public DNS, all asked at once). False when it exists or the answer is unclear.
+   */
+  missingDomains_(urls) {
+    if (urls.length < 2) return urls.map(function () { return false; });
+    try {
+      const responses = UrlFetchApp.fetchAll(urls.map(function (u) {
+        const host = String(u).replace(/^https?:\/\//i, '').split('/')[0];
+        return { url: 'https://dns.google/resolve?type=A&name=' + encodeURIComponent(host), muteHttpExceptions: true };
+      }));
+      return responses.map(function (r) {
+        try { return r.getResponseCode() === 200 && JSON.parse(r.getContentText()).Status === 3; } catch (e) { return false; }
+      });
+    } catch (err) {
+      return urls.map(function () { return false; });
+    }
+  },
+
+  /**
+   * One fetchAll call for the URLs. fetchAll throws for the whole group when one address cannot be
+   * looked up (a guessed domain that does not exist), so a failed group is split in halves
+   * until each address has its own result.
+   */
+  fetchMany_(urls) {
+    if (!urls.length) return [];
+    if (urls.length === 1) return [WebsiteVerification.fetchOnce_(urls[0])];
+    try {
+      const responses = UrlFetchApp.fetchAll(urls.map(function (u) {
+        return Object.assign({ url: u }, WebsiteVerification.fetchOptions_());
+      }));
+      return responses.map(WebsiteVerification.outcomeOf_);
+    } catch (err) {
+      const mid = Math.ceil(urls.length / 2);
+      return WebsiteVerification.fetchMany_(urls.slice(0, mid)).concat(WebsiteVerification.fetchMany_(urls.slice(mid)));
+    }
+  },
+
+  fetchOptions_() {
+    return {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      validateHttpsCertificates: false,
+      headers: { 'User-Agent': Settings.get(CONFIG.PROPS.USER_AGENT) },
+    };
+  },
+
   fetchOnce_(url) {
     try {
-      const response = UrlFetchApp.fetch(url, {
-        muteHttpExceptions: true,
-        followRedirects: true,
-        validateHttpsCertificates: false,
-        headers: { 'User-Agent': Settings.get(CONFIG.PROPS.USER_AGENT) },
-      });
-      const code = response.getResponseCode();
-      if (code >= 200 && code < 400) {
-        let text = '';
-        try { text = response.getContentText().slice(0, 300000); } catch (e) { text = ''; }
-        return { outcome: 'live', code: code, text: text };
-      }
-      if (code === 404 || code === 410) return { outcome: 'not_found', code: code };
-      if (code >= 500) return { outcome: 'server_error', code: code };
-      return { outcome: 'blocked', code: code };
+      return WebsiteVerification.outcomeOf_(UrlFetchApp.fetch(url, WebsiteVerification.fetchOptions_()));
     } catch (err) {
-      const message = String(err && err.message);
-      if (/address unavailable|dns error|unknown host|could not resolve|name or service not known/i.test(message)) {
-        return { outcome: 'no_domain' };
-      }
-      if (/timeout|timed out/i.test(message)) return { outcome: 'timeout' };
-      return { outcome: 'error', message: Http.redact(message).slice(0, 120) };
+      return WebsiteVerification.errorOutcome_(err);
     }
+  },
+
+  outcomeOf_(response) {
+    const code = response.getResponseCode();
+    if (code >= 200 && code < 400) {
+      let text = '';
+      try { text = response.getContentText().slice(0, 300000); } catch (e) { text = ''; }
+      return { outcome: 'live', code: code, text: text };
+    }
+    if (code === 404 || code === 410) return { outcome: 'not_found', code: code };
+    if (code >= 500) return { outcome: 'server_error', code: code };
+    return { outcome: 'blocked', code: code };
+  },
+
+  errorOutcome_(err) {
+    const message = String(err && err.message);
+    if (/address unavailable|dns error|unknown host|could not resolve|name or service not known/i.test(message)) {
+      return { outcome: 'no_domain' };
+    }
+    if (/timeout|timed out/i.test(message)) return { outcome: 'timeout' };
+    return { outcome: 'error', message: Http.redact(message).slice(0, 120) };
   },
 
   /**

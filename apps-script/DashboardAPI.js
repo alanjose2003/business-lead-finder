@@ -660,6 +660,16 @@ const DashboardAPI = {
         }
       });
 
+      // A social link the user found by hand (Instagram or Facebook only) is added to the existing ones.
+      const social = {};
+      if (p.add_social_link !== undefined && Util.str(p.add_social_link) !== '') {
+        const url = DashboardAPI.socialUrl_(p.add_social_link);
+        const links = Util.str(current.social_links).split(/[\s,;|]+/).filter(Boolean);
+        if (links.indexOf(url) === -1) links.push(url);
+        merged.social_links = links.join(' ');
+        social.social_links = merged.social_links;
+      }
+
       const scored = LeadScoring.rescoreRow(merged);
 
       const fields = Object.assign({
@@ -668,7 +678,7 @@ const DashboardAPI = {
         email: scored.email,
         lead_priority: scored.lead_priority,
         last_updated: new Date(),
-      }, followUp);
+      }, followUp, social);
 
       SheetsManager.updateRowByKey(sheet, 'business_id', id, fields);
 
@@ -676,6 +686,17 @@ const DashboardAPI = {
 
       return DashboardAPI.clean_(Object.assign(merged, fields));
     });
+  },
+
+  /** Checks a profile link typed in by the user: only Instagram and Facebook addresses are accepted. */
+  socialUrl_(value) {
+    let url = Util.str(value).trim().split('#')[0];
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    url = url.replace(/^http:/i, 'https:');
+    if (url.length > 200 || !/^https:\/\/([a-z0-9-]+\.)*(instagram\.com|facebook\.com|fb\.com)\/[A-Za-z0-9._~%\-\/?=&]+$/i.test(url)) {
+      throw apiError_('INVALID_INPUT', 'Enter an Instagram or Facebook profile link, for example https://www.instagram.com/yourshop');
+    }
+    return url;
   },
 
   /**
