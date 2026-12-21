@@ -91,6 +91,22 @@ const Auth = {
     return { email: email };
   },
 
+  /**
+   * Checks the worker secret (Script Property SOCIAL_WORKER_SECRET, min 24 characters).
+   * Used only for DashboardAPI.WORKER_ACTIONS. Compares in constant time, never logs it.
+   */
+  verifyWorker(secret) {
+    const expected = Settings.get(CONFIG.PROPS.SOCIAL_WORKER_SECRET);
+    if (!expected || String(expected).length < 24) {
+      throw apiError_('NOT_CONFIGURED', 'SOCIAL_WORKER_SECRET is not set (use at least 24 characters).');
+    }
+    const given = Util.str(secret);
+    let diff = given.length === expected.length ? 0 : 1;
+    for (let i = 0; i < expected.length; i++) diff |= (given.charCodeAt(i % (given.length || 1)) || 0) ^ expected.charCodeAt(i);
+    if (diff !== 0) throw apiError_('UNAUTHENTICATED', 'Invalid worker credentials.');
+    return { email: 'social-worker' };
+  },
+
   sha256_(text) {
     return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
       .map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
@@ -115,7 +131,10 @@ const DashboardAPI = {
 
     let user;
     try {
-      user = Auth.verify(request.idToken);
+      // Server-to-server worker actions use the shared worker secret instead of a Google login.
+      user = DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1
+        ? Auth.verifyWorker(request.workerSecret)
+        : Auth.verify(request.idToken);
     } catch (err) {
       return DashboardAPI.fail_(err.code || 'UNAUTHENTICATED', err.message);
     }
@@ -127,6 +146,9 @@ const DashboardAPI = {
       return DashboardAPI.fail_(err.code || 'SERVER_ERROR', Http.redact(err.message));
     }
   },
+
+  /** The only actions the background worker may call. It can reach nothing else. */
+  WORKER_ACTIONS: ['socialWorkerClaim', 'socialWorkerComplete'],
 
   /** Runs an action without HTTP or login. Used by handle() and by testDashboardAPI(). */
   dispatch(action, params, email) {
@@ -180,6 +202,8 @@ const DashboardAPI = {
     deleteSocialProfile: function (p) { return SocialMedia.deleteProfile(p); },
     queueSocialTasks: function (p) { return SocialMedia.queueTasks((p || {}).business_ids, Boolean((p || {}).force)); },
     updateSocialTask: function (p) { return SocialMedia.updateTask(p); },
+    socialWorkerClaim: function (p) { return SocialMedia.claimTasks(p); },
+    socialWorkerComplete: function (p) { return SocialMedia.completeTask(p); },
   },
 
   /* ------------------------- overview ------------------------- */

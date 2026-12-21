@@ -62,11 +62,17 @@ const SocialMedia = {
 
     let failedTasks = 0;
     let activeTasks = 0;
+    let queuedTasks = 0;
+    let processingTasks = 0;
+    let completedTasks = 0;
     tasks.forEach(function (t) {
       const bid = Util.str(t.business_id);
       const status = Util.str(t.task_status);
       if (bid && (status === 'Completed' || status === 'Failed')) processedBusinesses[bid] = true;
       if (status === 'Failed') failedTasks++;
+      if (status === 'Completed') completedTasks++;
+      if (status === 'Queued') queuedTasks++;
+      if (status === 'Processing') processingTasks++;
       if (status === 'Queued' || status === 'Processing') activeTasks++;
     });
 
@@ -84,6 +90,10 @@ const SocialMedia = {
       not_found_records: notFound,
       failed_tasks: failedTasks,
       active_tasks: activeTasks,
+      auto_enabled: SocialMedia.autoEnabled_(),
+      queued_tasks: queuedTasks,
+      processing_tasks: processingTasks,
+      completed_tasks: completedTasks,
     };
   },
 
@@ -452,33 +462,175 @@ const SocialMedia = {
   },
 
   /**
-   * Called automatically when new business leads are saved by Scheduler.
-   * Only runs when AUTO_SOCIAL_DISCOVERY === 'true'.
+   * Called when new business records are saved by the Scheduler.
+   * Only when AUTO_SOCIAL_DISCOVERY is on: queues a task per business (duplicates are
+   * skipped by queueTasks) and wakes the Netlify background worker. Never waits for it.
    */
   enqueueNewLeads(rows) {
-    if (!Util.bool(Settings.get(CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY))) return;
+    if (!SocialMedia.autoEnabled_()) return;
     const ids = (Array.isArray(rows) ? rows : []).map(function (r) { return Util.str(r.business_id); }).filter(Boolean);
     if (!ids.length) return;
-
     const result = SocialMedia.queueTasks(ids, false);
-    const workerUrl = Util.str(Settings.get(CONFIG.PROPS.SOCIAL_WORKER_URL)).replace(/\/+$/, '');
-    const workerSecret = Util.str(Settings.get(CONFIG.PROPS.SOCIAL_WORKER_SECRET));
-    if (!workerUrl || !workerSecret || !result.queued.length) return;
+    if (result.queued.length) SocialMedia.wake_();
+  },
 
+  autoEnabled_() {
+    return Util.bool(Settings.get(CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY));
+  },
+
+  /** True when tasks are waiting (used to re-wake the worker after a run). */
+  wakeIfQueued() {
+    if (!SocialMedia.autoEnabled_()) return;
+    SocialMedia.ensureSheets();
+    const waiting = SheetsManager.readObjects(CONFIG.SHEETS.SOCIAL_TASKS).some(function (t) {
+      const st = Util.str(t.task_status);
+      return st === 'Queued' || st === 'Processing';
+    });
+    if (waiting) SocialMedia.wake_();
+  },
+
+  /**
+   * Asks the Netlify background function to start working through the queue.
+   * Fire-and-forget: the function answers 202 at once, so business discovery never waits.
+   * SOCIAL_WORKER_URL is the site address (e.g. https://your-site.netlify.app).
+   */
+  wake_() {
+    const base = Util.str(Settings.get(CONFIG.PROPS.SOCIAL_WORKER_URL)).replace(/\/+$/, '');
+    const secret = Util.str(Settings.get(CONFIG.PROPS.SOCIAL_WORKER_SECRET));
+    if (!base || !secret) return false;
+    const cache = CacheService.getScriptCache();
+    if (cache.get('social_wake')) return true; // woken within the last 45 s
     try {
-      const businesses = result.queued.map(function (t) {
-        return SocialMedia.getBusinessRecord(t.business_id);
-      });
-      UrlFetchApp.fetch(workerUrl + '/api/social-discovery/bulk', {
+      const res = UrlFetchApp.fetch(base + '/.netlify/functions/social-discovery-background', {
         method: 'post',
         contentType: 'application/json',
-        headers: { Authorization: 'Bearer ' + workerSecret },
-        payload: JSON.stringify({ businesses: businesses, trigger: 'auto' }),
+        headers: { Authorization: 'Bearer ' + secret },
+        payload: JSON.stringify({ trigger: 'auto' }),
         muteHttpExceptions: true,
       });
+      const code = res.getResponseCode();
+      if (code >= 200 && code < 300) { cache.put('social_wake', '1', 45); return true; }
+      console.warn('Social discovery worker returned HTTP ' + code);
     } catch (err) {
-      console.warn('Auto social discovery trigger failed: ' + err.message);
+      console.warn('Social discovery wake failed: ' + Http.redact(err.message));
     }
+    return false;
+  },
+
+  /* ------------------ background worker (server-to-server) ------------------ */
+
+  MAX_ATTEMPTS: 3,
+  STALE_MINUTES: 20,
+
+  /**
+   * Hands queued tasks to the worker: Queued -> Processing, attempt_count + 1, with the
+   * business details. Tasks stuck in Processing for 20+ minutes (worker died) are put
+   * back in the queue, or Failed after 3 attempts. Returns nothing when automatic
+   * discovery is off. params: limit (1-10).
+   */
+  claimTasks(p) {
+    SocialMedia.ensureSheets();
+    if (!SocialMedia.autoEnabled_()) return { enabled: false, tasks: [], remaining: 0 };
+    const limit = Math.min(10, Math.max(1, Util.int((p || {}).limit, 5)));
+
+    return DashboardAPI.withLock_(function () {
+      const sheet = CONFIG.SHEETS.SOCIAL_TASKS;
+      const now = new Date();
+      const rows = SheetsManager.readObjects(sheet);
+
+      // Recover tasks a dead worker left in Processing.
+      rows.forEach(function (t) {
+        if (Util.str(t.task_status) !== 'Processing') return;
+        const started = Util.date(t.started_at);
+        if (started && now.getTime() - started.getTime() < SocialMedia.STALE_MINUTES * 60000) return;
+        const exhausted = Util.int(t.attempt_count, 0) >= SocialMedia.MAX_ATTEMPTS;
+        t.task_status = exhausted ? 'Failed' : 'Queued';
+        t.error_message = 'Worker did not finish; ' + (exhausted ? 'gave up.' : 'requeued.');
+        SheetsManager.updateRow(sheet, t._row, {
+          task_status: t.task_status, error_message: t.error_message, completed_at: exhausted ? now : '',
+        });
+      });
+
+      const queued = rows.filter(function (t) { return Util.str(t.task_status) === 'Queued'; })
+        .sort(function (a, b) { return (Util.date(a.created_at) || 0) - (Util.date(b.created_at) || 0); });
+      if (!queued.length) return { enabled: true, tasks: [], remaining: 0 };
+
+      const businesses = {};
+      [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW, CONFIG.SHEETS.INDEX].forEach(function (name, i) {
+        const source = ['Qualified Leads', 'Review Required', 'Processed Index'][i];
+        SheetsManager.readObjects(name).forEach(function (r) {
+          const id = Util.str(r.business_id);
+          if (id && !businesses[id]) businesses[id] = SocialMedia.toBusinessInput_(r, source);
+        });
+      });
+
+      const claimed = [];
+      let i = 0;
+      for (; i < queued.length && claimed.length < limit; i++) {
+        const t = queued[i];
+        const biz = businesses[Util.str(t.business_id)];
+        if (!biz) {
+          SheetsManager.updateRow(sheet, t._row, {
+            task_status: 'Failed', completed_at: now, error_message: 'Business no longer exists in the sheets.',
+          });
+          continue;
+        }
+        const attempt = Util.int(t.attempt_count, 0) + 1;
+        SheetsManager.updateRow(sheet, t._row, {
+          task_status: 'Processing', attempt_count: attempt, started_at: now, completed_at: '', error_message: '',
+        });
+        claimed.push({ task_id: Util.str(t.task_id), attempt_count: attempt, business: biz });
+      }
+      return { enabled: true, tasks: claimed, remaining: queued.length - i };
+    });
+  },
+
+  /**
+   * Saves a worker's result and closes the task.
+   * params: task_id, outcome ('completed' | 'release' | 'rate_limited' | 'error'), profiles[], error_message
+   *   completed    -> profiles saved (no duplicates), task Completed
+   *   release      -> back to Queued, the attempt is not counted (the worker never started it)
+   *   rate_limited -> like error: the search engine asked us to slow down; Queued, or Failed after 3 attempts
+   *   error        -> back to Queued, or Failed after 3 attempts
+   * A task cancelled meanwhile is left Cancelled and nothing is saved.
+   */
+  completeTask(p) {
+    SocialMedia.ensureSheets();
+    p = p || {};
+    const taskId = Util.str(p.task_id);
+    if (!taskId) throw apiError_('INVALID_INPUT', 'task_id is required.');
+    const outcome = Util.str(p.outcome);
+    if (['completed', 'release', 'rate_limited', 'error'].indexOf(outcome) === -1) {
+      throw apiError_('INVALID_INPUT', 'outcome must be completed, release, rate_limited or error.');
+    }
+    const note = Util.str(p.error_message).slice(0, 500);
+    const sheet = CONFIG.SHEETS.SOCIAL_TASKS;
+
+    const row = SheetsManager.readObjects(sheet).find(function (r) { return Util.str(r.task_id) === taskId; });
+    if (!row) throw apiError_('NOT_FOUND', 'Task not found: ' + taskId);
+    if (Util.str(row.task_status) !== 'Processing') {
+      return { task_id: taskId, saved: 0, task_status: Util.str(row.task_status), ignored: true };
+    }
+    const attempts = Util.int(row.attempt_count, 0);
+    const now = new Date();
+    let saved = 0;
+    let patch;
+
+    if (outcome === 'completed') {
+      if (Array.isArray(p.profiles) && p.profiles.length) {
+        const biz = Util.str(row.business_id);
+        saved = SocialMedia.upsertProfiles({ business_id: biz, business_name: Util.str(p.business_name), profiles: p.profiles }).saved;
+      }
+      patch = { task_status: 'Completed', completed_at: now, error_message: note };
+    } else if (outcome === 'release') {
+      patch = { task_status: 'Queued', attempt_count: Math.max(0, attempts - 1), started_at: '', error_message: note };
+    } else if (attempts >= SocialMedia.MAX_ATTEMPTS) {
+      patch = { task_status: 'Failed', completed_at: now, error_message: note || (outcome === 'rate_limited' ? 'Search engine kept rate-limiting; gave up.' : 'Discovery failed.') };
+    } else {
+      patch = { task_status: 'Queued', started_at: '', error_message: note || (outcome === 'rate_limited' ? 'Search engine asked us to slow down; will retry.' : 'Discovery failed; will retry.') };
+    }
+    SheetsManager.updateRow(sheet, row._row, patch);
+    return { task_id: taskId, saved: saved, task_status: patch.task_status };
   },
 
   /* ------------------------- helpers ------------------------- */

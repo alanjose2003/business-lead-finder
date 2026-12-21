@@ -59,3 +59,22 @@ and connects to Browserless, so no `netlify.toml` change is needed. It is also l
 
 **Search provider:** DuckDuckGo's HTML endpoint currently answers automated requests with a bot challenge (HTTP 202). The code stops when that happens
 (it never tries to get around it), so businesses without a website are only discovered when the search provider responds.
+
+## Automatic discovery (background)
+
+When **Automatic social discovery** is ON (Settings, or the switch on the Social Discovery page), every business the Scheduler saves is queued in
+`Social_Discovery_Tasks` (duplicates are skipped) and Apps Script pings the Netlify background function `social-discovery-background`. Business discovery
+never waits for it. The function pulls tasks from Apps Script (`socialWorkerClaim`), discovers profiles (Browserless + the existing website/search engine),
+and reports each result (`socialWorkerComplete`). Task states: Queued, Processing, Completed, Failed, Cancelled. A task is retried up to 3 times; one that
+stays in Processing for 20 minutes is put back in the queue. If a search provider rate-limits, the run stops politely, the task goes back to the queue and
+is tried again on the next wake (after the next discovery run). Turning the switch OFF only stops new businesses being queued; existing results and tasks are kept.
+Already-queued tasks are not processed while it is OFF.
+
+One-time setup (nothing is deployed for you):
+1. Pick a long random secret (24+ characters). Put the same value in **Apps Script > Script Properties** as `SOCIAL_WORKER_SECRET` and in **Netlify > Environment variables** as `WORKER_API_SECRET`.
+2. Apps Script Script Property `SOCIAL_WORKER_URL` = your site address, e.g. `https://your-site.netlify.app` (no path).
+3. Netlify variables: `WORKER_API_SECRET`, `BROWSERLESS_TOKEN`, and `APPS_SCRIPT_URL` (or `VITE_API_URL`). Leave Netlify's own `SOCIAL_WORKER_URL` **unset**
+   (when set, the dashboard's manual discovery is forwarded to an external worker instead).
+4. Deploy Apps Script (new version) and Netlify, then switch Automatic social discovery ON.
+
+The worker secret can only call the two worker actions; it cannot read leads or change settings. Google sign-in still protects every dashboard action.

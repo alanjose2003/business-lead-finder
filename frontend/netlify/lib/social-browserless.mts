@@ -276,6 +276,8 @@ export type HybridResult = {
   warnings: string[];
   /** used = browser stage ran; unavailable = could not connect; skipped = no token or no time. */
   browserless: "used" | "unavailable" | "skipped";
+  /** A search provider asked us to slow down (HTTP 202/403/429 or a challenge page). */
+  rateLimited: boolean;
 };
 
 /**
@@ -303,6 +305,7 @@ export async function discoverHybrid(biz: BusinessInput, opts: HybridOptions): P
     if (session.failure) warn(session.failure);
 
     let candidates = [...stage1.candidates, ...site];
+    let rateLimited = stage1.rateLimited;
     let browserUsed = site.length > 0 || (session.available && Boolean(biz.website_url));
 
     // Search only platforms nobody searched and that have no reliable (Verified) profile yet.
@@ -313,11 +316,12 @@ export async function discoverHybrid(biz: BusinessInput, opts: HybridOptions): P
     } else if (missing.length && session.available && Date.now() < deadlineAt - 4000) {
       const found = await searchPlatforms(session, biz, missing, deadlineAt, warn);
       candidates = candidates.concat(found.candidates);
+      rateLimited = rateLimited || found.rateLimited;
       browserUsed = true;
     }
 
     const state: HybridResult["browserless"] = session.failure ? "unavailable" : browserUsed ? "used" : "skipped";
-    return { profiles: finalizeProfiles(biz, candidates), warnings, browserless: state };
+    return { profiles: finalizeProfiles(biz, candidates), warnings, browserless: state, rateLimited };
   } finally {
     if (own) await session.close();
   }

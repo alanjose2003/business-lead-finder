@@ -8,6 +8,7 @@ import { SCHEDULE_LABELS, formatNumber, humanize } from "../lib/format";
 import { Badge, Button, Card, ErrorState, Field, Input, PageHeader, Select, Skeleton, Switch, showError } from "../components/ui";
 import { useRecentlyQueued, useRunNow, useSettingsQuery, useStopRun } from "../lib/queries";
 import NotificationSettings from "../components/NotificationSettings";
+import { AutoSocialStatus } from "../components/AutoSocialStatus";
 
 const LIMITS = {
   daily_credit_budget: [10, 3000],
@@ -178,6 +179,8 @@ export default function SettingsPage() {
               </dl>
             )}
           </Card>
+
+          <AutoSocialStatus withSwitch />
 
           <div className="flex gap-3 rounded-card border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />

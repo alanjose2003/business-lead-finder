@@ -198,6 +198,9 @@ const Runner = {
       else if (stopReason !== 'BUDGET' && (jobLeft || moreDue)) Scheduler.scheduleContinuation(60 * 1000);
       else Scheduler.clearContinuations();
 
+      // Nudge the social discovery worker (no-op when automatic discovery is off or nothing waits).
+      try { SocialMedia.wakeIfQueued(); } catch (err) { console.warn('Social wake failed: ' + err.message); }
+
       return { status: 'OK', message: Runner.summary_(totals, finished, stopReason, jobLeft) };
     } finally {
       lock.releaseLock();

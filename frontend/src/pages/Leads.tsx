@@ -19,7 +19,7 @@ import {
   DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useDeleteLeadStatus, useMyLeadStatuses,
 } from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
-import { SocialProfilesSection } from "../components/SocialProfilesSection";
+import { useBusinessSocialProfiles } from "../lib/social";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
@@ -659,6 +659,9 @@ function LeadDrawer({
     onError: showError,
   });
 
+  // Hooks must run on every render, so this sits above the early return below.
+  const foundProfiles = useBusinessSocialProfiles(lead?.business_id).data ?? [];
+
   if (!lead) return null;
 
   const today = todayYmd();
@@ -676,7 +679,13 @@ function LeadDrawer({
 
   const findUrl = safeUrl(lead.find_contact_url);
   const osmUrl = safeUrl(lead.source_url);
-  const socials = splitLinks(lead.social_links);
+  // Only Instagram and Facebook links are shown: those already on the lead plus the ones found automatically.
+  const socials = Array.from(new Set([
+    ...splitLinks(lead.social_links),
+    ...foundProfiles
+      .filter((p) => p.profile_url && p.verification_status !== "Not Found" && p.verification_status !== "Discovery Failed")
+      .map((p) => p.profile_url),
+  ])).filter((u) => /^https?:\/\/([a-z0-9-]+\.)*(instagram\.com|facebook\.com|fb\.com)(\/|$)/i.test(u));
 
   const address = [
     lead.address,
@@ -864,21 +873,6 @@ function LeadDrawer({
               </span>
             </Detail>
           </dl>
-
-          <PanelSection title="Social Media Profiles">
-            <SocialProfilesSection
-              business={{
-                business_id: lead.business_id,
-                business_name: lead.business_name,
-                category: lead.category || lead.subcategory || lead.main_category,
-                location: [lead.city, lead.district, lead.state].filter(Boolean).join(", ") || lead.search_location,
-                city: lead.city,
-                address: lead.address,
-                website_url: lead.website_url,
-                phone: lead.phone,
-              }}
-            />
-          </PanelSection>
 
           {osmUrl && (
             <ExtLink

@@ -164,6 +164,11 @@ export type SocialSummary = {
   not_found_records: number;
   failed_tasks: number;
   active_tasks: number;
+  /** Added with automatic discovery; absent on an older backend. */
+  auto_enabled?: boolean;
+  queued_tasks?: number;
+  processing_tasks?: number;
+  completed_tasks?: number;
 };
 
 export type SocialBusiness = {

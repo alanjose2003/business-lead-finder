@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings, Share2 } from "lucide-react";
+import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
 import logo from "../assets/creztio-logo.jpg";
 import { useAuth } from "../lib/auth";
 import { Drawer, focusRing } from "./ui";
@@ -11,7 +11,6 @@ import FollowUpBell from "./FollowUpBell";
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/configs", label: "Search Configuration", icon: Search },
-  { to: "/social", label: "Social Discovery", icon: Share2 },
   { to: "/executions", label: "Execution History", icon: History },
   { to: "/settings", label: "Settings", icon: Settings },
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle },

@@ -452,7 +452,7 @@ export function finalizeProfiles(biz: BusinessInput, candidates: Candidate[]): D
   return finalProfiles;
 }
 
-export async function discoverServerless(biz: BusinessInput): Promise<{ profiles: DiscoveredProfile[]; warnings: string[] }> {
-  const stage = await collectServerlessCandidates(biz);
-  return { profiles: finalizeProfiles(biz, stage.candidates), warnings: stage.warnings };
+export async function discoverServerless(biz: BusinessInput, deadlineAt?: number): Promise<{ profiles: DiscoveredProfile[]; warnings: string[]; rateLimited: boolean }> {
+  const stage = await collectServerlessCandidates(biz, deadlineAt);
+  return { profiles: finalizeProfiles(biz, stage.candidates), warnings: stage.warnings, rateLimited: stage.rateLimited };
 }
