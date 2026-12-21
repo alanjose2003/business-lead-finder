@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Info, Play } from "lucide-react";
+import { Info, Play, Square } from "lucide-react";
 import { api } from "../lib/api";
 import type { Settings } from "../lib/types";
 import { SCHEDULE_LABELS, formatNumber, humanize } from "../lib/format";
 import { Badge, Button, Card, ErrorState, Field, Input, PageHeader, Select, Skeleton, Switch, showError } from "../components/ui";
-import { useRunNow, useSettingsQuery } from "../lib/queries";
+import { useRecentlyQueued, useRunNow, useSettingsQuery, useStopRun } from "../lib/queries";
 import NotificationSettings from "../components/NotificationSettings";
 
 const LIMITS = {
@@ -20,6 +20,8 @@ export default function SettingsPage() {
   const queryClient = useQueryClient();
   const q = useSettingsQuery();
   const runNow = useRunNow();
+  const stopRun = useStopRun();
+  const recentlyQueued = useRecentlyQueued(runNow.isSuccess);
   const [schedule, setSchedule] = useState("");
   const [nums, setNums] = useState<Record<NumKey, string>>({ daily_credit_budget: "", batch_size: "", search_radius_meters: "" });
   const [errors, setErrors] = useState<Partial<Record<NumKey, string>>>({});
@@ -80,7 +82,12 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        actions={<Button variant="primary" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}>Run now</Button>}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant={q.data?.automation.job_in_progress || recentlyQueued ? "danger" : "danger-outline"} icon={<Square className="h-4 w-4" />} loading={stopRun.isPending} onClick={() => stopRun.mutate()}>Stop run</Button>
+            <Button variant="primary" icon={<Play className="h-4 w-4" />} loading={runNow.isPending} onClick={() => runNow.mutate()}>Run now</Button>
+          </div>
+        }
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

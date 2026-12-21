@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
 import type { CategoryCatalog, Settings } from "./types";
@@ -15,6 +16,33 @@ export function useRunNow() {
     onSuccess: (r) => toast.success(r.message),
     onError: showError,
   });
+}
+
+/** Stops a queued or running discovery run. Leads already saved are kept. */
+export function useStopRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ stopped: boolean; stopping: boolean; message: string }>("stopRun"),
+    onSuccess: (r) => {
+      toast.success(r.message);
+      const refresh = () => { qc.invalidateQueries({ queryKey: ["overview"] }); qc.invalidateQueries({ queryKey: ["settings"] }); };
+      refresh();
+      setTimeout(refresh, 4000);
+    },
+    onError: showError,
+  });
+}
+
+/** True for about two minutes after a successful Run now, so Stop shows before the job appears. */
+export function useRecentlyQueued(queued: boolean) {
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    if (!queued) return;
+    setAt(Date.now());
+    const t = setTimeout(() => setAt(0), 120_000);
+    return () => clearTimeout(t);
+  }, [queued]);
+  return at > 0;
 }
 
 /** The 10 main categories and their subcategories (fixed list from the backend). */

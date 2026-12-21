@@ -31,6 +31,7 @@ const TRIGGER_HANDLERS = Object.freeze({
 });
 
 const JOB_PROPERTY = 'CURRENT_JOB';
+const STOP_PROPERTY = 'RUN_STOP_REQUESTED'; // time (ms) the dashboard's Stop button was pressed while a run was working
 const INSTALLED_SCHEDULE_PROPERTY = 'SCHEDULE_INSTALLED';
 const SAFETY_MARGIN_MS = 25 * 1000; // time kept free at the end of a run for writing and saving
 
@@ -128,6 +129,9 @@ const Runner = {
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) return { status: 'SKIPPED', message: 'Another run is still working. Try again in a few minutes.' };
+    // A stop request left over from before this run began belongs to an earlier run.
+    const staleStop = Number(PropertiesService.getScriptProperties().getProperty(STOP_PROPERTY));
+    if (staleStop && staleStop < started) PropertiesService.getScriptProperties().deleteProperty(STOP_PROPERTY);
 
     const totals = ExecutionLogger.newCounters();
     const finished = [];
@@ -144,6 +148,13 @@ const Runner = {
 
       let allowForcedPick = manual;
       while (Date.now() < deadline - SAFETY_MARGIN_MS) {
+        if (Runner.stopRequested_()) {
+          const running = Runner.loadJob_();
+          if (running) Runner.abort_(running, ConfigurationManager.getConfigById(running.configId));
+          else PropertiesService.getScriptProperties().deleteProperty(STOP_PROPERTY);
+          stopReason = 'STOPPED';
+          break;
+        }
         let job = Runner.loadJob_();
         let config = null;
 
@@ -183,7 +194,8 @@ const Runner = {
       const jobLeft = Boolean(Runner.loadJob_());
       const moreDue = Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED) &&
         ConfigurationManager.getDueConfigs(new Date()).length > 0;
-      if (stopReason !== 'BUDGET' && (jobLeft || moreDue)) Scheduler.scheduleContinuation(60 * 1000);
+      if (stopReason === 'STOPPED') Scheduler.clearContinuations();
+      else if (stopReason !== 'BUDGET' && (jobLeft || moreDue)) Scheduler.scheduleContinuation(60 * 1000);
       else Scheduler.clearContinuations();
 
       return { status: 'OK', message: Runner.summary_(totals, finished, stopReason, jobLeft) };
@@ -205,6 +217,7 @@ const Runner = {
     const timeLeft = function () { return Date.now() < deadline - SAFETY_MARGIN_MS; };
 
     while (true) {
+      if (Runner.stopRequested_()) return Runner.abort_(job, config);
       if (!timeLeft()) return Runner.pause_(job, config, 'TIME');
       const remaining = config.maxResults - job.rawSeen;
       if (remaining <= 0) {
@@ -310,6 +323,11 @@ const Runner = {
       SheetsManager.appendObjects(CONFIG.SHEETS.LEADS, out.leads);
       SheetsManager.appendObjects(CONFIG.SHEETS.REVIEW, out.reviews);
       SheetsManager.appendObjects(CONFIG.SHEETS.INDEX, out.index);
+      try {
+        SocialMedia.enqueueNewLeads(out.leads.concat(out.reviews));
+      } catch (err) {
+        console.warn('Social discovery enqueue failed: ' + err.message);
+      }
 
       if (stop) {
         job.pageIndex = i; // resume inside this page
@@ -437,6 +455,51 @@ const Runner = {
     return true;
   },
 
+  stopRequested_() {
+    return Boolean(PropertiesService.getScriptProperties().getProperty(STOP_PROPERTY));
+  },
+
+  /** Ends a job because the user pressed Stop. Leads already saved are kept; the run is logged as PARTIAL. */
+  abort_(job, config) {
+    job.endedAt = Date.now();
+    ExecutionLogger.addError(job, 'Stopped by user.');
+    ExecutionLogger.update(job, config, CONFIG.EXECUTION_STATUS.PARTIAL);
+    Runner.clearJob_();
+    PropertiesService.getScriptProperties().deleteProperty(STOP_PROPERTY);
+    return 'STOPPED';
+  },
+
+  /**
+   * The dashboard's Stop button. A queued run is cancelled and a paused job is ended on the spot.
+   * A run that is working right now cannot be interrupted from outside, so it is asked to stop:
+   * it ends at the next page of results (usually within seconds).
+   */
+  requestStop(email) {
+    const props = PropertiesService.getScriptProperties();
+    const wasQueued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
+    Scheduler.removeHandlers_(['runManualFromDashboard']);
+    Scheduler.clearContinuations();
+
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(3000)) {
+      try {
+        const job = Runner.loadJob_();
+        props.deleteProperty(STOP_PROPERTY);
+        if (job) {
+          Runner.abort_(job, ConfigurationManager.getConfigById(job.configId));
+          console.log('Run stopped by ' + email);
+          return { stopped: true, stopping: false, message: 'Run stopped. Leads already saved are kept.' };
+        }
+        return { stopped: wasQueued, stopping: false, message: wasQueued ? 'The queued run was cancelled.' : 'Nothing is running.' };
+      } finally {
+        lock.releaseLock();
+      }
+    }
+    props.setProperty(STOP_PROPERTY, String(Date.now()));
+    console.log('Stop requested by ' + email);
+    return { stopped: false, stopping: true, message: 'Stopping: the run ends within a minute. Leads already saved are kept.' };
+  },
+
   pause_(job, config, reason) {
     Runner.saveJob_(job);
     ExecutionLogger.update(job, config, CONFIG.EXECUTION_STATUS.RUNNING);
@@ -524,11 +587,12 @@ const Runner = {
   summary_(t, finished, stopReason, jobLeft) {
     const parts = [
       'Checked ' + t.total_processed + ' businesses: ' + t.new_leads_inserted + ' new leads, ' +
-        t.review_required + ' to review, ' + t.websites_found + ' have websites, ' +
-        t.duplicates_skipped + ' already known, ' + t.failed_records + ' failed.',
+      t.review_required + ' to review, ' + t.websites_found + ' have websites, ' +
+      t.duplicates_skipped + ' already known, ' + t.failed_records + ' failed.',
     ];
     if (finished.length) parts.push('Finished: ' + finished.join('; ') + '.');
-    if (stopReason === 'BUDGET') parts.push('Paused: daily Geoapify credit budget reached; continues tomorrow.');
+    if (stopReason === 'STOPPED') parts.push('Stopped by user.');
+    else if (stopReason === 'BUDGET') parts.push('Paused: daily Geoapify credit budget reached; continues tomorrow.');
     else if (jobLeft) parts.push('More to do: continues automatically in about 1 minute.');
     else if (!finished.length && !t.total_processed) parts.push('Nothing to do: no enabled Search Config row is due.');
     return parts.join(' ');

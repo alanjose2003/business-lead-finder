@@ -18,6 +18,8 @@ const SHEET_NAMES = Object.freeze({
   INDEX: 'Processed Index',
   CUSTOM_STATUSES: 'User Lead Statuses',
   SAVED_FILTERS: 'Saved Filters',
+  SOCIAL_PROFILES: 'Social_Media_Profiles',
+  SOCIAL_TASKS: 'Social_Discovery_Tasks',
 });
 
 const CONFIG = Object.freeze({
@@ -78,6 +80,9 @@ const CONFIG = Object.freeze({
     OVERTURE_DISCOVERY: 'OVERTURE_DISCOVERY', // 'false': use Overture only to fill gaps, not to find businesses
     OVERTURE_MAX_GB_PER_QUERY: 'OVERTURE_MAX_GB_PER_QUERY',
     OVERTURE_MONTHLY_GB: 'OVERTURE_MONTHLY_GB',
+    AUTO_SOCIAL_DISCOVERY: 'AUTO_SOCIAL_DISCOVERY',
+    SOCIAL_WORKER_URL: 'SOCIAL_WORKER_URL',
+    SOCIAL_WORKER_SECRET: 'SOCIAL_WORKER_SECRET',
   }),
 
   // Defaults written to Script Properties by setup() if missing
@@ -91,6 +96,7 @@ const CONFIG = Object.freeze({
     USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
     OVERTURE_MAX_GB_PER_QUERY: '100', // compared with BigQuery's worst-case estimate; real use is far lower
     OVERTURE_MONTHLY_GB: '900', // BigQuery's free sandbox allows 1,024 GB a month
+    AUTO_SOCIAL_DISCOVERY: 'false',
   }),
 
   // Sheet layouts. Columns are matched by header name, so order is flexible.
@@ -183,6 +189,29 @@ const CONFIG = Object.freeze({
       numberColumns: [],
       listColumns: {},
     },
+    [SHEET_NAMES.SOCIAL_PROFILES]: {
+      columns: [
+        'profile_id', 'business_id', 'business_name', 'platform', 'profile_url',
+        'username', 'confidence_score', 'verification_status', 'discovery_method',
+        'discovered_at', 'last_checked_at',
+      ],
+      dateColumns: ['discovered_at', 'last_checked_at'],
+      numberColumns: ['confidence_score'],
+      listColumns: {
+        verification_status: ['Verified', 'Needs Review', 'Not Found', 'Discovery Failed'],
+      },
+    },
+    [SHEET_NAMES.SOCIAL_TASKS]: {
+      columns: [
+        'task_id', 'business_id', 'task_status', 'attempt_count',
+        'created_at', 'started_at', 'completed_at', 'error_message',
+      ],
+      dateColumns: ['created_at', 'started_at', 'completed_at'],
+      numberColumns: ['attempt_count'],
+      listColumns: {
+        task_status: ['Queued', 'Processing', 'Completed', 'Failed', 'Cancelled'],
+      },
+    },
 
   }),
 });
@@ -219,6 +248,11 @@ const Util = {
 
   shortId(prefix) {
     return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+  },
+
+  /** Lower-case id for social profile and task rows, e.g. "stask_1a2b3c4d5e6f" (same style the dashboard's task ids use). */
+  id(prefix) {
+    return prefix + '_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
   },
 
   /** First value that is not empty, as a trimmed string ('' if none). */

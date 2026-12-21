@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import clsx from "clsx";
-import { ArrowRight, ClipboardCheck, Compass, Filter, Globe, Loader2, MousePointerClick, Play, RotateCcw, Users, X } from "lucide-react";
+import { ArrowRight, ClipboardCheck, Compass, Filter, Globe, Loader2, MousePointerClick, Play, RotateCcw, Square, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import type { CategoryCatalog, Overview as OverviewData, OverviewFilters, SavedFilter, SearchConfig } from "../lib/types";
@@ -11,7 +11,7 @@ import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/form
 import {
   Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, Input, PageHeader, Skeleton, cardClass, focusRing,
 } from "../components/ui";
-import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRunNow, useSettingsQuery } from "../lib/queries";
+import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRecentlyQueued, useRunNow, useSettingsQuery, useStopRun } from "../lib/queries";
 import Leads from "./Leads";
 import { NAME_MAX, SAVED_FILTERS_KEY, SavedFiltersDropdown, cleanName, noFilters, sameFilters, useSavedFilters } from "../components/SavedFilters";
 import Review from "./Review";
@@ -492,6 +492,8 @@ export default function Overview() {
   });
   const settings = useSettingsQuery();
   const runNow = useRunNow();
+  const stopRun = useStopRun();
+  const recentlyQueued = useRecentlyQueued(runNow.isSuccess);
   const catalog = useCategories();
   const mine = useMyLeadStatuses();
   const configs = useQuery({ queryKey: ["configs"], queryFn: () => api<SearchConfig[]>("listConfigs"), staleTime: 60_000 });
@@ -667,6 +669,9 @@ export default function Overview() {
                 className={clsx("w-full", pointRun > 0 && "run-attention")}
               >
                 Run now
+              </Button>
+              <Button id="overview-stop-run" variant={auto.job_in_progress || recentlyQueued ? "danger" : "danger-outline"} icon={<Square className="h-4 w-4" />} loading={stopRun.isPending} onClick={() => stopRun.mutate()} className="w-full">
+                Stop run
               </Button>
             </div>
           )}

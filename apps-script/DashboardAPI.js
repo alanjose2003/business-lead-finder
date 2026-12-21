@@ -158,6 +158,7 @@ const DashboardAPI = {
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
     runNow: function () { return DashboardAPI.queueRun_(); },
+    stopRun: function (p, email) { return Runner.requestStop(email); },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
 
     listMyLeadStatuses: function (p, email) { return DashboardAPI.listMyLeadStatuses_(email); },
@@ -168,6 +169,17 @@ const DashboardAPI = {
     listSavedFilters: function (p, email) { return SavedFilters.list(email); },
     saveSavedFilter: function (p, email) { return SavedFilters.save(p, email); },
     deleteSavedFilter: function (p, email) { return SavedFilters.remove(p, email); },
+
+    getSocialOverview: function () { return SocialMedia.getSummary(); },
+    listSocialProfiles: function (p) { return SocialMedia.listProfiles(p); },
+    listSocialTasks: function (p) { return SocialMedia.listTasks(p); },
+    listSocialBusinesses: function (p) { return SocialMedia.listBusinesses(p); },
+    getSocialBusinessById: function (p) { return SocialMedia.getBusinessRecord((p || {}).business_id); },
+    upsertSocialProfiles: function (p) { return SocialMedia.upsertProfiles(p); },
+    updateSocialProfile: function (p) { return SocialMedia.updateProfile(p); },
+    deleteSocialProfile: function (p) { return SocialMedia.deleteProfile(p); },
+    queueSocialTasks: function (p) { return SocialMedia.queueTasks((p || {}).business_ids, Boolean((p || {}).force)); },
+    updateSocialTask: function (p) { return SocialMedia.updateTask(p); },
   },
 
   /* ------------------------- overview ------------------------- */
@@ -938,6 +950,7 @@ const DashboardAPI = {
       daily_credit_budget: Settings.getNumber(CONFIG.PROPS.DAILY_CREDIT_BUDGET, 2500),
       batch_size: Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20),
       search_radius_meters: Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000),
+      auto_social_discovery: Settings.getBoolean(CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY),
       automation: DashboardAPI.automationSummary_(),
     };
   },
@@ -960,6 +973,9 @@ const DashboardAPI = {
       if (!(value >= n[2] && value <= n[3])) throw apiError_('INVALID_INPUT', n[0] + ' must be between ' + n[2] + ' and ' + n[3] + '.');
       changes[n[1]] = String(value);
     });
+    if (p.auto_social_discovery !== undefined) {
+      changes[CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY] = Util.bool(p.auto_social_discovery) ? 'true' : 'false';
+    }
     const oldSchedule = Settings.get(CONFIG.PROPS.SCHEDULE);
     Object.keys(changes).forEach(function (k) { Settings.set(k, changes[k]); });
     if (changes[CONFIG.PROPS.SCHEDULE]) {

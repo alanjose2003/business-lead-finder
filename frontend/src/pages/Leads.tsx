@@ -19,6 +19,7 @@ import {
   DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useDeleteLeadStatus, useMyLeadStatuses,
 } from "../lib/queries";
 import { waMeLink } from "../lib/whatsapp";
+import { SocialProfilesSection } from "../components/SocialProfilesSection";
 import {
   Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
@@ -863,6 +864,21 @@ function LeadDrawer({
               </span>
             </Detail>
           </dl>
+
+          <PanelSection title="Social Media Profiles">
+            <SocialProfilesSection
+              business={{
+                business_id: lead.business_id,
+                business_name: lead.business_name,
+                category: lead.category || lead.subcategory || lead.main_category,
+                location: [lead.city, lead.district, lead.state].filter(Boolean).join(", ") || lead.search_location,
+                city: lead.city,
+                address: lead.address,
+                website_url: lead.website_url,
+                phone: lead.phone,
+              }}
+            />
+          </PanelSection>
 
           {osmUrl && (
             <ExtLink
