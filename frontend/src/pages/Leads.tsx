@@ -21,7 +21,7 @@ import {
 import { waMeLink } from "../lib/whatsapp";
 import { useBusinessSocialProfiles } from "../lib/social";
 import {
-  Button, ButtonLink, Card, Drawer, EmptyState, ErrorState,
+  Button, ButtonLink, Card, Dialog, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
   Select, StatusBadge, TableSkeleton, fieldClass, showError,
 } from "../components/ui";
@@ -200,6 +200,38 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       setSortDir(key === "business_name" ? "asc" : "desc");
     }
   };
+
+  // Leads ticked for deletion (id -> name, so the confirmation can name them), across pages.
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const pickedIds = Object.keys(picked);
+  const pageLeads = q.data?.items ?? [];
+  const allOnPagePicked = pageLeads.length > 0 && pageLeads.every((l) => picked[l.business_id] !== undefined);
+  const togglePick = (lead: Lead) => setPicked((prev) => {
+    const next = { ...prev };
+    if (next[lead.business_id] !== undefined) delete next[lead.business_id];
+    else next[lead.business_id] = lead.business_name;
+    return next;
+  });
+  const togglePage = () => setPicked((prev) => {
+    const next = { ...prev };
+    for (const l of pageLeads) { if (allOnPagePicked) delete next[l.business_id]; else next[l.business_id] = l.business_name; }
+    return next;
+  });
+
+  const deleteLeads = useMutation({
+    mutationFn: (ids: string[]) => api<{ deleted: number; not_found: string[] }>("deleteLeads", { business_ids: ids }),
+    onSuccess: (r, ids) => {
+      toast.success(`Deleted ${r.deleted} lead${r.deleted === 1 ? "" : "s"} from the sheet.`);
+      if (selected && ids.includes(selected.business_id)) setSelected(null);
+      setPicked({});
+      setConfirmDelete(false);
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: ["leads"] });
+      void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    },
+    onError: showError,
+  });
 
   const onSaved = (lead: Lead) => {
     setSelected(lead);
@@ -400,6 +432,17 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
 
       {/* LEADS TABLE */}
       <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+        {pickedIds.length > 0 && (
+          <div className="anim-fade flex flex-wrap items-center justify-between gap-2 border-b border-brand-200 bg-brand-50 px-4 py-2.5 text-sm">
+            <span className="font-medium text-brand-900">{pickedIds.length} selected</span>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" onClick={() => setPicked({})}>Clear selection</Button>
+              <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>
+                Delete selected
+              </Button>
+            </div>
+          </div>
+        )}
         {q.isPending ? (
           <TableSkeleton />
         ) : q.isError ? (
@@ -435,6 +478,15 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
                   <tr>
+                    <th className="w-10 py-3 pl-4">
+                      <input
+                        type="checkbox"
+                        checked={allOnPagePicked}
+                        onChange={togglePage}
+                        aria-label="Select all leads on this page"
+                        className="block h-4 w-4 cursor-pointer rounded border-ink-300 accent-brand-600"
+                      />
+                    </th>
                     <th className="px-4 py-3">
                       <SortHeader k="business_name">
                         Business name
@@ -466,8 +518,17 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                     <tr
                       key={lead.business_id}
                       onClick={() => setSelected(lead)}
-                      className="cursor-pointer hover:bg-brand-50/40"
+                      className={clsx("cursor-pointer hover:bg-brand-50/40", picked[lead.business_id] !== undefined && "bg-brand-50/60")}
                     >
+                      <td className="w-10 py-3 pl-4" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={picked[lead.business_id] !== undefined}
+                          onChange={() => togglePick(lead)}
+                          aria-label={`Select ${lead.business_name}`}
+                          className="block h-4 w-4 cursor-pointer rounded border-ink-300 accent-brand-600"
+                        />
+                      </td>
                       <td className="max-w-64 truncate px-4 py-3 font-medium text-ink-900">
                         {lead.business_name}
                       </td>
@@ -520,10 +581,17 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             {/* Mobile cards */}
             <ul className="divide-y divide-ink-100 md:hidden">
               {q.data.items.map((lead) => (
-                <li key={lead.business_id}>
+                <li key={lead.business_id} className={clsx("flex items-start", picked[lead.business_id] !== undefined && "bg-brand-50/60")}>
+                  <input
+                    type="checkbox"
+                    checked={picked[lead.business_id] !== undefined}
+                    onChange={() => togglePick(lead)}
+                    aria-label={`Select ${lead.business_name}`}
+                    className="ml-4 mt-4 h-4 w-4 shrink-0 cursor-pointer rounded border-ink-300 accent-brand-600"
+                  />
                   <button
                     onClick={() => setSelected(lead)}
-                    className="w-full px-4 py-3 text-left hover:bg-ink-50"
+                    className="min-w-0 flex-1 px-3 py-3 text-left hover:bg-ink-50"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-ink-900">
@@ -560,6 +628,29 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
           </div>
         )}
       </section>
+
+      <Dialog
+        open={confirmDelete}
+        onClose={() => { if (!deleteLeads.isPending) setConfirmDelete(false); }}
+        title={`Delete ${pickedIds.length} lead${pickedIds.length === 1 ? "" : "s"}?`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" disabled={deleteLeads.isPending} onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} loading={deleteLeads.isPending} onClick={() => deleteLeads.mutate(pickedIds)}>
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-700">
+          {pickedIds.length === 1 ? "This lead is" : "These leads are"} removed from the Qualified Leads sheet. This cannot be undone.
+        </p>
+        <ul className="mt-3 max-h-40 list-inside list-disc overflow-y-auto text-sm text-ink-600">
+          {pickedIds.slice(0, 8).map((id) => <li key={id}>{picked[id]}</li>)}
+        </ul>
+        {pickedIds.length > 8 && <p className="mt-1 text-xs text-ink-500">and {pickedIds.length - 8} more</p>}
+      </Dialog>
 
       <LeadDrawer
         lead={selected}

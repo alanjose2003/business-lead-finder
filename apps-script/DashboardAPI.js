@@ -161,6 +161,7 @@ const DashboardAPI = {
     listLeads: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p); },
     getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
     updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
+    deleteLeads: function (p, email) { return DashboardAPI.deleteLeads_(p, email); },
     listFollowUps: function (p, email) { return FollowUps.listDue(email); },
     setFollowUpNotification: function (p, email) { return FollowUps.setNotification(p, email); },
     getNotificationSettings: function (p, email) { return FollowUps.getSettings(email); },
@@ -663,6 +664,41 @@ const DashboardAPI = {
       console.log('Lead ' + id + ' updated by ' + email);
 
       return DashboardAPI.clean_(Object.assign(merged, fields));
+    });
+  },
+
+  /**
+   * Deletes the selected rows from the Qualified Leads sheet (params: business_ids, up to 200).
+   * Only that sheet changes: the Processed Index keeps the business, so discovery does not add it again.
+   * Returns { deleted, not_found }.
+   */
+  deleteLeads_(p, email) {
+    const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(Util.str).filter(Boolean)
+      .filter(function (id, i, all) { return all.indexOf(id) === i; });
+    if (!ids.length) throw apiError_('INVALID_INPUT', 'Select at least one lead to delete.');
+    if (ids.length > 200) throw apiError_('INVALID_INPUT', 'Delete up to 200 leads at a time.');
+
+    return DashboardAPI.withLock_(function () {
+      const name = CONFIG.SHEETS.LEADS;
+      const wanted = {};
+      ids.forEach(function (id) { wanted[id] = true; });
+      // Read inside the lock so the row numbers are current.
+      const hit = SheetsManager.readObjects(name).filter(function (r) { return wanted[Util.str(r.business_id)]; });
+      const found = {};
+      hit.forEach(function (r) { found[Util.str(r.business_id)] = true; });
+
+      // Delete bottom-up, in blocks of neighbouring rows, so earlier row numbers stay valid.
+      const rowNumbers = hit.map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
+      const sheet = SheetsManager.getSheet(name);
+      let i = 0;
+      while (i < rowNumbers.length) {
+        let j = i;
+        while (j + 1 < rowNumbers.length && rowNumbers[j + 1] === rowNumbers[j] - 1) j++;
+        sheet.deleteRows(rowNumbers[j], j - i + 1);
+        i = j + 1;
+      }
+      console.log('Leads deleted by ' + email + ': ' + hit.length);
+      return { deleted: hit.length, not_found: ids.filter(function (id) { return !found[id]; }) };
     });
   },
 
