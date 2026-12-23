@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Bell, Check, CheckCheck, ExternalLink } from "lucide-react";
+import { Bell, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
 import { formatDay } from "../lib/format";
 import type { FollowUpItem, FollowUpList } from "../lib/types";
 import { Badge, Button, focusRing, showError } from "./ui";
+import { prefetchLead } from "../lib/queries";
+
+const entryKey = (i: FollowUpItem, done: boolean) => `${i.business_id}|${i.follow_up_date}|${done ? "done" : "due"}`;
 
 /**
  * Due follow-ups for the signed-in user's alerts (follow-up date today or
@@ -43,12 +46,18 @@ export default function FollowUpBell() {
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
-  const unread = q.data?.unread ?? 0;
-  const items = q.data?.items ?? [];
+  // Notification history: due and finished follow-ups, newest date first (the server drops finished ones after a week).
+  const all = [
+    ...(q.data?.items ?? []).map((i) => ({ i, done: false })),
+    ...(q.data?.done ?? []).map((i) => ({ i, done: true })),
+  ].sort((a, b) => (a.i.follow_up_date < b.i.follow_up_date ? 1 : a.i.follow_up_date > b.i.follow_up_date ? -1 : 0));
+  const days = Array.from(new Set(all.map((e) => e.i.follow_up_date)));
+  const unread = all.filter((e) => !e.done && !e.i.read).length;
 
   function view(item: FollowUpItem) {
     setOpen(false);
     if (!item.read) mark.mutate({ id: item.business_id, status: "READ" });
+    prefetchLead(queryClient, item.business_id);
     navigate(`/leads?lead=${encodeURIComponent(item.business_id)}`);
   }
 
@@ -78,14 +87,13 @@ export default function FollowUpBell() {
         >
           <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
             <div>
-              <p className="flex items-center gap-2 text-sm font-semibold text-ink-900">Follow-up reminders {unread > 0 && <Badge tone="red">{unread} unread</Badge>}</p>
-              <p className="text-xs text-ink-500">Leads whose follow-up date is today or overdue.</p>
+              <p className="flex items-center gap-2 text-[13px] font-semibold text-ink-900">Follow-up reminders {unread > 0 && <Badge tone="red">{unread} unread</Badge>}</p>
             </div>
           </div>
 
-          <div className="max-h-[70vh] overflow-y-auto">
+          <div className="h-80 overflow-y-auto">
             {q.isPending ? (
-              <p className="px-4 py-6 text-center text-sm text-ink-500">Loading reminders…</p>
+              <p className="px-4 py-6 text-center text-xs text-ink-500">Loading reminders…</p>
             ) : q.isError ? (
               <div className="space-y-2 px-4 py-5 text-center">
                 <p className="text-sm text-danger-600">Could not load reminders: {q.error.message}</p>
@@ -94,60 +102,53 @@ export default function FollowUpBell() {
             ) : q.data?.disabled ? (
               <p className="px-4 py-6 text-center text-sm text-ink-500">
                 Dashboard reminders are turned off.{" "}
-                <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Change in Settings</Link>
+                <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Change in Scheduler</Link>
               </p>
-            ) : items.length === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-ink-500">No follow-ups due. You're all caught up.</p>
+            ) : all.length === 0 ? (
+              <p className="px-4 py-6 text-center text-xs text-ink-500">No notifications. You're all caught up.</p>
             ) : (
-              <ul className="divide-y divide-ink-100">
-                {items.map((item) => (
-                  <li
-                    key={item.business_id}
-                    className={clsx(
-                      "relative space-y-1.5 px-4 py-3 transition-colors",
-                      item.read ? "bg-white" : "bg-brand-50/60 before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-600",
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => view(item)}
-                        className={clsx("flex min-w-0 items-center gap-2 text-left text-sm hover:text-brand-600 hover:underline", item.read ? "font-medium text-ink-700" : "font-semibold text-ink-900")}
-                      >
-                        {!item.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" aria-label="Unread" />}
-                        <span className="truncate">{item.business_name || item.business_id}</span>
-                      </button>
-                      {item.overdue ? <Badge tone="red">Overdue</Badge> : <Badge tone="indigo">Today</Badge>}
-                    </div>
-                    <p className="tabular text-xs text-ink-500">
-                      Due {formatDay(item.follow_up_date)}
-                      {item.category && <> · {item.category}</>}
-                      {item.phone && <> · {item.phone}</>}
-                    </p>
-                    {item.remarks && <p className="line-clamp-2 whitespace-pre-line text-sm text-ink-700">{item.remarks}</p>}
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      <Button size="sm" variant="primary" icon={<ExternalLink className="h-3.5 w-3.5" />} onClick={() => view(item)}>
-                        View lead
-                      </Button>
-                      {!item.read && (
-                        <Button size="sm" icon={<Check className="h-3.5 w-3.5" />} disabled={mark.isPending}
-                          onClick={() => mark.mutate({ id: item.business_id, status: "READ" })}>
-                          Mark read
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost" icon={<CheckCheck className="h-3.5 w-3.5" />} disabled={mark.isPending}
-                        onClick={() => mark.mutate({ id: item.business_id, status: "DONE" })}>
-                        Done
-                      </Button>
-                    </div>
-                  </li>
+              <div>
+                {days.map((day) => (
+                  <section key={day}>
+                    <h3 className="sticky top-0 z-10 border-b border-ink-100 bg-ink-50 px-4 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-500">{formatDay(day)}</h3>
+                    <ul className="divide-y divide-ink-100">
+                      {all.filter((e) => e.i.follow_up_date === day).map(({ i: item, done }) => (
+                        <li
+                          key={entryKey(item, done)}
+                          className={clsx(
+                            "relative space-y-0.5 px-4 py-2 transition-colors",
+                            done || item.read ? "bg-white" : "bg-brand-50/60 before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-600",
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => view(item)}
+                              className={clsx("flex min-w-0 items-center gap-2 text-left text-xs hover:text-brand-600 hover:underline", done || item.read ? "font-medium text-ink-700" : "font-semibold text-ink-900")}
+                            >
+                              {!done && !item.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" aria-label="Unread" />}
+                              <span className="truncate">{item.business_name || item.business_id}</span>
+                            </button>
+                            {done ? <Badge tone="green">Done</Badge> : item.overdue ? <Badge tone="red">Missed</Badge> : <Badge tone="indigo">Today</Badge>}
+                          </div>
+                          <p className="tabular text-[11px] text-ink-500">
+                            {item.category}{item.category && item.phone && " · "}{item.phone}
+                          </p>
+                          {item.remarks && <p className="line-clamp-2 whitespace-pre-line text-[11px] text-ink-700">{item.remarks}</p>}
+                          <div className="pt-0.5">
+                            <Button size="sm" variant="primary" icon={<ExternalLink className="h-3.5 w-3.5" />} onClick={() => view(item)}>
+                              View lead
+                            </Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
-          <p className="border-t border-ink-100 px-4 py-2 text-xs text-ink-500">
-            Done hides a reminder until its date changes. To stop reminders, use Settings → Follow-up Notification Settings.
-          </p>
+          <p className="border-t border-ink-100 px-4 py-1.5 text-[11px] text-ink-500">Old notifications are cleared after one week.</p>
         </div>
       )}
     </div>

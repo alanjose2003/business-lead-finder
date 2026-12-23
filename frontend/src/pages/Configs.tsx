@@ -6,62 +6,16 @@ import { AlertTriangle, FlaskConical, Info, Keyboard, ListChecks, MapPin, Pencil
 import { api } from "../lib/api";
 import type { CategoryCatalog, CategoryTestResult, PlaceOption, SearchConfig } from "../lib/types";
 import { PLACE_TYPE_LABELS, PlacePicker } from "../components/PlacePicker";
-import { CategoryPicker, EMPTY_CATEGORIES, categoryParams, countSelected, type CategoryValue } from "../components/CategoryPicker";
+import { CategoryPicker, EMPTY_CATEGORIES, countSelected } from "../components/CategoryPicker";
+import {
+  CATEGORY_SUGGESTIONS, EMPTY_FORM, RADIUS_MAX_KM, RADIUS_MIN_KM, RADIUS_OPTIONS, toForm, toParams, validateDiscovery,
+  type FormErrors, type FormState,
+} from "../lib/discovery";
 import { formatDate, formatNumber } from "../lib/format";
 import { useCategories } from "../lib/queries";
 import {
   Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, Field, Input, PageHeader, Select, Switch, TableSkeleton, showError,
 } from "../components/ui";
-
-const CATEGORY_SUGGESTIONS = [
-  "Textile shops", "Clothing stores", "Restaurants", "Bakeries", "Grocery shops",
-  "Salons", "Furniture shops", "Electronics shops", "Cafes",
-];
-
-/** "" = the place's own boundary */
-const RADIUS_OPTIONS = ["", "1", "2", "5", "10", "25", "50"];
-/** Same limits as the backend (CONFIG.MIN_RADIUS_METERS / MAX_RADIUS_METERS). */
-const RADIUS_MIN_KM = 0.5;
-const RADIUS_MAX_KM = 50;
-
-type FormState = {
-  config_id?: string; business_category: string; target_city: string; target_district: string;
-  target_state: string; country: string; search_keywords: string; max_results: string; enabled: boolean;
-  /** true: free-text business_category (how searches were made before the category list) */
-  custom: boolean; categories: CategoryValue; radius_km: string;
-};
-
-const EMPTY_FORM: FormState = {
-  business_category: "", target_city: "", target_district: "", target_state: "", country: "India",
-  search_keywords: "", max_results: "100", enabled: true, custom: false, categories: EMPTY_CATEGORIES, radius_km: "",
-};
-
-function toForm(c: SearchConfig): FormState {
-  const fromList = (c.subcategories?.length ?? 0) > 0;
-  const km = c.radius_meters ? String(c.radius_meters / 1000) : "";
-  return {
-    config_id: c.config_id, business_category: fromList ? "" : c.business_category, target_city: c.target_city,
-    target_district: c.target_district, target_state: c.target_state, country: c.country || "India",
-    search_keywords: c.search_keywords, max_results: String(c.max_results || 100), enabled: c.enabled,
-    custom: !fromList && Boolean(c.business_category),
-    categories: fromList ? { all: c.all_categories, mains: c.all_categories ? [] : c.main_categories, subs: c.all_categories ? [] : c.subcategories } : EMPTY_CATEGORIES,
-    radius_km: km,
-  };
-}
-
-function toParams(f: FormState, catalog?: CategoryCatalog) {
-  const cats = f.custom ? { main_categories: "", subcategories: [] as string[] } : categoryParams(f.categories, catalog);
-  return {
-    ...(f.config_id ? { config_id: f.config_id } : {}),
-    business_category: f.custom ? f.business_category.trim() : "",
-    ...cats,
-    target_city: f.target_city.trim(),
-    target_district: f.target_district.trim(), target_state: f.target_state.trim(),
-    country: f.country.trim() || "India", search_keywords: f.search_keywords.trim(),
-    max_results: Number(f.max_results), enabled: f.enabled,
-    radius_meters: f.radius_km ? Math.round(Number(f.radius_km) * 1000) : 0,
-  };
-}
 
 export default function Configs() {
   const queryClient = useQueryClient();
@@ -275,7 +229,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
   // "type": the location typed in the fields below; "map": places picked from the map (new searches)
   const [locMode, setLocMode] = useState<"type" | "map">("type");
   const [customRadius, setCustomRadius] = useState(Boolean(initial.radius_km) && !RADIUS_OPTIONS.includes(initial.radius_km));
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState | "places", string>>>({});
+  const [errors, setErrors] = useState<FormErrors>({});
   useEffect(() => setForm(initial), [initial]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -345,25 +299,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
 
   const submit = (searchNow: boolean) => (e?: FormEvent) => {
     e?.preventDefault();
-    const next: typeof errors = {};
-    if (form.custom) {
-      if (!form.business_category.trim()) next.business_category = "Type a business category, or switch to the category list.";
-    } else if (countSelected(form.categories, catalog) === 0) {
-      next.categories = "Choose All categories, or a main category and at least one type.";
-    }
-    if (useMap) {
-      if (places.length === 0) next.places = "Find and pick at least one place, or switch to Type a location.";
-    } else if (!form.target_city.trim() && !form.target_district.trim() && !form.target_state.trim()) {
-      next.target_city = "Enter a location, e.g. Kochi.";
-    }
-    if (customRadius) {
-      const km = Number(form.radius_km);
-      if (!form.radius_km || !Number.isFinite(km) || km < RADIUS_MIN_KM || km > RADIUS_MAX_KM) {
-        next.radius_km = `Enter a radius from ${RADIUS_MIN_KM} to ${RADIUS_MAX_KM} km.`;
-      }
-    }
-    const max = Number(form.max_results);
-    if (!Number.isInteger(max) || max < 1 || max > 500) next.max_results = "Enter a whole number from 1 to 500.";
+    const next: FormErrors = validateDiscovery(form, catalog, { customRadius, places: useMap ? places.length : undefined });
     if (form.enabled === false && searchNow) next.enabled = "Turn the search on to run it now.";
     setErrors(next);
     if (Object.keys(next).length === 0) save.mutate({ searchNow });
@@ -520,7 +456,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                 </div>
               )}
             </Field>
-            <Field label="Max results" error={errors.max_results} hint="1–500 businesses per business type and source (own category: per run).">
+            <Field label="Max results" error={errors.max_results} hint="Total businesses to fetch for the search (1–500), then sorted into leads, websites and reviews.">
               {id => <Input id={id} type="number" min={1} max={500} value={form.max_results} onChange={e => set("max_results", e.target.value)} />}
             </Field>
           </div>

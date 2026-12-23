@@ -15,7 +15,7 @@ const PAGE_SIZE = 25;
  * location come from the search that found them, phone and email only when
  * the business also went through review.
  */
-export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_category" | "city" | "website"> }) {
+export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_category" | "subcategory" | "city" | "website"> }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const debouncedSearch = useDebounced(search, 400);

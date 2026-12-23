@@ -1,4 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+
+const UI_PREFIX = "blf_ui_";
+
+/**
+ * useState that survives leaving the page and coming back (kept in this browser tab only, for this sign-in).
+ * Stored objects are merged over `initial`, so a field added later still has its default.
+ */
+export function usePersistedState<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = sessionStorage.getItem(UI_PREFIX + key);
+      if (raw === null) return initial;
+      const saved = JSON.parse(raw) as T;
+      return typeof initial === "object" && initial !== null && !Array.isArray(initial) && typeof saved === "object" && saved !== null ? { ...initial, ...saved } : saved;
+    } catch { return initial; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(UI_PREFIX + key, JSON.stringify(value)); } catch { /* storage full or blocked: just not remembered */ }
+  }, [key, value]);
+  return [value, setValue];
+}
+
+/** Forgets everything remembered by usePersistedState (on sign-out). */
+export function clearPersistedUi() {
+  try {
+    Object.keys(sessionStorage).filter((k) => k.startsWith(UI_PREFIX)).forEach((k) => sessionStorage.removeItem(k));
+  } catch { /* ignore */ }
+}
 
 export function useDebounced<T>(value: T, delayMs = 400): T {
   const [debounced, setDebounced] = useState(value);

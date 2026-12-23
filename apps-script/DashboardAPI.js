@@ -132,9 +132,11 @@ const DashboardAPI = {
     let user;
     try {
       // Server-to-server worker actions use the shared worker secret instead of a Google login.
-      user = DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1
-        ? Auth.verifyWorker(request.workerSecret)
-        : Auth.verify(request.idToken);
+      user = DashboardAPI.PUBLIC_ACTIONS.indexOf(action) !== -1
+        ? { email: '' }
+        : DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1
+          ? Auth.verifyWorker(request.workerSecret)
+          : Auth.verify(request.idToken);
     } catch (err) {
       return DashboardAPI.fail_(err.code || 'UNAUTHENTICATED', err.message);
     }
@@ -146,6 +148,9 @@ const DashboardAPI = {
       return DashboardAPI.fail_(err.code || 'SERVER_ERROR', Http.redact(err.message));
     }
   },
+
+  /** Meta's WhatsApp webhook (through the Netlify relay): no Google login. Each one checks its own secret (verify token / body signature). */
+  PUBLIC_ACTIONS: ['waWebhookVerify', 'waWebhook'],
 
   /** The only actions the background worker may call. It can reach nothing else. */
   WORKER_ACTIONS: ['socialWorkerClaim', 'socialWorkerComplete'],
@@ -162,7 +167,28 @@ const DashboardAPI = {
     getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
     updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
     deleteLeads: function (p, email) { return DashboardAPI.deleteLeads_(p, email); },
-    listFollowUps: function (p, email) { return FollowUps.listDue(email); },
+    waStatus: function () { return WhatsApp.status(); },
+    waConversations: function () { return WhatsApp.conversations(); },
+    waMessages: function (p) { return WhatsApp.messages(p); },
+    waSend: function (p, email) { return WhatsApp.send(p, email); },
+    waTemplates: function () { return WhatsApp.templates(); },
+    waCreateTemplate: function (p, email) { return WhatsApp.createFromRequest(p, email); },
+    waTemplateStatuses: function () { return WhatsApp.templateStatuses(); },
+    waLeadSearch: function (p) { return WhatsApp.searchLeads(p); },
+    waLeadsForNumber: function (p) { return WhatsApp.leadsForNumber(p); },
+    waLinkLead: function (p) { return WhatsApp.linkLead(p); },
+    waLeadActivity: function (p) { return WhatsApp.leadActivity(p); },
+    waConfigStatus: function () { return WhatsApp.configStatus(); },
+    waTestConnection: function (p, email) { return WhatsApp.testConnection(p, email); },
+    waLocalTemplates: function () { return WhatsApp.localTemplates(); },
+    waSaveLocalTemplate: function (p, email) { return WhatsApp.saveLocalTemplate(p, email); },
+    waDeleteLocalTemplate: function (p) { return WhatsApp.deleteLocalTemplate(p); },
+    waConsentGet: function (p) { return WhatsApp.consentGet(p); },
+    waConsentSet: function (p, email) { return WhatsApp.consentSet(p, email); },
+    waImport: function (p) { return WhatsApp.importOld(p); },
+    waWebhookVerify: function (p) { return WhatsApp.webhookVerify(p); },
+    waWebhook: function (p) { return WhatsApp.webhook(p); },
+    listFollowUps: function (p, email) { FollowUps.keepAlive_(); return FollowUps.listDue(email); },
     setFollowUpNotification: function (p, email) { return FollowUps.setNotification(p, email); },
     getNotificationSettings: function (p, email) { return FollowUps.getSettings(email); },
     updateNotificationSettings: function (p, email) { return FollowUps.updateSettings(p, email); },
@@ -180,7 +206,7 @@ const DashboardAPI = {
     updateSettings: function (p) { return DashboardAPI.updateSettings_(p); },
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
-    runNow: function () { return DashboardAPI.queueRun_(); },
+    runNow: function (p) { return DashboardAPI.queueRun_(p); },
     stopRun: function (p, email) { return Runner.requestStop(email); },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
 
@@ -213,7 +239,7 @@ const DashboardAPI = {
   /**
    * Overview filters, all optional. Filtering only changes what is counted
    * and listed; the sheets are never changed.
-   *   main_category, city   - leads, review items and businesses with websites
+   *   main_category, subcategory, city   - leads, review items and businesses with websites
    *   status                - lead status: Qualified Leads only (other records have none)
    *   website               - 'with' | 'without'
    *   group                 - 'qualified' | 'review' | 'website': only that group is counted
@@ -223,6 +249,7 @@ const DashboardAPI = {
     const pick = function (v, allowed) { v = Util.str(v); return allowed.indexOf(v) !== -1 ? v : ''; };
     return {
       main_category: Util.str(p.main_category),
+      subcategory: Util.str(p.subcategory),
       city: Util.str(p.city),
       status: Util.str(p.status),
       priority: pick(Util.str(p.priority).toUpperCase(), ['HIGH', 'MEDIUM', 'LOW']),
@@ -241,7 +268,7 @@ const DashboardAPI = {
     const allWebsites = DashboardAPI.websiteRows_(index, allReviews);
 
     // The three Overview cards, each with the same filters as its popup list.
-    const shared = { main_category: f.main_category, city: f.city, website: f.website };
+    const shared = { main_category: f.main_category, subcategory: f.subcategory, city: f.city, website: f.website };
     const inGroup = function (g) { return !f.group || f.group === g; };
     const leads = inGroup('qualified')
       ? DashboardAPI.filter_(allLeads, Object.assign({ status: f.status, priority: f.priority }, shared)) : [];
@@ -578,11 +605,15 @@ const DashboardAPI = {
   filter_(rows, p) {
     const search = Util.str(p.search).toLowerCase();
     const eq = function (a, b) { return Util.str(a).toLowerCase() === Util.str(b).toLowerCase(); };
+    const inSearchedPlace = function (label, place) {
+      return Util.str(label).split(',').some(function (part) { return eq(part.trim(), place); });
+    };
     return rows.filter(function (r) {
       if (p.category && !eq(r.category, p.category)) return false;
       if (p.main_category && !eq(r.main_category, p.main_category)) return false;
       if (p.subcategory && !eq(r.subcategory, p.subcategory)) return false;
-      if (p.city && !eq(r.city, p.city)) return false;
+      // Location: the lead's own city, or the place it was searched in ("Kochi, Kerala, India" matches Kochi, Kerala and India).
+      if (p.city && !eq(r.city, p.city) && !inSearchedPlace(r.search_location, p.city)) return false;
       if (p.priority && !eq(r.lead_priority, p.priority)) return false;
       if (p.status && !eq(r.lead_status, p.status)) return false;
       if (p.review_status && !eq(r.review_status, p.review_status)) return false;
@@ -647,7 +678,7 @@ const DashboardAPI = {
       const followUp = (p.remarks !== undefined || p.follow_up_date !== undefined || p.alert_enabled !== undefined)
         ? FollowUps.fieldsFromRequest(p, current, email) : {};
       if (Object.keys(followUp).length) SheetsManager.addMissingColumns(sheet);
-      if (followUp.follow_up_date || followUp.alert_enabled === 'TRUE') {
+      if ((followUp.follow_up_date && followUp.follow_up_date !== FollowUps.dateOnly(current.follow_up_date)) || followUp.alert_enabled === 'TRUE') {
         // The hourly reminder job must exist for the email to go out.
         try { FollowUps.ensureTrigger(); } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
       }
@@ -679,8 +710,13 @@ const DashboardAPI = {
         lead_priority: scored.lead_priority,
         last_updated: new Date(),
       }, followUp, social);
+      // Working on a lead whose follow-up is due (a comment, a new status) finishes that follow-up.
+      const autoDone = FollowUps.autoDone_(current, p, followUp, email);
+      if (autoDone) fields.notification_status = autoDone;
 
-      SheetsManager.updateRowByKey(sheet, 'business_id', id, fields);
+      SheetsManager.updateRow(sheet, current._row, fields); // the row number is already known (inside the lock): no second search
+      // A follow-up date that is already due (today or earlier) is emailed now, not at the next hourly run.
+      if (followUp.follow_up_date) FollowUps.sendNow_(Object.assign({}, current, fields));
 
       console.log('Lead ' + id + ' updated by ' + email);
 
@@ -1096,10 +1132,21 @@ const DashboardAPI = {
   },
 
   /** Starts a run in the background (a web request cannot wait 4.5 minutes). */
-  queueRun_() {
+  queueRun_(p) {
+    // Optional config_id: run exactly that search (the one set up in the Overview filter).
+    const targetId = Util.str((p || {}).config_id);
+    if (targetId) {
+      if (!ConfigurationManager.getConfigById(targetId)) throw apiError_('NOT_FOUND', 'Search config not found: ' + targetId);
+      PropertiesService.getScriptProperties().setProperty(TARGET_PROPERTY, targetId);
+    }
     const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
     if (!queued) ScriptApp.newTrigger('runManualFromDashboard').timeBased().after(1000).create();
-    return { queued: true, message: queued ? 'A run is already queued.' : 'Run queued: it starts within about a minute.' };
+    // Google starts that trigger only after about a minute. Meanwhile work for a few seconds right here, so the
+    // first leads show up at once; the queued run carries on from where this stops. Never fails the request.
+    if (!queued) {
+      try { Runner.run({ source: 'manual', quickSeconds: 5 }); } catch (err) { console.warn('Quick start skipped: ' + err.message); }
+    }
+    return { queued: true, message: queued ? 'A run is already queued.' : 'Run started: first results appear in a few seconds, the rest follows in the background.' };
   },
 
   automationSummary_() {

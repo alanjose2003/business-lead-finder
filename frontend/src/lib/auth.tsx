@@ -1,3 +1,4 @@
+import { clearPersistedUi } from "./hooks";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -5,6 +6,7 @@ import { toast } from "sonner";
 import { ApiError, api, clearToken, decodeToken, getValidToken, saveToken, setUnauthenticatedHandler } from "./api";
 import { GOOGLE_CLIENT_ID } from "./config";
 import { setWaUnauthenticatedHandler } from "./whatsapp";
+import { desktop } from "./desktop";
 
 export type User = { email: string; name?: string; picture?: string };
 
@@ -16,6 +18,8 @@ type AuthContextValue = {
   checking: boolean;
   error: string;
   signOut: () => void;
+  /** Desktop app only: sign in through the system browser. */
+  signInWithBrowser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -82,7 +86,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const credentialRef = useRef(handleCredential);
   credentialRef.current = handleCredential;
 
+  const signInWithBrowser = useCallback(async () => {
+    if (!desktop) return;
+    setError("");
+    try {
+      await handleCredential(await desktop.signIn(GOOGLE_CLIENT_ID));
+    } catch (err) {
+      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : "Sign-in failed.");
+    }
+  }, [handleCredential]);
+
   useEffect(() => {
+    // The desktop app signs in through the system browser (Google blocks its own sign-in button in embedded windows).
+    if (desktop) { setGsiReady(true); return; }
     let cancelled = false;
     loadGsi()
       .then(() => {
@@ -101,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     clearToken();
+    clearPersistedUi();
     window.google?.accounts.id.disableAutoSelect();
     setUser(null);
     queryClient.clear();
@@ -120,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { setUnauthenticatedHandler(() => {}); setWaUnauthenticatedHandler(() => {}); };
   }, [signOut]);
 
-  const value = useMemo(() => ({ user, gsiReady, checking, error, signOut }), [user, gsiReady, checking, error, signOut]);
+  const value = useMemo(() => ({ user, gsiReady, checking, error, signOut, signInWithBrowser }), [user, gsiReady, checking, error, signOut, signInWithBrowser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

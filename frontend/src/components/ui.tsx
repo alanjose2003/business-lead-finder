@@ -79,16 +79,16 @@ export function ButtonLink({ href, variant = "secondary", size = "md", icon, cla
 /** Surface for a section: white, soft border, subtle shadow. */
 export const cardClass = "rounded-card border border-ink-200 bg-white shadow-card";
 
-export function Card({ title, action, className, children }: { title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
+export function Card({ title, action, className, children, compact = false }: { title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode; /** smaller header and padding */ compact?: boolean }) {
   return (
     <section className={clsx(cardClass, className)}>
       {(title || action) && (
-        <header className="flex min-h-12 items-center justify-between gap-3 border-b border-ink-100 px-4 py-2.5">
+        <header className={clsx("flex items-center justify-between gap-3 border-b border-ink-100 px-4", compact ? "min-h-8 py-1" : "min-h-12 py-2.5")}>
           <h2 className="text-[13px] font-semibold tracking-tight text-ink-800">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className={compact ? "p-2.5" : "p-4"}>{children}</div>
     </section>
   );
 }
@@ -246,15 +246,22 @@ function usePresence<T>(open: boolean, content: T) {
     const t = setTimeout(() => setClosing(false), EXIT_MS);
     return () => clearTimeout(t);
   }, [open]);
-  return { visible: open || closing, closing: !open && closing, content: open ? content : last.current };
+  // wasOpen is still true in the very render that follows a close, so the exit animation starts at once
+  // (without it the popup vanished for one frame, then reappeared and slid out: a visible flicker).
+  const leaving = !open && (closing || wasOpen.current);
+  return { visible: open || leaving, closing: leaving, content: open ? content : last.current };
 }
 
 const closeButton = clsx("rounded-control p-1.5 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700", focusRing);
 
-export function Dialog({ open, onClose, title, description, children, footer, size = "md", blurBackdrop = false }: {
+export function Dialog({ open, onClose, title, description, children, footer, size = "md", blurBackdrop = true, side = false, flush = false }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode;
   /** A subtle blur of the page behind the popup (the popup itself stays sharp). */
   blurBackdrop?: boolean;
+  /** Docked to the right edge of the window, full height, instead of centred. */
+  side?: boolean;
+  /** No padding and no scrolling in the body: the content fills it (a chat window). */
+  flush?: boolean;
   /** xl: a wide popup for lists (full screen on phones). */
   size?: "sm" | "md" | "lg" | "xl";
 }) {
@@ -264,7 +271,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   const { content: c, closing } = p;
   const xl = size === "xl";
   return createPortal(
-    <div className={clsx("fixed inset-0 z-50 flex items-center justify-center", xl ? "sm:p-4" : "p-4", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
+    <div className={clsx("fixed inset-0 z-50 flex", side ? "justify-end p-2 sm:p-3" : clsx("items-center justify-center", xl ? "sm:p-4" : "p-4"), closing && "pointer-events-none")} aria-hidden={closing || undefined}>
       <div className={clsx("absolute inset-0 bg-ink-900/45", blurBackdrop && "backdrop-blur-[3px]", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <div
         role="dialog"
@@ -272,8 +279,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-label={c.title}
         className={clsx(
           "relative flex w-full flex-col overflow-hidden border border-ink-200 bg-white shadow-pop",
-          closing ? "anim-pop-out" : "anim-pop",
-          xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-card" : "max-h-[90vh] rounded-card",
+          side ? (closing ? "anim-slide-right-out" : "anim-slide-right") : closing ? "anim-pop-out" : "anim-pop",
+          side ? "h-full rounded-card" : xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-card" : "max-h-[90vh] rounded-card",
           size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : size === "md" ? "max-w-lg" : "",
         )}
       >
@@ -286,7 +293,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             <X className="h-4.5 w-4.5" />
           </button>
         </header>
-        <div className={clsx("overflow-y-auto overscroll-contain px-5 py-4", xl && "flex-1 bg-ink-50")}>{c.children}</div>
+        <div className={clsx(flush ? "min-h-0 flex-1 overflow-hidden" : "overflow-y-auto overscroll-contain px-5 py-4", xl && "flex-1 bg-ink-50")}>{c.children}</div>
         {c.footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-ink-100 bg-ink-50/60 px-5 py-3">{c.footer}</footer>}
       </div>
     </div>,
@@ -306,7 +313,7 @@ export function Drawer({ open, onClose, title, children, side = "right", width =
     : (closing ? "anim-slide-left-out" : "anim-slide-left");
   return createPortal(
     <div className={clsx("fixed inset-0 z-50", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
-      <div className={clsx("absolute inset-0 bg-ink-900/45", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
+      <div className={clsx("absolute inset-0 bg-ink-900/45 backdrop-blur-[3px]", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <aside
         role="dialog"
         aria-modal="true"

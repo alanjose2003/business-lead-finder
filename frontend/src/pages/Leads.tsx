@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
-  MapPin, MessageCircle, Phone, Plus, Search, Tags, Trash2, X,
+  MapPin, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
@@ -17,8 +17,9 @@ import {
 import { useDebounced } from "../lib/hooks";
 import {
   DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useDeleteLeadStatus, useMyLeadStatuses,
+  fetchLead,
 } from "../lib/queries";
-import { waMeLink } from "../lib/whatsapp";
+
 import { useBusinessSocialProfiles } from "../lib/social";
 import {
   Button, ButtonLink, Card, Dialog, Drawer, EmptyState, ErrorState,
@@ -34,7 +35,7 @@ type LeadsProps = {
   /** Shown inside an Overview popup: no page title, compact header. */
   embedded?: boolean;
   /** Starting filter values (the user can still change them). */
-  initial?: Partial<Pick<OverviewFilters, "main_category" | "city" | "status" | "priority">>;
+  initial?: Partial<Pick<OverviewFilters, "main_category" | "subcategory" | "city" | "status" | "priority">>;
   /** Fixed extra filters from the Overview (not shown as inputs here). */
   scope?: Pick<ListParams, "website">;
 };
@@ -45,7 +46,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [mainCategory, setMainCategory] = useState(initial?.main_category ?? "");
-  const [subcategory, setSubcategory] = useState("");
+  const [subcategory, setSubcategory] = useState(initial?.subcategory ?? "");
   const [city, setCity] = useState(initial?.city ?? "");
   const [priority, setPriority] = useState<string>(initial?.priority ?? "");
   const [status, setStatus] = useState(initial?.status ?? "");
@@ -60,7 +61,11 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   useEffect(() => {
     if (!leadParam) return;
     let cancelled = false;
-    api<Lead>("getLead", { business_id: leadParam })
+    // Open at once from a list already loaded on this page, else from the prefetched/cached lead, else fetch it.
+    const cached = queryClient.getQueriesData<Paged<Lead>>({ queryKey: ["leads"] })
+      .flatMap(([, d]) => d?.items ?? []).find((l) => l.business_id === leadParam);
+    if (cached) { setSelected(cached); return; }
+    fetchLead(queryClient, leadParam)
       .then((lead) => { if (!cancelled) setSelected(lead); })
       .catch(showError);
     return () => { cancelled = true; };
@@ -386,7 +391,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             aria-label="City"
           >
             <option value="">All cities</option>
-            {facets?.cities.map((c) => (
+            {(city && !facets?.cities.includes(city) ? [city, ...(facets?.cities ?? [])] : facets?.cities)?.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -529,8 +534,10 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                           className="block h-4 w-4 cursor-pointer rounded border-ink-300 accent-brand-600"
                         />
                       </td>
-                      <td className="max-w-64 truncate px-4 py-3 font-medium text-ink-900">
-                        {lead.business_name}
+                      <td className="max-w-64 px-4 py-3 font-medium text-ink-900">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 truncate">{lead.business_name}</span>
+                        </div>
                       </td>
 
                       <td className="max-w-48 px-4 py-3 text-ink-600">
@@ -734,8 +741,9 @@ function LeadDrawer({
         phone: phone.trim(),
         email: email.trim(),
         lead_status: leadStatus,
-        remarks: remarks.trim(),
-        follow_up_date: followUp,
+        // Only what changed, so an unchanged remark or date costs the server nothing.
+        ...(remarks.trim() !== (lead!.remarks ?? "").trim() ? { remarks: remarks.trim() } : {}),
+        ...(followUp !== (lead!.follow_up_date ?? "") ? { follow_up_date: followUp } : {}),
       }),
 
     onSuccess: (updated) => {
@@ -806,7 +814,9 @@ function LeadDrawer({
       onClose={onClose}
       title={
         <div>
-          <div className="truncate">{lead.business_name}</div>
+          <div className="flex items-center gap-2">
+            <span className="truncate">{lead.business_name}</span>
+          </div>
 
           <div className="mt-0.5 text-xs font-normal text-ink-500">
             {lead.category}
@@ -882,8 +892,6 @@ function LeadDrawer({
               {lead.phone && (
                 <ul className="space-y-1">
                   {splitPhones(lead.phone).map((n) => {
-                    const wa = waMeLink(n, lead.country);
-
                     return (
                       <li
                         key={n}
@@ -897,18 +905,6 @@ function LeadDrawer({
                           {n}
                         </a>
 
-                        {wa && (
-                          <a
-                            href={wa}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Opens WhatsApp on your phone or computer, from your own account"
-                            className="inline-flex items-center gap-1 text-xs text-success-700 hover:underline"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                            WhatsApp
-                          </a>
-                        )}
                       </li>
                     );
                   })}
@@ -1018,7 +1014,7 @@ function LeadDrawer({
                 ) : (
                   <>
                     On the follow-up date you get a reminder as set in{" "}
-                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Settings → Follow-up Notification Settings</Link>.
+                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Scheduler → Follow-up Notification Settings</Link>.
                   </>
                 )}
                 {lead.reminder_status && followUp === savedDate && (

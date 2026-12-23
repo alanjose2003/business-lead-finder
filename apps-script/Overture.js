@@ -77,7 +77,7 @@ const Overture = {
     if (!target.overture) { page.debug.note = 'category too short to search Overture'; return page; }
 
     const area = GeoapifyProvider.resolveArea(config);
-    const sql = Overture.areaSql_(area, opts.limit || config.maxResults, config.radiusMeters);
+    const sql = Overture.areaSql_(area, opts.limit || (cursor && cursor.limit) || config.maxResults, config.radiusMeters);
     const rows = Overture.query_(sql, Overture.targetParams_(target.overture));
     page.rawCount = rows.length;
     rows.forEach(function (r) {
@@ -129,8 +129,7 @@ const Overture = {
    * the place's centre instead of its bounding box.
    */
   areaSql_(area, limit, radiusMeters) {
-    const radius = Number(radiusMeters) > 0 ? Number(radiusMeters)
-      : Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
+    const radius = Number(radiusMeters) > 0 ? Number(radiusMeters) : GeoapifyProvider.fallbackRadius_(area);
     const lat = Number(area.lat), lon = Number(area.lon);
     let box = Number(radiusMeters) > 0 ? null : area.bbox;
     let circle = '';

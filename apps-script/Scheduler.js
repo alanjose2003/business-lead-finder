@@ -31,9 +31,11 @@ const TRIGGER_HANDLERS = Object.freeze({
 });
 
 const JOB_PROPERTY = 'CURRENT_JOB';
+const TARGET_PROPERTY = 'RUN_TARGET_CONFIG'; // search the dashboard asked to run next (Run Discovery in the Overview filter)
 const STOP_PROPERTY = 'RUN_STOP_REQUESTED'; // time (ms) the dashboard's Stop button was pressed while a run was working
 const INSTALLED_SCHEDULE_PROPERTY = 'SCHEDULE_INSTALLED';
 const SAFETY_MARGIN_MS = 25 * 1000; // time kept free at the end of a run for writing and saving
+const QUICK_SAFETY_MS = 1500;        // the same for the short first run made while the dashboard waits (Runner.run quickSeconds)
 
 /* ------------------------------------------------------------------ */
 /* Scheduler                                                           */
@@ -125,10 +127,14 @@ const Runner = {
     const source = (options && options.source) || 'schedule';
     const manual = source === 'manual';
     const started = Date.now();
-    const deadline = started + Settings.getNumber(CONFIG.PROPS.MAX_RUNTIME_SECONDS, 270) * 1000;
+    // options.quickSeconds: a short first run inside the dashboard's own request, so the first leads show up
+    // at once; the queued run carries on afterwards.
+    const quick = Number(options && options.quickSeconds) > 0;
+    const deadline = started + (quick ? Number(options.quickSeconds) * 1000 : Settings.getNumber(CONFIG.PROPS.MAX_RUNTIME_SECONDS, 270) * 1000);
+    Runner.safetyMs_ = quick ? QUICK_SAFETY_MS : SAFETY_MARGIN_MS;
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) return { status: 'SKIPPED', message: 'Another run is still working. Try again in a few minutes.' };
+    if (!lock.tryLock(quick ? 300 : 5000)) return { status: 'SKIPPED', message: 'Another run is still working. Try again in a few minutes.' };
     // A stop request left over from before this run began belongs to an earlier run.
     const staleStop = Number(PropertiesService.getScriptProperties().getProperty(STOP_PROPERTY));
     if (staleStop && staleStop < started) PropertiesService.getScriptProperties().deleteProperty(STOP_PROPERTY);
@@ -147,7 +153,7 @@ const Runner = {
       Runner.ensureColumns_();
 
       let allowForcedPick = manual;
-      while (Date.now() < deadline - SAFETY_MARGIN_MS) {
+      while (Date.now() < deadline - Runner.safetyMs_) {
         if (Runner.stopRequested_()) {
           const running = Runner.loadJob_();
           if (running) Runner.abort_(running, ConfigurationManager.getConfigById(running.configId));
@@ -173,6 +179,7 @@ const Runner = {
           allowForcedPick = false;
           if (!config) break;
           job = Runner.newJob_(config);
+          job.solo = Runner.pickedTarget_;   // chosen in the dashboard: run this search only
           ExecutionLogger.start(job, config);
           Runner.saveJob_(job);
         }
@@ -184,6 +191,7 @@ const Runner = {
         if (result === 'DONE') {
           finished.push(config.category + ' in ' + config.locationLabel +
             (job.finalStatus === CONFIG.EXECUTION_STATUS.FAILED ? ' (FAILED, see Execution Logs)' : ''));
+          if (job.solo) break;   // a search run from the dashboard does not go on to the other saved searches
           continue;
         }
         stopReason = result; // TIME, BUDGET or ERROR
@@ -194,12 +202,13 @@ const Runner = {
       const jobLeft = Boolean(Runner.loadJob_());
       const moreDue = Settings.getBoolean(CONFIG.PROPS.AUTOMATION_ENABLED) &&
         ConfigurationManager.getDueConfigs(new Date()).length > 0;
-      if (stopReason === 'STOPPED') Scheduler.clearContinuations();
+      if (quick) { /* the queued run (runManualFromDashboard) carries on */ }
+      else if (stopReason === 'STOPPED') Scheduler.clearContinuations();
       else if (stopReason !== 'BUDGET' && (jobLeft || moreDue)) Scheduler.scheduleContinuation(60 * 1000);
       else Scheduler.clearContinuations();
 
       // Nudge the social discovery worker (no-op when automatic discovery is off or nothing waits).
-      try { SocialMedia.wakeIfQueued(); } catch (err) { console.warn('Social wake failed: ' + err.message); }
+      if (!quick) try { SocialMedia.wakeIfQueued(); } catch (err) { console.warn('Social wake failed: ' + err.message); }
 
       return { status: 'OK', message: Runner.summary_(totals, finished, stopReason, jobLeft) };
     } finally {
@@ -211,22 +220,26 @@ const Runner = {
   work_(job, config, deadline) {
     const S = CONFIG.WEBSITE_STATUS;
     job.note = ''; // a pause note from an earlier run no longer applies
+    job.fetchedBy = job.fetchedBy || {};   // places fetched so far in this search (see typeKey_)
     DuplicateChecker.load(SheetsManager.readObjects(CONFIG.SHEETS.INDEX));
     if (config.subcategories.length && !job.steps) {
       Runner.planSteps_(job, config);
       if (!Runner.nextStep_(job, config)) return Runner.finish_(job, config);
     }
     const pageSize = Math.max(1, Math.min(Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20), 100));
-    const timeLeft = function () { return Date.now() < deadline - SAFETY_MARGIN_MS; };
+    const timeLeft = function () { return Date.now() < deadline - Runner.safetyMs_; };
 
     while (true) {
       if (Runner.stopRequested_()) return Runner.abort_(job, config);
       if (!timeLeft()) return Runner.pause_(job, config, 'TIME');
-      const remaining = config.maxResults - job.rawSeen;
+      // "Maximum results" is a hard limit: no more than that many places are fetched for the whole search (every
+      // business type, OpenStreetMap and Overture Maps together). They are then sorted into leads, websites, reviews and so on.
+      const typeKey = Runner.typeKey_();
+      const remaining = config.maxResults - (job.fetchedBy[typeKey] || 0);
       if (remaining <= 0) {
-        if (Runner.nextStep_(job, config)) continue;
-        return Runner.finish_(job, config);
+        return Runner.finish_(job, config);   // the limit is reached: no further business types or sources are searched
       }
+      if (job.cursor && job.cursor.source === 'overture') job.cursor.limit = remaining;   // the query itself asks for no more
 
       // 1. Get one page of businesses
       let page;
@@ -275,6 +288,18 @@ const Runner = {
         if (ov.error) ExecutionLogger.addError(job, 'Overture: ' + ov.error);
       }
 
+      // Check the websites of the whole page at the same time (verify() below then finds the pages already fetched).
+      if (timeLeft() && i < items.length) {
+        try {
+          WebsiteVerification.prefetch(items.slice(i).map(function (raw) {
+            try { return BusinessDataProcessor.process(BusinessDiscovery.enrich(raw)); } catch (err) { return null; }
+          }).filter(function (b) { return b && !DuplicateChecker.check(b).duplicate; }));
+        } catch (err) {
+          WebsiteVerification.clearPrefetch();
+          console.warn('Website prefetch failed: ' + err.message);
+        }
+      }
+
       // 2. Process each business, isolating failures
       for (; i < items.length; i++) {
         if (!timeLeft()) { stop = 'TIME'; break; }
@@ -284,7 +309,7 @@ const Runner = {
           const dup = DuplicateChecker.check(b);
           if (dup.duplicate) { job.counters.duplicates_skipped++; Runner.tally_(job, 4, 1); continue; }
 
-          const v = WebsiteVerification.verify(b, { deadlineMs: deadline - SAFETY_MARGIN_MS });
+          const v = WebsiteVerification.verify(b, { deadlineMs: deadline - Runner.safetyMs_ });
           if (v.timedOut) { stop = 'TIME'; break; } // retry this business next run
 
           job.counters.total_processed++;
@@ -321,6 +346,8 @@ const Runner = {
         }
       }
 
+      WebsiteVerification.clearPrefetch();
+
       // 3. Write this batch, then save progress (in that order: a crash in
       //    between only causes re-checks, which the duplicate check absorbs)
       SheetsManager.appendObjects(CONFIG.SHEETS.LEADS, out.leads);
@@ -339,7 +366,7 @@ const Runner = {
       job.pageIndex = 0;
       job.pageCounted = false;
       job.cursor = page.nextCursor;
-      job.rawSeen += page.rawCount;
+      job.fetchedBy[typeKey] = (job.fetchedBy[typeKey] || 0) + page.rawCount;
       Runner.saveJob_(job);
       ExecutionLogger.update(job, config, CONFIG.EXECUTION_STATUS.RUNNING);
       if (page.done) {
@@ -423,6 +450,11 @@ const Runner = {
     return true;
   },
 
+  /** One count for the whole search: all business types and both sources share the "Maximum results" limit. */
+  typeKey_() {
+    return '_';
+  },
+
   /** "Bakeries via Overture Maps" for the current step. */
   stepLabel_(job) {
     const key = job.steps && job.steps[job.step];
@@ -482,6 +514,7 @@ const Runner = {
     const wasQueued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
     Scheduler.removeHandlers_(['runManualFromDashboard']);
     Scheduler.clearContinuations();
+    props.deleteProperty(TARGET_PROPERTY);
 
     const lock = LockService.getScriptLock();
     if (lock.tryLock(3000)) {
@@ -523,7 +556,19 @@ const Runner = {
   },
 
   /** Next due config; with force, the least recently run enabled config. */
+  pickedTarget_: false,
+  safetyMs_: SAFETY_MARGIN_MS,
+
   pickConfig_(force) {
+    Runner.pickedTarget_ = false;
+    // A search chosen in the dashboard goes first, even when it is switched off or other searches are due.
+    const props = PropertiesService.getScriptProperties();
+    const targetId = props.getProperty(TARGET_PROPERTY);
+    if (targetId) {
+      props.deleteProperty(TARGET_PROPERTY);
+      const target = ConfigurationManager.getConfigById(targetId);
+      if (target) { Runner.pickedTarget_ = true; return target; }
+    }
     const due = ConfigurationManager.getDueConfigs(new Date());
     if (due.length) return due[0];
     if (!force) return null;

@@ -34,7 +34,7 @@ const SavedFilters = {
     const editId = Util.str(p.filter_id).trim();
     const keepValues = editId && (p.filter === undefined || p.filter === null);   // rename only
     const filter = SavedFilters.clean_(p.filter);
-    if (!keepValues && !Object.keys(filter).some(function (k) { return filter[k]; })) {
+    if (!keepValues && !Object.keys(filter).some(function (k) { return filter[k]; })) {   // a discovery object counts too
       throw apiError_('INVALID_INPUT', 'Choose at least one filter before saving.');
     }
     const json = JSON.stringify(filter);
@@ -122,13 +122,50 @@ const SavedFilters = {
     f = f && typeof f === 'object' ? f : {};
     const text = function (v, max) { return Util.str(v).trim().slice(0, max); };
     const pick = function (v, allowed) { v = Util.str(v); return allowed.indexOf(v) !== -1 ? v : ''; };
-    return {
+    const out = {
       main_category: text(f.main_category, 120),
+      subcategory: text(f.subcategory, 120),
       city: text(f.city, 120),
       status: text(f.status, 60),
       priority: pick(Util.str(f.priority).toUpperCase(), ['HIGH', 'MEDIUM', 'LOW']),
       website: pick(f.website, ['with', 'without']),
       group: pick(f.group, ['qualified', 'review', 'website']),
     };
+    const discovery = SavedFilters.cleanDiscovery_(f.discovery);
+    if (discovery) out.discovery = discovery;
+    return out;
+  },
+
+  /**
+   * The search (discovery) part of a saved filter: the same fields as a search config in the
+   * dashboard form. Kept only when something is chosen; anything unknown is dropped.
+   */
+  cleanDiscovery_(d) {
+    if (!d || typeof d !== 'object') return null;
+    const text = function (v, max) { return Util.str(v).trim().slice(0, max); };
+    const list = function (v) {
+      return (Array.isArray(v) ? v : []).map(function (x) { return text(x, 80); }).filter(Boolean).slice(0, 300);
+    };
+    const digits = function (v, max) { const s = text(v, 12); return /^\d+(\.\d+)?$/.test(s) ? s : ''; };
+    const out = {
+      config_id: text(d.config_id, 40),
+      custom: d.custom === true,
+      business_category: text(d.business_category, 120),
+      search_keywords: text(d.search_keywords, 200),
+      all: d.all === true,
+      mains: list(d.mains),
+      subs: list(d.subs),
+      target_city: text(d.target_city, 120),
+      target_district: text(d.target_district, 120),
+      target_state: text(d.target_state, 120),
+      country: text(d.country, 80),
+      radius_km: digits(d.radius_km),
+      max_results: digits(d.max_results),
+      enabled: d.enabled === true,
+      place_id: text(d.place_id, 80),
+    };
+    const chosen = out.business_category || out.all || out.subs.length || out.target_city || out.target_district || out.target_state
+      || out.place_id || out.radius_km || out.enabled || (out.max_results && out.max_results !== '100');
+    return chosen ? out : null;
   },
 };
