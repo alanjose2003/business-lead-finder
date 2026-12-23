@@ -31,16 +31,16 @@ export default function NotificationSettings() {
   const busy = save.isPending;
 
   return (
-    <Card title="Follow-up Notification Settings">
+    <Card title="Follow-up Notification Settings" compact>
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !p ? <Skeleton className="h-40" /> : (
-        <div className="space-y-4">
-          <div className="flex items-start justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-900">
                 {p.enabled ? <Bell className="h-4 w-4 text-brand-600" /> : <BellOff className="h-4 w-4 text-ink-400" />}
                 Follow-up alerts {p.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>}
               </div>
-              <p className="mt-1 text-sm text-ink-500">
+              <p className="mt-0.5 text-xs text-ink-500">
                 {p.enabled
                   ? "On a lead's follow-up date you get a reminder for leads where you set the date."
                   : "Off: no new dashboard notifications or reminder emails. Follow-up dates and remarks are kept."}
@@ -66,7 +66,7 @@ export default function NotificationSettings() {
             />
           </div>
 
-          <p className="text-xs text-ink-500">
+          <p className="text-[11px] text-ink-500">
             Reminders are sent to the email you sign in with. Leads whose reminder was turned off on their own stay off when you turn alerts on here.
           </p>
         </div>
@@ -79,10 +79,10 @@ function Option({ title, text, checked, disabled, onChange }: {
   title: string; text: ReactNode; checked: boolean; disabled: boolean; onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 p-3">
+    <div className="flex items-start justify-between gap-3 px-2.5 py-1.5">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-ink-800">{title}</p>
-        <p className="mt-0.5 text-xs text-ink-500">{text}</p>
+        <p className="text-[13px] font-medium text-ink-800">{title}</p>
+        <p className="text-[11px] text-ink-500">{text}</p>
       </div>
       <Switch checked={checked} disabled={disabled} onChange={onChange} label={title} />
     </div>

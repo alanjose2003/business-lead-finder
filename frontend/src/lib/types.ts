@@ -19,7 +19,8 @@ export type FollowUpItem = {
   business_id: string; business_name: string; category: string; phone: string;
   follow_up_date: string; remarks: string; overdue: boolean; read: boolean; reminder_status: string;
 };
-export type FollowUpList = { today: string; unread: number; items: FollowUpItem[]; disabled?: boolean };
+/** items = still to do (today or missed); done = finished ones (kept for the notification history). */
+export type FollowUpList = { today: string; unread: number; items: FollowUpItem[]; done?: FollowUpItem[]; disabled?: boolean };
 
 /** Follow-up Notification Settings (per user). Reminders go to the sign-in email. */
 export type NotificationSettings = { enabled: boolean; dashboard: boolean; email: boolean; recipient: string };
@@ -35,7 +36,7 @@ export type WebsiteItem = {
 
 /** Overview filter: shared by the three cards and their popups. */
 export type OverviewFilters = {
-  main_category: string; city: string; status: string; priority: "" | "HIGH" | "MEDIUM" | "LOW";
+  main_category: string; subcategory: string; city: string; status: string; priority: "" | "HIGH" | "MEDIUM" | "LOW";
   website: "" | "with" | "without"; group: "" | "qualified" | "review" | "website";
 };
 
@@ -199,4 +200,15 @@ export type PlaceOption = {
 };
 
 /** A named Overview filter selection (see apps-script/SavedFilters.js). */
-export type SavedFilter = { filter_id: string; name: string; filter: OverviewFilters; created_at: string; updated_at: string };
+/** The search (discovery) part of a saved filter: the fields of the search form. */
+export type SavedDiscovery = {
+  config_id: string; custom: boolean; business_category: string; search_keywords: string;
+  all: boolean; mains: string[]; subs: string[];
+  target_city: string; target_district: string; target_state: string; country: string;
+  radius_km: string; max_results: string; enabled: boolean;
+  /** the exact place picked on the map ("" = typed/none) */
+  place_id?: string;
+};
+/** Overview filters plus, optionally, the search to run. Older saved filters have no discovery. */
+export type SavedFilterValue = OverviewFilters & { discovery?: SavedDiscovery };
+export type SavedFilter = { filter_id: string; name: string; filter: SavedFilterValue; created_at: string; updated_at: string };

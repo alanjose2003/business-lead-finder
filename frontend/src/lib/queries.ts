@@ -1,10 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
-import type { CategoryCatalog, Settings } from "./types";
+import type { CategoryCatalog, Lead, Settings } from "./types";
 import { showError } from "../components/ui";
 import { humanize } from "./format";
+
+/** One lead by id. Shared by the follow-up lists (prefetch on hover/click) and the Leads page, so opening a lead is instant. */
+export function fetchLead(qc: QueryClient, id: string) {
+  return qc.fetchQuery({ queryKey: ["lead", id], queryFn: () => api<Lead>("getLead", { business_id: id }), staleTime: 60_000 });
+}
+export function prefetchLead(qc: QueryClient, id: string) {
+  void fetchLead(qc, id).catch(() => undefined);
+}
 
 export function useSettingsQuery() {
   return useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("getSettings") });
@@ -13,7 +21,8 @@ export function useSettingsQuery() {
 export function useRunNow() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<{ queued: boolean; message: string }>("runNow"),
+    // configId: run exactly that search (Run Discovery in the Overview filter); none: the usual automatic choice
+    mutationFn: (configId?: string) => api<{ queued: boolean; message: string }>("runNow", configId ? { config_id: configId } : undefined),
     onSuccess: (r) => {
       toast.success(r.message);
       qc.invalidateQueries({ queryKey: ["overview"] });

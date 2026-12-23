@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { MessageCircle, X } from "lucide-react";
 import { useConversations, useWaSetup } from "../../lib/whatsapp";
 import { Inbox } from "./Chat";
@@ -12,6 +13,25 @@ export function WhatsAppLauncher() {
   const configured = Boolean(setup.data?.configured);
   const conversations = useConversations(configured);
   const unread = (conversations.data ?? []).reduce((n, c) => n + c.unread, 0);
+  const navigate = useNavigate();
+
+  // Dashboard notifications: a new incoming message, or a message that could not be delivered (the first load is only the baseline).
+  const seen = useRef<Map<string, { unread: number; failed: boolean }> | null>(null);
+  useEffect(() => {
+    const list = conversations.data;
+    if (!list) return;
+    const prev = seen.current;
+    const next = new Map(list.map(c => [c.key, { unread: c.unread, failed: Boolean(c.hasFailed) }]));
+    seen.current = next;
+    if (!prev) return;
+    for (const c of list) {
+      const before = prev.get(c.key);
+      const name = c.leadName || c.name || (c.waId ? "+" + c.waId : "a customer");
+      const open = { label: "Open", onClick: () => navigate("/whatsapp" + (c.leadId ? "?lead=" + encodeURIComponent(c.leadId) : "")) };
+      if (c.unread > (before?.unread ?? 0)) toast(`New WhatsApp message from ${name}`, { description: c.lastText.slice(0, 80), action: open });
+      if (c.hasFailed && !before?.failed) toast.error(`A WhatsApp message to ${name} was not delivered`, { action: open });
+    }
+  }, [conversations.data, navigate]);
 
   if (location.pathname.startsWith("/whatsapp")) return null; // the full inbox is already on screen
   if (setup.isError) return null; // functions not deployed here (e.g. plain `npm run dev`)

@@ -1,19 +1,18 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { History, LayoutDashboard, LogOut, Menu, MessageCircle, Search, Settings } from "lucide-react";
+import { CalendarClock, Globe, History, LayoutDashboard, LogOut, Menu } from "lucide-react";
 import logo from "../assets/creztio-logo.jpg";
 import { useAuth } from "../lib/auth";
 import { Drawer, focusRing } from "./ui";
-import { WhatsAppLauncher } from "./whatsapp/Launcher";
 import FollowUpBell from "./FollowUpBell";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/configs", label: "Search Configuration", icon: Search },
   { to: "/executions", label: "Execution History", icon: History },
-  { to: "/settings", label: "Settings", icon: Settings },
-  { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { to: "/settings", label: "Scheduler", icon: CalendarClock },
+  // In the website this page explains and links the desktop app; in the desktop app it is the browser
+  { to: "/browser", label: "Browser", icon: Globe },
 ];
 
 /** Company logo (white on black: blends into the dark header) and the product name. */
@@ -225,7 +224,6 @@ export default function Layout({ children }: { children?: ReactNode }) {
       <footer className="border-t border-ink-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-[1400px]"><Attribution /></div>
       </footer>
-      <WhatsAppLauncher />
     </div>
   );
 }

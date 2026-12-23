@@ -4,17 +4,18 @@ import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { Attribution } from "../components/Layout";
 import logo from "../assets/creztio-logo.jpg";
+import { desktop } from "../lib/desktop";
 
 /** Staggered entrance delay for the n-th element. */
 const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
 export default function Login() {
-  const { user, gsiReady, checking, error } = useAuth();
+  const { user, gsiReady, checking, error, signInWithBrowser } = useAuth();
   const buttonRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = buttonRef.current;
-    if (!gsiReady || !el || !window.google) return;
+    if (desktop || !gsiReady || !el || !window.google) return;
     el.innerHTML = "";
     // Google's button takes a fixed width (200–400px); match the panel's content width.
     const width = Math.max(200, Math.min(400, Math.floor(el.parentElement?.clientWidth ?? 320)));
@@ -68,6 +69,13 @@ export default function Login() {
                       <span className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-forest-600 to-forest-700 text-sm font-medium text-white shadow-[inset_0_-2px_0_var(--color-gold-500),0_8px_24px_-8px_rgb(198_161_91/0.45)]">
                         <Loader2 className="h-4 w-4 animate-spin text-gold-400" /> Checking access…
                       </span>
+                    ) : desktop ? (
+                      <button
+                        type="button" onClick={() => void signInWithBrowser()}
+                        className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-forest-600 to-forest-700 text-sm font-medium text-white shadow-[inset_0_-2px_0_var(--color-gold-500),0_8px_24px_-8px_rgb(198_161_91/0.45)] transition hover:-translate-y-0.5"
+                      >
+                        Sign in with Google (opens your browser)
+                      </button>
                     ) : gsiReady ? (
                       <div
                         ref={buttonRef}

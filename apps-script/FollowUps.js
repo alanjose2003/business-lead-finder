@@ -11,7 +11,7 @@
  *   reminder_sent_for    the follow_up_date a reminder email was sent for (stops duplicates)
  *   reminder_sent_at     when the last send was tried
  *   reminder_status      SENT, or FAILED: <reason>
- *   notification_status  '' (unread), READ or DONE, for the current follow_up_date
+ *   notification_status  '' (unread), READ or DONE|yyyy-MM-dd (done on that day), for the current follow_up_date
  *
  * Each user's Follow-up Notification Settings (Settings page) are kept in Script
  * Properties under FOLLOWUP_PREFS:<email>: a master switch plus dashboard and email
@@ -39,6 +39,47 @@ function setupFollowUpReminders() {
   // Reading the quota makes Apps Script ask for permission to send email now.
   Logger.log('Emails left today: ' + MailApp.getRemainingDailyQuota());
   Logger.log(FollowUps.ensureTrigger() ? 'Hourly reminder trigger installed.' : 'Hourly reminder trigger already installed.');
+}
+
+/**
+ * Run from the editor to test Gmail sending on its own: sends one sample follow-up alert to the Google
+ * account you are running it with (never to a lead) and logs success or the exact error. If this email
+ * arrives, sending works and the problem is in the lead's settings (run diagnoseFollowUps); if it fails,
+ * the log says what to fix (usually the send-email permission).
+ */
+function sendTestFollowUpEmail() {
+  const to = Util.str(Session.getEffectiveUser().getEmail()).toLowerCase();
+  if (!to) { Logger.log('Could not read your Google account email. Run this from the Apps Script editor while signed in.'); return; }
+  const sample = {
+    business_name: 'Sample Business (test)', category: 'Test category', phone: '+91 00000 00000',
+    city: 'Kochi', lead_status: 'FOLLOW_UP', lead_priority: 'HIGH', remarks: 'This is only a test of the follow-up email.',
+  };
+  try {
+    MailApp.sendEmail({ to: to, subject: FollowUps.subject_(sample, FollowUps.today_()), body: FollowUps.body_(sample, FollowUps.today_()), name: CONFIG.APP_NAME });
+    Logger.log('Test email sent to ' + to + '. Emails left today: ' + MailApp.getRemainingDailyQuota() + '. Check Inbox, Spam and Sent.');
+  } catch (err) {
+    Logger.log('Sending FAILED: ' + err.message);
+  }
+}
+
+/**
+ * Run from the editor when a reminder email does not arrive. Sends nothing: for every lead that has a
+ * follow-up date it logs whether an email would go out now, and if not, exactly why.
+ */
+function diagnoseFollowUps() {
+  const today = FollowUps.today_();
+  const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
+  const triggers = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === FOLLOW_UP_HANDLER; }).length;
+  Logger.log('Today: ' + today + ' | hourly trigger installed: ' + (triggers ? 'yes' : 'NO (run setupFollowUpReminders)') +
+    ' | emails left today: ' + MailApp.getRemainingDailyQuota() + ' | allowed users: ' + allowed.length);
+  let n = 0;
+  SheetsManager.readObjects(CONFIG.SHEETS.LEADS).forEach(function (r) {
+    if (!FollowUps.dateOnly(r.follow_up_date)) return;
+    n++;
+    Logger.log(Util.str(r.business_id) + ' ' + Util.str(r.business_name) + ' | date ' + FollowUps.dateOnly(r.follow_up_date) +
+      ' | to ' + (Util.str(r.alert_email) || '(none)') + ' | ' + FollowUps.explain_(r, today, allowed));
+  });
+  if (!n) Logger.log('No lead has a follow-up date.');
 }
 
 /** Time-driven trigger (hourly): sends due reminder emails. */
@@ -182,29 +223,55 @@ const FollowUps = {
     const me = Util.str(email).toLowerCase();
     const today = FollowUps.today_();
     const prefs = FollowUps.prefs_(me);
-    if (!prefs.enabled || !prefs.dashboard) return { today: today, unread: 0, items: [], disabled: true };
-    const items = SheetsManager.readObjects(CONFIG.SHEETS.LEADS)
+    if (!prefs.enabled || !prefs.dashboard) return { today: today, unread: 0, items: [], done: [], disabled: true };
+    // The user's follow-ups that are due (today or earlier); finished ones go to `done` (notification history).
+    const mine = SheetsManager.readObjects(CONFIG.SHEETS.LEADS)
       .filter(function (r) {
         const date = FollowUps.dateOnly(r.follow_up_date);
         return FollowUps.alertOn(r.alert_enabled) && date && date <= today &&
-          Util.str(r.alert_email).toLowerCase() === me && Util.str(r.notification_status) !== 'DONE';
-      })
-      .map(function (r) {
-        const date = FollowUps.dateOnly(r.follow_up_date);
-        return {
-          business_id: Util.str(r.business_id),
-          business_name: Util.str(r.business_name),
-          category: Util.firstNonEmpty(r.subcategory, r.main_category, r.category),
-          phone: Util.str(r.phone),
-          follow_up_date: date,
-          remarks: Util.str(r.remarks),
-          overdue: date < today,
-          read: Util.str(r.notification_status) === 'READ',
-          reminder_status: Util.str(r.reminder_status),
-        };
-      })
-      .sort(function (a, b) { return a.follow_up_date < b.follow_up_date ? -1 : a.follow_up_date > b.follow_up_date ? 1 : 0; });
-    return { today: today, unread: items.filter(function (i) { return !i.read; }).length, items: items };
+          Util.str(r.alert_email).toLowerCase() === me;
+      });
+    const toItem = function (r) {
+      const date = FollowUps.dateOnly(r.follow_up_date);
+      return {
+        business_id: Util.str(r.business_id),
+        business_name: Util.str(r.business_name),
+        category: Util.firstNonEmpty(r.subcategory, r.main_category, r.category),
+        phone: Util.str(r.phone),
+        follow_up_date: date,
+        remarks: Util.str(r.remarks),
+        overdue: date < today,
+        read: Util.str(r.notification_status) === 'READ' || /^DONE/.test(Util.str(r.notification_status)),
+        reminder_status: Util.str(r.reminder_status),
+      };
+    };
+    const byDate = function (a, b) { return a.follow_up_date < b.follow_up_date ? -1 : a.follow_up_date > b.follow_up_date ? 1 : 0; };
+    // History keeps a finished follow-up for one week after it was marked done; then it drops out on its own.
+    const cutoff = Utilities.formatDate(new Date(Date.now() - 7 * 24 * 3600 * 1000), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    const isDone = function (r) { return /^DONE/.test(Util.str(r.notification_status)); };
+    const doneOn = function (r) { return Util.str(r.notification_status).split('|')[1] || FollowUps.dateOnly(r.follow_up_date); }; // plain DONE (older rows): its follow-up date
+    const done = mine.filter(function (r) { return isDone(r) && doneOn(r) >= cutoff; })
+      .map(toItem).sort(byDate);
+    const items = mine.filter(function (r) { return !isDone(r); })
+      .map(toItem)
+      .sort(byDate);
+    return { today: today, unread: items.filter(function (i) { return !i.read; }).length, items: items, done: done };
+  },
+
+  /**
+   * The notification_status to write when the owner of a due follow-up changes the lead (new remarks or
+   * status), or '' when nothing should change. A new follow-up date starts a fresh, unread notification
+   * instead, so it is not marked done here.
+   */
+  autoDone_(current, p, followUp, email) {
+    const date = FollowUps.dateOnly(current.follow_up_date);
+    if (!date || date > FollowUps.today_() || !FollowUps.alertOn(current.alert_enabled)) return '';
+    if (Util.str(current.alert_email).toLowerCase() !== Util.str(email).toLowerCase()) return '';
+    if (/^DONE/.test(Util.str(current.notification_status))) return '';
+    if (followUp.notification_status !== undefined) return '';   // new date: a new notification
+    const remarks = p.remarks !== undefined && followUp.remarks !== undefined && followUp.remarks !== Util.str(current.remarks);
+    const status = p.lead_status !== undefined && Util.str(p.lead_status) !== Util.str(current.lead_status);
+    return remarks || status ? 'DONE|' + FollowUps.today_() : '';
   },
 
   /** Marks one of the signed-in user's notifications READ or DONE. params: business_id, status */
@@ -218,7 +285,7 @@ const FollowUps = {
       if (Util.str(row.alert_email).toLowerCase() !== Util.str(email).toLowerCase()) {
         throw apiError_('FORBIDDEN', 'This reminder belongs to another user.');
       }
-      SheetsManager.updateRow(CONFIG.SHEETS.LEADS, row._row, { notification_status: status });
+      SheetsManager.updateRow(CONFIG.SHEETS.LEADS, row._row, { notification_status: status === 'DONE' ? 'DONE|' + FollowUps.today_() : status });
       return FollowUps.listDue(email);
     });
   },
@@ -227,10 +294,10 @@ const FollowUps = {
    * Sends one reminder email per lead per follow-up date. Run by the hourly trigger.
    * A failed send is recorded and tried again next hour.
    */
-  run() {
+  run(waitMs) {
     const result = { checked: 0, due: 0, sent: 0, failed: 0, skipped: 0 };
     const lock = LockService.getDocumentLock() || LockService.getScriptLock();
-    if (!lock.tryLock(30000)) { result.skipped = -1; return result; } // busy: next hour tries again
+    if (!lock.tryLock(waitMs || 30000)) { result.skipped = -1; return result; } // busy: next hour tries again
     try {
       const name = CONFIG.SHEETS.LEADS;
       const headers = SheetsManager.getHeaders(name);
@@ -254,32 +321,7 @@ const FollowUps = {
         const to = Util.str(r.alert_email).toLowerCase();
         if (!to || !emailOn(to)) return; // no owner, or the owner turned email reminders off in Settings
         result.due++;
-
-        // Only dashboard users may receive reminders.
-        if (!to || allowed.indexOf(to) === -1) {
-          result.skipped++;
-          SheetsManager.updateRow(name, r._row, {
-            reminder_status: 'FAILED: ' + (to ? to + ' is not an allowed dashboard user' : 'no recipient'),
-            reminder_sent_at: new Date(),
-          });
-          return;
-        }
-        if (MailApp.getRemainingDailyQuota() < 1) {
-          result.failed++;
-          SheetsManager.updateRow(name, r._row, { reminder_status: 'FAILED: daily email quota used up, will retry', reminder_sent_at: new Date() });
-          return;
-        }
-        try {
-          MailApp.sendEmail({ to: to, subject: FollowUps.subject_(r), body: FollowUps.body_(r, date), name: CONFIG.APP_NAME });
-          result.sent++;
-          SheetsManager.updateRow(name, r._row, { reminder_sent_for: date, reminder_sent_at: new Date(), reminder_status: 'SENT' });
-        } catch (err) {
-          result.failed++;
-          console.error('Reminder email failed for ' + r.business_id + ': ' + err.message);
-          SheetsManager.updateRow(name, r._row, {
-            reminder_status: 'FAILED: ' + Http.redact(String(err.message)).slice(0, 200), reminder_sent_at: new Date(),
-          });
-        }
+        FollowUps.deliver_(r, date, to, allowed, result);
       });
       return result;
     } finally {
@@ -287,29 +329,139 @@ const FollowUps = {
     }
   },
 
-  subject_(r) {
-    return ('Follow-up Reminder – ' + Util.str(r.business_name)).replace(/[\r\n]+/g, ' ').slice(0, 200);
+  /** Plain-words verdict for one lead: would the hourly job email it now, and if not, why. */
+  explain_(r, today, allowed) {
+    const date = FollowUps.dateOnly(r.follow_up_date);
+    if (!date) return 'no follow-up date';
+    if (!FollowUps.alertOn(r.alert_enabled)) return 'NOT SENT: the alert is turned off for this lead (alert_enabled = FALSE)';
+    if (date > today) return 'waiting: the date is in the future, the email goes out on ' + date;
+    if (FollowUps.dateOnly(r.reminder_sent_for) === date) return 'already sent for this date (' + (Util.str(r.reminder_status) || 'SENT') + ')';
+    const to = Util.str(r.alert_email).toLowerCase();
+    if (!to) return 'NOT SENT: alert_email is empty, so nobody owns this reminder (set the date again from the dashboard)';
+    const prefs = FollowUps.prefs_(to);
+    if (!prefs.enabled) return 'NOT SENT: Follow-up alerts are OFF for ' + to + ' (Scheduler page)';
+    if (!prefs.email) return 'NOT SENT: Email notifications are OFF for ' + to + ' (Scheduler page)';
+    if (allowed.indexOf(to) === -1) return 'NOT SENT: ' + to + ' is not in the ALLOWED_EMAILS script property';
+    return 'DUE: will be emailed by the next hourly run' + (Util.str(r.reminder_status) ? ' (last try: ' + Util.str(r.reminder_status) + ')' : '');
   },
 
+  /**
+   * Keeps reminders working without anyone running setup by hand: while the dashboard is open it
+   * re-installs the hourly trigger if it is missing (at most every 6 hours) and sends any due reminder
+   * that has not gone out yet (at most every 10 minutes). Never throws.
+   */
+  keepAlive_() {
+    const cache = CacheService.getScriptCache();
+    try {
+      if (!cache.get('fu_trigger')) {
+        cache.put('fu_trigger', '1', 21600);
+        FollowUps.ensureTrigger();
+      }
+    } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
+    try {
+      if (!cache.get('fu_sweep')) {
+        cache.put('fu_sweep', '1', 600);
+        FollowUps.run(2000);
+      }
+    } catch (err) { console.error('Reminder sweep failed: ' + err.message); }
+  },
+
+  /** Sends the reminder for one lead and records the outcome on its row (SENT, or FAILED: reason, retried next hour). */
+  deliver_(r, date, to, allowed, result) {
+    const name = CONFIG.SHEETS.LEADS;
+    // Only dashboard users may receive reminders.
+    if (!to || allowed.indexOf(to) === -1) {
+      result.skipped++;
+      SheetsManager.updateRow(name, r._row, {
+        reminder_status: 'FAILED: ' + (to ? to + ' is not an allowed dashboard user' : 'no recipient'),
+        reminder_sent_at: new Date(),
+      });
+      return;
+    }
+    // Reminders are for the dashboard user only: never to the lead's own address (it is only shown as a detail).
+    if (Util.str(r.email).trim().toLowerCase() === to) {
+      result.skipped++;
+      SheetsManager.updateRow(name, r._row, { reminder_status: 'FAILED: the recipient is the lead\'s own email address, not sent', reminder_sent_at: new Date() });
+      return;
+    }
+    try {
+      // Reading the quota is the first call that needs the "send email" permission: a missing permission
+      // used to throw here, before anything was written, so the row showed no status at all.
+      if (MailApp.getRemainingDailyQuota() < 1) {
+        result.failed++;
+        SheetsManager.updateRow(name, r._row, { reminder_status: 'FAILED: daily email quota used up, will retry', reminder_sent_at: new Date() });
+        return;
+      }
+      MailApp.sendEmail({ to: to, subject: FollowUps.subject_(r, date), body: FollowUps.body_(r, date), name: CONFIG.APP_NAME });
+      result.sent++;
+      SheetsManager.updateRow(name, r._row, { reminder_sent_for: date, reminder_sent_at: new Date(), reminder_status: 'SENT' });
+    } catch (err) {
+      result.failed++;
+      console.error('Reminder email failed for ' + r.business_id + ': ' + err.message);
+      SheetsManager.updateRow(name, r._row, {
+        reminder_status: 'FAILED: ' + Http.redact(String(err.message)).slice(0, 200), reminder_sent_at: new Date(),
+      });
+    }
+  },
+
+  /**
+   * Called right after a lead is saved with a new follow-up date: when that date is today or earlier
+   * the reminder is sent now instead of waiting for the hourly job. `r` is the lead row as saved.
+   * Never throws (the lead is already saved); a failed send is recorded and retried by the hourly job.
+   */
+  sendNow_(r) {
+    try {
+      const date = FollowUps.dateOnly(r.follow_up_date);
+      if (!date || date > FollowUps.today_() || !FollowUps.alertOn(r.alert_enabled)) return;
+      if (FollowUps.dateOnly(r.reminder_sent_for) === date) return;
+      const to = Util.str(r.alert_email).toLowerCase();
+      const prefs = to ? FollowUps.prefs_(to) : null;
+      if (!prefs || !prefs.enabled || !prefs.email) return;
+      FollowUps.deliver_(r, date, to, Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS), { sent: 0, failed: 0, skipped: 0 });
+    } catch (err) {
+      console.error('Immediate reminder not sent: ' + err.message);
+    }
+  },
+
+  /** Subject: "Follow-up Alert" for a follow-up due today, "Missed Follow-up" for an overdue one. */
+  subject_(r, date) {
+    const missed = Boolean(date) && date < FollowUps.today_();
+    return ((missed ? 'Missed Follow-up – ' : 'Follow-up Alert – ') + Util.str(r.business_name)).replace(/[\r\n]+/g, ' ').slice(0, 200);
+  },
+
+  /** The email body. Two formats: today's follow-up alert and a missed follow-up reminder. Empty optional details are left out. */
   body_(r, date) {
-    const parts = date.split('-').map(Number);
-    const shown = Utilities.formatDate(new Date(parts[0], parts[1] - 1, parts[2], 12), CONFIG.TIMEZONE, 'd MMM yyyy');
+    const shownOf = function (d) {
+      const t = d.split('-').map(Number);
+      return Utilities.formatDate(new Date(t[0], t[1] - 1, t[2], 12), CONFIG.TIMEZONE, 'd MMM yyyy');
+    };
+    const shown = shownOf(date);
+    const missed = date < FollowUps.today_();
     const line = function (label, value) { return label + ': ' + (Util.str(value) || '—'); };
-    return [
-      'Hello,',
-      '',
-      'This is a reminder to follow up with the following business:',
-      '',
-      line('Business Name', r.business_name),
-      line('Category', Util.firstNonEmpty(r.subcategory, r.main_category, r.category)),
-      line('Phone Number', r.phone),
-      line('Follow-up Date', shown),
-      line('Remarks', r.remarks),
-      '',
-      'Please open your Business Lead Finder dashboard to review the lead and continue your follow-up.',
-      '',
-      'Regards,',
-      'Business Lead Finder',
-    ].join('\n');
+    const optional = function (label, value) { return Util.str(value) ? [label + ': ' + Util.str(value)] : []; };
+    const place = [r.city, r.district, r.state].map(Util.str).filter(function (v, i, all) { return v && all.indexOf(v) === i; }).join(', ');
+    const humanize = function (v) { return Util.str(v).replace(/_/g, ' ').toLowerCase().replace(/^./, function (c) { return c.toUpperCase(); }); };
+    const days = missed ? Math.round((Date.parse(FollowUps.today_() + 'T12:00:00Z') - Date.parse(date + 'T12:00:00Z')) / 86400000) : 0;
+    const head = missed
+      ? ['MISSED FOLLOW-UP', '', 'Hello,', '', 'This follow-up was due on ' + shown + ' (' + days + (days === 1 ? ' day' : ' days') + ' ago) and has not been completed yet.', '', 'Lead details:']
+      : ['FOLLOW-UP ALERT', '', 'Hello,', '', 'You have a follow-up scheduled for today:', '', 'Lead details:'];
+    const closing = missed
+      ? ['Please contact this lead as soon as you can, then add a remark or update the status in your Business Lead Finder dashboard to close it.']
+      : ['Please open your Business Lead Finder dashboard to review the lead and continue your follow-up.'];
+    return [].concat(
+      head,
+      [line('Business Name', r.business_name),
+        line('Category', Util.firstNonEmpty(r.subcategory, r.main_category, r.category)),
+        line('Phone Number', r.phone)],
+      optional('Email', r.email),
+      optional('Address', r.address),
+      optional('Location', place),
+      optional('Website', r.website_url),
+      optional('Lead Status', humanize(r.lead_status)),
+      optional('Priority', humanize(r.lead_priority)),
+      [line(missed ? 'Due Date' : 'Follow-up Date', shown), line('Remarks', r.remarks), ''],
+      closing,
+      ['', 'Regards,', 'Business Lead Finder']
+    ).join('\n');
   },
 };

@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && tsc -p tsconfig.functions.json && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop": "node ../desktop/scripts/dev.cjs",
+    "desktop:install": "npm --prefix ../desktop install"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.13",

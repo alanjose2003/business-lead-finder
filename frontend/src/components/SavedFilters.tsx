@@ -4,16 +4,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bookmark, Check, ChevronDown, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import type { OverviewFilters, SavedFilter } from "../lib/types";
+import type { OverviewFilters, SavedFilter, SavedFilterValue } from "../lib/types";
 import { ConfirmDialog, showError } from "./ui";
 
 export const SAVED_FILTERS_KEY = ["savedFilters"];
 export const NAME_MAX = 60;
-const FIELDS: (keyof OverviewFilters)[] = ["main_category", "city", "status", "priority", "website", "group"];
+const FIELDS: (keyof OverviewFilters)[] = ["main_category", "subcategory", "city", "status", "priority", "website", "group"];
 const CLOSE_MS = 140;
 
-export const sameFilters = (a: OverviewFilters, b: OverviewFilters) => FIELDS.every(k => (a[k] || "") === (b[k] || ""));
-export const noFilters = (f: OverviewFilters) => FIELDS.every(k => !f[k]);
+// The search part of a saved filter is compared without its config_id (the link to a saved search changes after a run).
+// Keys are sorted, so the stored copy (made by the server) and the form compare equal.
+const discoveryKey = (f: SavedFilterValue) => {
+  if (!f.discovery) return "";
+  const d: Record<string, unknown> = { place_id: "", ...f.discovery, config_id: "" };
+  return JSON.stringify(Object.keys(d).sort().map(k => [k, d[k]]));
+};
+export const sameFilters = (a: SavedFilterValue, b: SavedFilterValue) =>
+  FIELDS.every(k => (a[k] || "") === (b[k] || "")) && discoveryKey(a) === discoveryKey(b);
+export const noFilters = (f: SavedFilterValue) => FIELDS.every(k => !f[k]) && !f.discovery;
 export const cleanName = (n: string) => n.replace(/\s+/g, " ").trim();
 
 /** The user's saved filters (one shared cache entry, so the list is fetched once). */
@@ -36,9 +44,9 @@ const iconBtn = clsx(
  * names: pick one to load it into the fields below, pencil to rename (or update it
  * to the selected fields), bin to delete. Stored per user on the server.
  */
-export function SavedFiltersDropdown({ current, onPick }: { current: OverviewFilters; onPick: (f: OverviewFilters) => void }) {
+export function SavedFiltersDropdown({ current, onPick, startOpen = false }: { current: SavedFilterValue; onPick: (f: SavedFilterValue, saved: SavedFilter) => void; startOpen?: boolean }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);   // startOpen: the list is already showing when the popup appears
   const [closing, setClosing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -59,13 +67,15 @@ export function SavedFiltersDropdown({ current, onPick }: { current: OverviewFil
   useEffect(() => {
     if (!open) return;
     // An open pop-up (not one already fading out) handles Escape itself.
-    const inModal = () => [...document.querySelectorAll('[aria-modal="true"]')].some(d => !d.closest('[aria-hidden="true"]'));
+    // A pop-up the list sits inside (the Filter popup) does not count: only one opened on top of it.
+    const above = (d: Element) => !d.contains(ref.current);
+    const inModal = () => [...document.querySelectorAll('[aria-modal="true"]')].some(d => above(d) && !d.closest('[aria-hidden="true"]'));
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Element;
-      if (!ref.current?.contains(t) && !t.closest?.('[aria-modal="true"]')) close();
+      const m = (e.target as Element).closest?.('[aria-modal="true"]');
+      if (!ref.current?.contains(e.target as Node) && !(m && above(m))) close();
     };
     // Capture phase: Escape closes only this list, not the Filter panel around it.
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !inModal()) { e.preventDefault(); close(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !inModal()) { e.preventDefault(); e.stopPropagation(); close(); } };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey, true); };
@@ -89,7 +99,7 @@ export function SavedFiltersDropdown({ current, onPick }: { current: OverviewFil
     onError: showError,
   });
 
-  const pick = (f: SavedFilter) => { onPick({ ...f.filter }); close(); };
+  const pick = (f: SavedFilter) => { onPick({ ...f.filter }, f); close(); };
 
   const submitEdit = (e: FormEvent) => {
     e.preventDefault();

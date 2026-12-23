@@ -20,6 +20,12 @@ const SHEET_NAMES = Object.freeze({
   SAVED_FILTERS: 'Saved Filters',
   SOCIAL_PROFILES: 'Social_Media_Profiles',
   SOCIAL_TASKS: 'Social_Discovery_Tasks',
+  // WhatsApp storage (WhatsApp.js): listed so the unused-tab cleanup never deletes them.
+  WA_CONVERSATIONS: 'WA Conversations',
+  WA_MESSAGES: 'WA Messages',
+  WA_CONSENT: 'WA Consent',
+  WA_CONTACTS: 'WA Contacts',
+  WA_TEMPLATES: 'WA Templates',
 });
 
 const CONFIG = Object.freeze({

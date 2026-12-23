@@ -6,27 +6,33 @@ the dashboard. Everything goes through Meta's official Cloud API.
 
 ## How it works
 
+WhatsApp now lives in **Apps Script** (`apps-script/WhatsApp.js`): the keys are Script Properties and the chats are
+three tabs in the spreadsheet (`WA Conversations`, `WA Messages`, `WA Consent`, created on first use).
+
 ```
-Customer's WhatsApp ──► Meta ──► POST /api/whatsapp/webhook ──► Netlify Blobs (store "whatsapp")
-Dashboard (signed in) ──► /api/whatsapp/send ──► Meta Graph API ──► Customer's WhatsApp
-Dashboard ◄── /api/whatsapp/conversations, /messages (checked every 5–15 s while open)
+Customer's WhatsApp ──► Meta ──► POST /api/whatsapp/webhook (small Netlify relay) ──► Apps Script ──► sheet tabs
+Dashboard (signed in) ──► /api/gas (waSend …) ──► Apps Script ──► Meta Graph API ──► Customer's WhatsApp
+Dashboard ◄── waConversations, waMessages (checked every 8–20 s while open)
 ```
 
-| Endpoint | Who | What |
+Why a relay: Apps Script cannot read Meta's `X-Hub-Signature-256` header, and it answers POST requests with a
+redirect that Meta does not follow. `frontend/netlify/functions/whatsapp-webhook.mts` holds no keys and stores nothing;
+it passes the raw body and the signature on, and Apps Script accepts a message only when the signature (HMAC-SHA256 with
+the app secret) matches.
+
+| Action (Apps Script) | Who | What |
 |---|---|---|
-| `GET /api/whatsapp/webhook` | Meta | Subscription check (`hub.verify_token`) |
-| `POST /api/whatsapp/webhook` | Meta | Incoming messages + sent / delivered / read / failed. Signature (`X-Hub-Signature-256`, App Secret) required |
-| `GET /api/whatsapp/status` | Dashboard | Which settings are missing (names only) |
-| `GET /api/whatsapp/conversations` | Dashboard | All chats, newest first |
-| `GET /api/whatsapp/messages?conversation=…&markRead=1` | Dashboard | One chat; marks it read (customer sees blue ticks) |
-| `GET /api/whatsapp/templates` | Dashboard | Approved message templates |
-| `POST /api/whatsapp/send` | Dashboard | Reply (`text`) or template (`template` + `consent`) |
+| `waWebhookVerify` | Meta (via relay) | Subscription check (verify token) |
+| `waWebhook` | Meta (via relay) | Incoming messages + sent / delivered / read / failed. Signature required |
+| `waStatus` | Dashboard | Which keys are missing (names only) |
+| `waConversations`, `waMessages` | Dashboard | Chats, one chat (marks it read: blue ticks) |
+| `waTemplates` | Dashboard | Approved message templates |
+| `waSend` | Dashboard | Reply (`text`) or template |
+| `waConsentGet`, `waConsentSet` | Dashboard | Opt-in / opt-out records |
+| `waImport` | Dashboard | One-time import of old chats |
 
-Code: `frontend/netlify/functions/whatsapp-*.mts`, shared code in
-`frontend/netlify/lib/whatsapp.mts`, interface in `frontend/src/components/whatsapp/`.
-
-Dashboard endpoints need the same Google sign-in as the rest of the dashboard
-and an email in `ALLOWED_EMAILS`. Secrets stay in Netlify; the browser never sees them.
+Dashboard actions need the same Google sign-in as the rest of the dashboard and an email in `ALLOWED_EMAILS`.
+The keys never reach the browser and are not logged.
 
 ## WhatsApp rules the code enforces
 
@@ -85,10 +91,9 @@ messages are shown, but replying to them is not supported yet.
 5. **Verify token:** make up a long random text, e.g. from a password manager.
    You will paste it in Netlify and in Meta.
 
-### 2. Netlify environment variables
+### 2. Script Properties (Apps Script)
 
-Netlify → your site → **Site configuration → Environment variables → Add a
-variable**. Tick **"Contains secret values"** for the token and app secret.
+Apps Script → **Project Settings → Script Properties → Add script property**:
 
 | Name | Value |
 |---|---|
@@ -98,10 +103,12 @@ variable**. Tick **"Contains secret values"** for the token and app secret.
 | `WHATSAPP_VERIFY_TOKEN` | your made-up verify token |
 | `WHATSAPP_APP_SECRET` | App secret |
 | `WHATSAPP_API_VERSION` | optional, default `v27.0` |
-| `GOOGLE_CLIENT_ID` | same as `VITE_GOOGLE_CLIENT_ID` |
-| `ALLOWED_EMAILS` | same as the Apps Script property, comma-separated |
 
-Then **Deploys → Trigger deploy → Deploy site** (variables apply on the next deploy).
+Then run `checkWhatsAppSetup` in the editor (it lists any missing name) and deploy a new version.
+After the move, the same names can be deleted from Netlify's environment variables.
+
+**Old chats:** if chats were saved before the move, open the WhatsApp page and click **Import old chats** once
+(then delete `whatsapp-migrate.mts`).
 
 ### 3. Webhook (after the deploy)
 
@@ -128,16 +135,20 @@ appears in the dashboard's template list.
 
 ## Local testing
 
-`npm run dev` runs only the interface; the WhatsApp functions are not available
-there (the green button is hidden). To run functions and storage locally:
+Chats and sending are Apps Script calls, so they work on `npm run dev` too. Only Meta's incoming webhook needs the
+deployed site (Meta cannot reach your computer).
 
-```
-cd frontend
-npx -p netlify-cli netlify login
-npx -p netlify-cli netlify link   # pick your site
-npx -p netlify-cli netlify dev    # opens http://localhost:8888
-```
+## Inbox, lead links, templates and status (added later)
 
-Add `http://localhost:8888` to Google Cloud → Clients → Authorized JavaScript origins
-so sign-in works there. Netlify Dev uses a local, empty storage and your site's environment variables.
-Meta cannot reach your computer, so incoming messages only arrive on the deployed site.
+- **WhatsApp Chat** (Business Information popup, and the green button by a lead's name) opens `/whatsapp?lead=<id>`: the lead's
+  conversation inside the Inbox, or the start-a-chat view when there is none. The popup also shows **WhatsApp Activity**.
+- **Linking:** a new incoming chat is linked to a lead only when exactly one lead has that number. Otherwise use **Link to lead**
+  in the chat (search by name or phone; Change / Unlink there too). Chat history is never changed by linking.
+- **WhatsApp Templates** page: local drafts (free text with `{{business_name}}`, `{{category}}`, `{{location}}`, `{{contact_person}}`,
+  `{{phone_number}}`, `{{your_name}}`) plus the Meta templates with their approval status. Drafts are not Meta templates.
+- **Scheduler page → WhatsApp API Configuration:** connection, phone number, webhook status and a Test connection button. Keys are never shown.
+- Optional Script Properties: `WHATSAPP_GRAPH_API_VERSION` (or the older `WHATSAPP_API_VERSION`), `WHATSAPP_ADMINS`
+  (comma-separated emails allowed to test the connection; empty = every allowed user).
+- Sheet tabs (created on first use): `WA Conversations`, `WA Messages`, `WA Contacts`, `WA Templates`, `WA Consent`.
+  The JSON column is the source of truth; the readable columns next to it are kept in step.
+- Not built: sending attachments (incoming media shows as a labelled message).

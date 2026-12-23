@@ -22,7 +22,7 @@ type ReviewProps = {
   /** Starting filter values (the user can still change them). */
   initial?: Partial<Pick<OverviewFilters, "city">>;
   /** Fixed extra filters from the Overview (not shown as inputs here). */
-  scope?: Pick<ListParams, "main_category" | "website">;
+  scope?: Pick<ListParams, "main_category" | "subcategory" | "website">;
 };
 
 export default function Review({ embedded = false, initial, scope }: ReviewProps = {}) {

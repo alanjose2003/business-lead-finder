@@ -184,6 +184,8 @@ const WebsiteVerification = {
    * Tries http:// once if https:// fails with an error or timeout.
    */
   fetchPage_(url) {
+    const hit = WebsiteVerification.memo_ && WebsiteVerification.memo_[url];
+    if (hit) return hit;   // already fetched together with the rest of the page (prefetch)
     const first = WebsiteVerification.fetchOnce_(url);
     if ((first.outcome === 'error' || first.outcome === 'timeout') && /^https:/i.test(url)) {
       const second = WebsiteVerification.fetchOnce_(url.replace(/^https:/i, 'http:'));
@@ -199,6 +201,48 @@ const WebsiteVerification = {
    * Pages that fail with an error or timeout on https:// get one more try on http://, also together.
    */
   fetchPages_(urls) {
+    const memo = WebsiteVerification.memo_;
+    if (!memo) return WebsiteVerification.fetchPagesNow_(urls);
+    const todo = urls.filter(function (u) { return !memo[u]; });
+    const got = todo.length ? WebsiteVerification.fetchPagesNow_(todo) : [];
+    let next = 0;
+    return urls.map(function (u) { return memo[u] || got[next++]; });
+  },
+
+  /**
+   * Fetches the pages that verify() will need for a whole page of businesses in one go, so the
+   * businesses are not checked one after another (each check used to wait for its own network calls).
+   * The results are kept in memo_ until clearPrefetch(); verify() takes them from there.
+   * Only the first step of each business is fetched, the one that settles most of them.
+   */
+  prefetch(businesses) {
+    const urls = [];
+    const add = function (u) { if (u && urls.indexOf(u) === -1) urls.push(u); };
+    businesses.forEach(function (b) {
+      const listed = b.website_url;
+      if (listed) {
+        const domain = BusinessDataProcessor.domainOf(listed);
+        if (!WebsiteVerification.domainIn_(domain, NON_INDEPENDENT_DOMAINS) && !WebsiteVerification.domainIn_(domain, FREE_BUILDER_DOMAINS)) add(listed);
+        return;
+      }
+      const emailDomain = b.email ? b.email.split('@')[1] : '';
+      if (emailDomain && !BusinessDataProcessor.isFreeEmailDomain(emailDomain)) { add('https://' + emailDomain); return; }
+      WebsiteVerification.candidateDomains(b).forEach(function (d) { add('https://' + d); });
+    });
+    WebsiteVerification.memo_ = null;
+    if (urls.length < 2) return 0;
+    const results = WebsiteVerification.fetchPagesNow_(urls);
+    const memo = {};
+    urls.forEach(function (u, i) { memo[u] = results[i]; });
+    WebsiteVerification.memo_ = memo;
+    return urls.length;
+  },
+
+  clearPrefetch() { WebsiteVerification.memo_ = null; },
+
+  memo_: null,
+
+  fetchPagesNow_(urls) {
     // Names that do not exist are dropped first: fetchAll fails for the whole group on one of them.
     const missing = WebsiteVerification.missingDomains_(urls);
     const real = urls.filter(function (u, i) { return !missing[i]; });

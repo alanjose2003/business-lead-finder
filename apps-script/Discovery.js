@@ -180,8 +180,10 @@ const GeoapifyProvider = {
     if (saved) return JSON.parse(saved);
 
     const params = { text: label, format: 'json', limit: 1, lang: 'en' };
-    if (config.city) params.type = 'city';
-    else if (!config.district && config.state) params.type = 'state';
+    // "city" only when the city stands alone: with a district too it is a neighbourhood or town
+    // inside it, and forcing the type "city" would match the big city or district instead.
+    if (config.city && !config.district) params.type = 'city';
+    else if (!config.city && !config.district && config.state) params.type = 'state';
 
     const json = GeoapifyProvider.call_('/v1/geocode/search', params, 'Geoapify location lookup', 1);
     CreditTracker.add(1);
@@ -214,7 +216,7 @@ const GeoapifyProvider = {
     // A radius set on the search: a circle around the place. Otherwise the place's boundary.
     const state = cursor && cursor.mode ? cursor : { offset: 0, mode: config.radiusMeters ? 'circle' : 'place' };
     const limit = Math.max(1, Math.min(pageSize || 100, 500));
-    const radius = config.radiusMeters || Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
+    const radius = config.radiusMeters || GeoapifyProvider.fallbackRadius_(area);
 
     const filter = state.mode === 'circle'
       ? 'circle:' + area.lon + ',' + area.lat + ',' + radius
@@ -353,6 +355,13 @@ const GeoapifyProvider = {
       // OSM id present means Geoapify sent the full tag set: no detail lookup needed
       enriched: Boolean(osmId),
     };
+  },
+
+  /** Circle used when a place has no boundary: small for a neighbourhood or town, the setting for a city. */
+  fallbackRadius_(area) {
+    const type = String((area && area.resultType) || '').toLowerCase();
+    if (/^(suburb|neighbourhood|neighborhood|quarter|village|hamlet|locality|district)$/.test(type)) return 3000;
+    return Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000);
   },
 
   /** Geoapify's { lon1, lat1, lon2, lat2 } → [xmin, ymin, xmax, ymax], or null. */
