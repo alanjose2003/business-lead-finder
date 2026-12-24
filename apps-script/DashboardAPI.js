@@ -50,9 +50,8 @@ const Auth = {
     if (!token || token.split('.').length !== 3) throw apiError_('UNAUTHENTICATED', 'Please sign in.');
 
     const clientId = Settings.get(CONFIG.PROPS.GOOGLE_CLIENT_ID);
-    const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
-    if (!clientId || !allowed.length) {
-      throw apiError_('NOT_CONFIGURED', 'Backend not configured: set GOOGLE_CLIENT_ID and ALLOWED_EMAILS in Script Properties.');
+    if (!clientId) {
+      throw apiError_('NOT_CONFIGURED', 'Backend not configured: set GOOGLE_CLIENT_ID in Script Properties.');
     }
 
     // Cache verified tokens briefly so each click does not call Google again
@@ -78,17 +77,18 @@ const Auth = {
     if (!(Number(info.exp) > nowSec)) throw apiError_('UNAUTHENTICATED', 'Your sign-in has expired. Please sign in again.');
 
     const email = String(info.email || '').toLowerCase();
-    if (allowed.indexOf(email) === -1) throw apiError_('FORBIDDEN', 'This Google account is not allowed to use this dashboard.');
+    if (!email) throw apiError_('UNAUTHENTICATED', 'Google did not return an email address.');
+    // Whether this account may use the dashboard, and as what, is decided by Users.resolve() (Users.js).
 
     if (!cached) {
       const ttl = Math.min(Number(info.exp) - nowSec, 600);
       if (ttl > 30) {
         cache.put(cacheKey, JSON.stringify({
-          aud: info.aud, iss: info.iss, email: info.email, email_verified: info.email_verified, exp: info.exp,
+          aud: info.aud, iss: info.iss, email: info.email, email_verified: info.email_verified, exp: info.exp, sub: info.sub, name: info.name,
         }), ttl);
       }
     }
-    return { email: email };
+    return { email: email, sub: Util.str(info.sub), name: Util.str(info.name) };
   },
 
   /**
@@ -129,20 +129,27 @@ const DashboardAPI = {
       return DashboardAPI.fail_('UNKNOWN_ACTION', 'Unknown action "' + action.slice(0, 40) + '".');
     }
 
-    let user;
+    let user, ctx;
     try {
       // Server-to-server worker actions use the shared worker secret instead of a Google login.
-      user = DashboardAPI.PUBLIC_ACTIONS.indexOf(action) !== -1
-        ? { email: '' }
-        : DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1
-          ? Auth.verifyWorker(request.workerSecret)
-          : Auth.verify(request.idToken);
+      if (DashboardAPI.PUBLIC_ACTIONS.indexOf(action) !== -1) {
+        user = { email: '' };
+        ctx = Users.noAccess_('');
+      } else if (DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1) {
+        user = Auth.verifyWorker(request.workerSecret);
+        ctx = Users.noAccess_(user.email);
+      } else {
+        // 1. Google proves who it is. 2. The Users sheet says what that account is. 3. The action's permission is checked.
+        user = Auth.verify(request.idToken);
+        ctx = Users.resolve(user);
+        Users.authorize(action, ctx);
+      }
     } catch (err) {
       return DashboardAPI.fail_(err.code || 'UNAUTHENTICATED', err.message);
     }
 
     try {
-      return { ok: true, data: DashboardAPI.dispatch(action, request.params || {}, user.email) };
+      return { ok: true, data: DashboardAPI.dispatch(action, request.params || {}, user.email, ctx) };
     } catch (err) {
       if (!err.code) console.error(action + ' failed: ' + (err.stack || err.message));
       return DashboardAPI.fail_(err.code || 'SERVER_ERROR', Http.redact(err.message));
@@ -156,17 +163,48 @@ const DashboardAPI = {
   WORKER_ACTIONS: ['socialWorkerClaim', 'socialWorkerComplete'],
 
   /** Runs an action without HTTP or login. Used by handle() and by testDashboardAPI(). */
-  dispatch(action, params, email) {
-    return DashboardAPI.ACTIONS[action](params || {}, email || '');
+  dispatch(action, params, email, ctx) {
+    // A call without a context is internal (editor tests): treated as an administrator. handle() always passes one.
+    return DashboardAPI.ACTIONS[action](params || {}, email || '', ctx || Users.adminCtx_(email));
   },
 
   ACTIONS: {
     whoami: function (p, email) { return { email: email }; },
-    getOverview: function (p) { return DashboardAPI.getOverview_(p); },
-    listLeads: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p); },
-    getLead: function (p) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id); },
-    updateLead: function (p, email) { return DashboardAPI.updateLead_(p, email); },
-    deleteLeads: function (p, email) { return DashboardAPI.deleteLeads_(p, email); },
+    getCurrentUser: function (p, email, ctx) { return Users.getCurrentUser(p, email, ctx); },
+    listUsers: function (p, email, ctx) { return Users.listUsers(p, ctx); },
+    createUser: function (p, email, ctx) { return Users.createUser(p, ctx); },
+    updateUser: function (p, email, ctx) { return Users.updateUser(p, ctx); },
+    changeUserRole: function (p, email, ctx) { return Users.changeUserRole(p, ctx); },
+    updateUserPermissions: function (p, email, ctx) { return Users.updateUserPermissions(p, ctx); },
+    deactivateUser: function (p, email, ctx) { return Users.deactivateUser(p, ctx); },
+    activateUser: function (p, email, ctx) { return Users.activateUser(p, ctx); },
+    assignOwner: function (p, email, ctx) { return Users.assignOwner(p, ctx); },
+    getAdminSummary: function (p, email, ctx) { return Users.getAdminSummary(p, ctx); },
+    getAdminTeamActivity: function (p, email, ctx) { return TeamActivity.getAdminTeamActivity(p, ctx); },
+    getUserDiscoveryDetails: function (p, email, ctx) { return TeamActivity.getUserDiscoveryDetails(p, ctx); },
+    getUserActivityDetails: function (p, email, ctx) { return TeamActivity.getUserActivityDetails(p, ctx); },
+    getLeadDiscoveryAnalytics: function (p, email, ctx) { return TeamActivity.getLeadDiscoveryAnalytics(p, ctx); },
+    getUserDiscoveryAnalytics: function (p, email, ctx) { return TeamActivity.getUserDiscoveryAnalytics(p, ctx); },
+    getLeadDiscoveryTrend: function (p, email, ctx) { return TeamActivity.getLeadDiscoveryTrend(p, ctx); },
+    getTeamContributionAnalytics: function (p, email, ctx) { return TeamActivity.getTeamContributionAnalytics(p, ctx); },
+    getLeadQualityAnalytics: function (p, email, ctx) { return TeamActivity.getLeadQualityAnalytics(p, ctx); },
+    getTeamLeaderboard: function (p, email, ctx) { return TeamActivity.getTeamLeaderboard(p, ctx); },
+    getDiscoveryFollowUpComparison: function (p, email, ctx) { return TeamActivity.getDiscoveryFollowUpComparison(p, ctx); },
+    getAdminFollowUpOverview: function (p, email, ctx) { return TeamActivity.getAdminFollowUpOverview(p, ctx); },
+    listAdminFollowUps: function (p, email, ctx) { return TeamActivity.listAdminFollowUps(p, ctx); },
+    getMissedFollowUps: function (p, email, ctx) { return TeamActivity.getMissedFollowUps(p, ctx); },
+    getUserFollowUpPerformance: function (p, email, ctx) { return TeamActivity.getUserFollowUpPerformance(p, ctx); },
+    getAdminFollowUpAlerts: function (p, email, ctx) { return TeamActivity.getAdminFollowUpAlerts(p, ctx); },
+    createFollowUp: function (p, email, ctx) { return TeamActivity.createFollowUp(p, email, ctx); },
+    updateFollowUp: function (p, email, ctx) { return TeamActivity.updateFollowUp(p, email, ctx); },
+    rescheduleFollowUp: function (p, email, ctx) { return TeamActivity.rescheduleFollowUp(p, email, ctx); },
+    cancelFollowUp: function (p, email, ctx) { return TeamActivity.cancelFollowUp(p, email, ctx); },
+    completeFollowUp: function (p, email, ctx) { return TeamActivity.completeFollowUp(p, email, ctx); },
+    getOverview: function (p, email, ctx) { return DashboardAPI.getOverview_(p, ctx); },
+    listLeads: function (p, email, ctx) { return DashboardAPI.listRows_(CONFIG.SHEETS.LEADS, p, ctx); },
+    getLead: function (p, email, ctx) { return DashboardAPI.getRow_(CONFIG.SHEETS.LEADS, p.business_id, false, ctx); },
+    updateLead: function (p, email, ctx) { return DashboardAPI.updateLead_(p, email, ctx); },
+    deleteLeads: function (p, email, ctx) { return DashboardAPI.deleteLeads_(p, email, ctx); },
     waStatus: function () { return WhatsApp.status(); },
     waConversations: function () { return WhatsApp.conversations(); },
     waMessages: function (p) { return WhatsApp.messages(p); },
@@ -174,10 +212,10 @@ const DashboardAPI = {
     waTemplates: function () { return WhatsApp.templates(); },
     waCreateTemplate: function (p, email) { return WhatsApp.createFromRequest(p, email); },
     waTemplateStatuses: function () { return WhatsApp.templateStatuses(); },
-    waLeadSearch: function (p) { return WhatsApp.searchLeads(p); },
-    waLeadsForNumber: function (p) { return WhatsApp.leadsForNumber(p); },
-    waLinkLead: function (p) { return WhatsApp.linkLead(p); },
-    waLeadActivity: function (p) { return WhatsApp.leadActivity(p); },
+    waLeadSearch: function (p, email, ctx) { return WhatsApp.searchLeads(p, ctx); },
+    waLeadsForNumber: function (p, email, ctx) { return WhatsApp.leadsForNumber(p, ctx); },
+    waLinkLead: function (p, email, ctx) { return WhatsApp.linkLead(p, ctx); },
+    waLeadActivity: function (p, email, ctx) { return WhatsApp.leadActivity(p, ctx); },
     waConfigStatus: function () { return WhatsApp.configStatus(); },
     waTestConnection: function (p, email) { return WhatsApp.testConnection(p, email); },
     waLocalTemplates: function () { return WhatsApp.localTemplates(); },
@@ -192,35 +230,35 @@ const DashboardAPI = {
     setFollowUpNotification: function (p, email) { return FollowUps.setNotification(p, email); },
     getNotificationSettings: function (p, email) { return FollowUps.getSettings(email); },
     updateNotificationSettings: function (p, email) { return FollowUps.updateSettings(p, email); },
-    exportLeadsCsv: function (p) { return DashboardAPI.exportCsv_(p); },
-    listReview: function (p) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p); },
-    listWebsites: function (p) { return DashboardAPI.listWebsites_(p); },
-    updateReview: function (p, email) { return DashboardAPI.updateReview_(p, email); },
-    listConfigs: function () { return DashboardAPI.listConfigs_(); },
+    exportLeadsCsv: function (p, email, ctx) { return DashboardAPI.exportCsv_(p, ctx); },
+    listReview: function (p, email, ctx) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p, ctx); },
+    listWebsites: function (p, email, ctx) { return DashboardAPI.listWebsites_(p, ctx); },
+    updateReview: function (p, email, ctx) { return DashboardAPI.updateReview_(p, email, ctx); },
+    listConfigs: function (p, email, ctx) { return DashboardAPI.listConfigs_(ctx); },
     searchPlaces: function (p) { return DashboardAPI.searchPlaces_(p); },
-    saveConfig: function (p) { return DashboardAPI.saveConfig_(p); },
-    deleteConfig: function (p) { return DashboardAPI.deleteConfig_(p); },
-    listExecutions: function (p) { return DashboardAPI.listExecutions_(p); },
+    saveConfig: function (p, email, ctx) { return DashboardAPI.saveConfig_(p, ctx); },
+    deleteConfig: function (p, email, ctx) { return DashboardAPI.deleteConfig_(p, ctx); },
+    listExecutions: function (p, email, ctx) { return DashboardAPI.listExecutions_(p, ctx); },
     clearExecutions: function (p, email) { return DashboardAPI.clearExecutions_(email); },
-    getSettings: function () { return DashboardAPI.getSettings_(); },
+    getSettings: function (p, email, ctx) { return DashboardAPI.getSettings_(ctx); },
     updateSettings: function (p) { return DashboardAPI.updateSettings_(p); },
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
-    runNow: function (p) { return DashboardAPI.queueRun_(p); },
-    stopRun: function (p, email) { return Runner.requestStop(email); },
+    runNow: function (p, email, ctx) { return DashboardAPI.queueRun_(p, ctx); },
+    stopRun: function (p, email, ctx) { DashboardAPI.assertCanStop_(ctx); return Runner.requestStop(email); },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
 
     listMyLeadStatuses: function (p, email) { return DashboardAPI.listMyLeadStatuses_(email); },
     addMyLeadStatus: function (p, email) { return DashboardAPI.addMyLeadStatus_(p, email); },
-    deleteMyLeadStatus: function (p, email) { return DashboardAPI.deleteMyLeadStatus_(p, email); },
-    testCategory: function (p) { return DashboardAPI.testCategory_(p); },
+    deleteMyLeadStatus: function (p, email, ctx) { return DashboardAPI.deleteMyLeadStatus_(p, email, ctx); },
+    testCategory: function (p, email, ctx) { return DashboardAPI.testCategory_(p, ctx); },
 
     listSavedFilters: function (p, email) { return SavedFilters.list(email); },
     saveSavedFilter: function (p, email) { return SavedFilters.save(p, email); },
     deleteSavedFilter: function (p, email) { return SavedFilters.remove(p, email); },
 
     getSocialOverview: function () { return SocialMedia.getSummary(); },
-    listSocialProfiles: function (p) { return SocialMedia.listProfiles(p); },
+    listSocialProfiles: function (p, email, ctx) { DashboardAPI.assertOwnsBusiness_(p, ctx); return SocialMedia.listProfiles(p); },
     listSocialTasks: function (p) { return SocialMedia.listTasks(p); },
     listSocialBusinesses: function (p) { return SocialMedia.listBusinesses(p); },
     getSocialBusinessById: function (p) { return SocialMedia.getBusinessRecord((p || {}).business_id); },
@@ -255,20 +293,24 @@ const DashboardAPI = {
       priority: pick(Util.str(p.priority).toUpperCase(), ['HIGH', 'MEDIUM', 'LOW']),
       website: pick(p.website, ['with', 'without']),
       group: pick(p.group, ['qualified', 'review', 'website']),
+      discovered_by: Util.str(p.discovered_by).toLowerCase().slice(0, 120), // an email, or __none__ for leads found before attribution
     };
   },
 
-  getOverview_(params) {
+  getOverview_(params, ctx) {
     const S = CONFIG.WEBSITE_STATUS;
     const f = DashboardAPI.overviewFilters_(params);
-    const allLeads = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.withCategory_);
-    const allReviews = SheetsManager.readObjects(CONFIG.SHEETS.REVIEW).map(DashboardAPI.withCategory_);
-    const index = SheetsManager.readObjects(CONFIG.SHEETS.INDEX);
-    const logs = SheetsManager.readObjects(CONFIG.SHEETS.LOGS);
+    // A user sees only what belongs to them: their leads and review items, the businesses and runs of their own searches.
+    const myConfigs = Users.ownedConfigIds_(ctx); // null = administrator (everything)
+    const allLeads = Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS)).map(DashboardAPI.withCategory_);
+    const allReviews = Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.REVIEW)).map(DashboardAPI.withCategory_);
+    const index = SheetsManager.readObjects(CONFIG.SHEETS.INDEX)
+      .filter(function (r) { return !myConfigs || myConfigs[Util.str(r.config_id)]; });
+    const logs = Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LOGS));
     const allWebsites = DashboardAPI.websiteRows_(index, allReviews);
 
     // The three Overview cards, each with the same filters as its popup list.
-    const shared = { main_category: f.main_category, subcategory: f.subcategory, city: f.city, website: f.website };
+    const shared = { main_category: f.main_category, subcategory: f.subcategory, city: f.city, website: f.website, discovered_by: f.discovered_by };
     const inGroup = function (g) { return !f.group || f.group === g; };
     const leads = inGroup('qualified')
       ? DashboardAPI.filter_(allLeads, Object.assign({ status: f.status, priority: f.priority }, shared)) : [];
@@ -334,7 +376,7 @@ const DashboardAPI = {
         running: runningNow,
       },
       latest_execution: latest ? DashboardAPI.clean_(latest) : null,
-      automation: DashboardAPI.automationSummary_(),
+      automation: DashboardAPI.automationSummary_(ctx),
       reports: DashboardAPI.reports_(leads),
     };
   },
@@ -345,12 +387,14 @@ const DashboardAPI = {
    * from the review copy of the business when there is one, else from the
    * search config that found it. Phone and email are only known from a review copy.
    */
-  websiteRows_(index, reviews) {
+  websiteRows_(index, reviews, ctx) {
     const FOUND = CONFIG.WEBSITE_STATUS.FOUND;
     const reviewById = {};
     (reviews || []).forEach(function (r) { reviewById[Util.str(r.business_id)] = r; });
     const configs = {};
     ConfigurationManager.getAllConfigs().forEach(function (c) { configs[c.configId] = c; });
+    const myConfigs = Users.ownedConfigIds_(ctx);
+    if (myConfigs) index = index.filter(function (r) { return myConfigs[Util.str(r.config_id)]; });
     const mainName = {};
     CATEGORY_CATALOG.forEach(function (m) { mainName[m.id] = m.name; });
 
@@ -382,10 +426,10 @@ const DashboardAPI = {
   },
 
   /** params: search, main_category, city, website, sortBy, sortDir, page, pageSize */
-  listWebsites_(params) {
+  listWebsites_(params, ctx) {
     const rows = DashboardAPI.websiteRows_(
       SheetsManager.readObjects(CONFIG.SHEETS.INDEX),
-      SheetsManager.readObjects(CONFIG.SHEETS.REVIEW).map(DashboardAPI.withCategory_));
+      Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.REVIEW)).map(DashboardAPI.withCategory_), ctx);
     return DashboardAPI.page_(rows.map(DashboardAPI.clean_), params);
   },
 
@@ -521,7 +565,7 @@ const DashboardAPI = {
    * Deletes one of the signed-in user's custom statuses.
    * Refused while any lead is assigned that status, so no assignment becomes invalid.
    */
-  deleteMyLeadStatus_(p, email) {
+  deleteMyLeadStatus_(p, email, ctx) {
     const userEmail = DashboardAPI.userEmail_(email);
     const status = DashboardAPI.normalizeStatus_(p.status);
 
@@ -530,8 +574,9 @@ const DashboardAPI = {
         .filter(function (row) { return Util.str(row.status) === status; });
       if (!rows.length) throw apiError_('NOT_FOUND', 'You do not have a custom status "' + status + '".');
 
-      const inUse = SheetsManager.getColumnValues(CONFIG.SHEETS.LEADS, 'lead_status')
-        .filter(function (v) { return Util.str(v) === status; }).length;
+      // Only the leads this user owns count (a status name is private to them, but another user's leads must not block it or reveal a count).
+      const inUse = Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS))
+        .filter(function (r) { return Util.str(r.lead_status) === status; }).length;
       if (inUse) {
         throw apiError_('IN_USE', '"' + status + '" is assigned to ' + inUse + ' lead' + (inUse === 1 ? '' : 's') +
           '. Change ' + (inUse === 1 ? 'that lead' : 'those leads') + ' to another status before deleting it.');
@@ -551,8 +596,8 @@ const DashboardAPI = {
    * params: search, category, city, priority, status, review_status,
    *         sortBy, sortDir ('asc'|'desc'), page (1-based), pageSize (max 100)
    */
-  listRows_(sheetName, params) {
-    const all = SheetsManager.readObjects(sheetName).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_);
+  listRows_(sheetName, params, ctx) {
+    const all = Users.scope(ctx, SheetsManager.readObjects(sheetName)).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_);
     return DashboardAPI.page_(all, params);
   },
 
@@ -619,6 +664,10 @@ const DashboardAPI = {
       if (p.review_status && !eq(r.review_status, p.review_status)) return false;
       if (p.website === 'with' && !DashboardAPI.hasWebsite_(r)) return false;
       if (p.website === 'without' && DashboardAPI.hasWebsite_(r)) return false;
+      if (p.discovered_by) {
+        const by = Util.str(r.discovered_by_email).toLowerCase();
+        if (p.discovered_by === '__none__' ? by : by !== Util.str(p.discovered_by).toLowerCase()) return false;
+      }
       if (search) {
         const haystack = [r.business_name, r.phone, r.email, r.address, r.city, r.category, r.business_id,
         r.main_category, r.subcategory, r.search_location, r.website_url]
@@ -634,16 +683,17 @@ const DashboardAPI = {
   },
 
   /** One row by business_id. raw=true keeps real Date objects (for writing back). */
-  getRow_(sheetName, businessId, raw) {
+  getRow_(sheetName, businessId, raw, ctx) {
     const id = Util.str(businessId);
     if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
     const row = SheetsManager.readObjects(sheetName).find(function (r) { return Util.str(r.business_id) === id; });
-    if (!row) throw apiError_('NOT_FOUND', 'Business not found: ' + id);
+    // Another user's lead looks exactly like one that does not exist.
+    if (!row || !Users.owns(ctx, row)) throw apiError_('NOT_FOUND', 'Business not found: ' + id);
     return raw ? row : DashboardAPI.clean_(row);
   },
 
   /** params: business_id, and any of lead_status, phone, email, remarks, follow_up_date, alert_enabled */
-  updateLead_(p, email) {
+  updateLead_(p, email, ctx) {
     const id = Util.str(p.business_id);
 
     if (!id) {
@@ -652,7 +702,7 @@ const DashboardAPI = {
 
     return DashboardAPI.withLock_(function () {
       const sheet = CONFIG.SHEETS.LEADS;
-      const current = DashboardAPI.getRow_(sheet, id, true);
+      const current = DashboardAPI.getRow_(sheet, id, true, ctx);
 
       // Validate a changed status against defaults and this user's custom statuses.
       // An unchanged status is allowed because lead statuses are shared.
@@ -715,6 +765,7 @@ const DashboardAPI = {
       if (autoDone) fields.notification_status = autoDone;
 
       SheetsManager.updateRow(sheet, current._row, fields); // the row number is already known (inside the lock): no second search
+      FollowUpLog.sync_(current, Object.assign({}, current, fields), email); // follow-up history (never throws)
       // A follow-up date that is already due (today or earlier) is emailed now, not at the next hourly run.
       if (followUp.follow_up_date) FollowUps.sendNow_(Object.assign({}, current, fields));
 
@@ -741,7 +792,7 @@ const DashboardAPI = {
    * (otherwise it would be skipped as "already known"). Social profile rows are left alone.
    * Returns { deleted, not_found }.
    */
-  deleteLeads_(p, email) {
+  deleteLeads_(p, email, ctx) {
     const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(Util.str).filter(Boolean)
       .filter(function (id, i, all) { return all.indexOf(id) === i; });
     if (!ids.length) throw apiError_('INVALID_INPUT', 'Select at least one lead to delete.');
@@ -752,7 +803,7 @@ const DashboardAPI = {
       const wanted = {};
       ids.forEach(function (id) { wanted[id] = true; });
       // Read inside the lock so the row numbers are current.
-      const hit = SheetsManager.readObjects(name).filter(function (r) { return wanted[Util.str(r.business_id)]; });
+      const hit = SheetsManager.readObjects(name).filter(function (r) { return wanted[Util.str(r.business_id)] && Users.owns(ctx, r); });
       const found = {};
       hit.forEach(function (r) { found[Util.str(r.business_id)] = true; });
 
@@ -782,6 +833,7 @@ const DashboardAPI = {
           k = m + 1;
         }
       }
+      FollowUpLog.cancelForLeads_(hit.map(function (r) { return r.business_id; }), email);
       console.log('Leads deleted by ' + email + ': ' + hit.length);
       return { deleted: hit.length, not_found: ids.filter(function (id) { return !found[id]; }) };
     });
@@ -792,7 +844,7 @@ const DashboardAPI = {
    *   CONFIRMED_NO_WEBSITE → moved to Qualified Leads
    *   HAS_WEBSITE / DISCARDED / PENDING → status updated in Review Required
    */
-  updateReview_(p, email) {
+  updateReview_(p, email, ctx) {
     const id = Util.str(p.business_id);
     const status = Util.str(p.review_status);
     if (!id) throw apiError_('INVALID_INPUT', 'business_id is required.');
@@ -802,7 +854,7 @@ const DashboardAPI = {
 
     return DashboardAPI.withLock_(function () {
       const S = CONFIG.WEBSITE_STATUS;
-      const review = DashboardAPI.getRow_(CONFIG.SHEETS.REVIEW, id, true);
+      const review = DashboardAPI.getRow_(CONFIG.SHEETS.REVIEW, id, true, ctx);
       const now = new Date();
 
       if (status === 'CONFIRMED_NO_WEBSITE') {
@@ -837,11 +889,11 @@ const DashboardAPI = {
   },
 
   /** Same filters as listLeads; returns CSV text (max 5,000 rows). */
-  exportCsv_(params) {
+  exportCsv_(params, ctx) {
     const rows = DashboardAPI.filter_(
-      SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_), params)
+      Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS)).map(DashboardAPI.clean_).map(DashboardAPI.withCategory_), params)
       .slice(0, 5000);
-    const columns = CONFIG.SCHEMAS[CONFIG.SHEETS.LEADS].columns;
+    const columns = CONFIG.SCHEMAS[CONFIG.SHEETS.LEADS].columns.filter(function (c) { return c !== 'owner_email' || !ctx || ctx.isAdmin; });
     const lines = [columns.join(',')].concat(rows.map(function (r) {
       return columns.map(function (c) {
         // Excel drops the leading 0 of a landline like "04842345678": write it as ="04842345678"
@@ -866,9 +918,10 @@ const DashboardAPI = {
 
   /* ------------------------- search config ------------------------- */
 
-  listConfigs_() {
-    return ConfigurationManager.getAllConfigs().map(function (c) {
+  listConfigs_(ctx) {
+    return ConfigurationManager.getAllConfigs().filter(function (c) { return Users.owns(ctx, { owner_email: c.ownerEmail }); }).map(function (c) {
       return {
+        owner_email: c.ownerEmail,
         config_id: c.configId, business_category: c.category, target_city: c.city,
         target_district: c.district, target_state: c.state, country: c.country,
         search_keywords: c.keywords.join(', '), max_results: c.maxResults, enabled: c.enabled,
@@ -966,7 +1019,7 @@ const DashboardAPI = {
    * for everything), or a free-text business_category when both are empty.
    * radius_meters: empty or 0 searches the place's own boundary.
    */
-  saveConfig_(p) {
+  saveConfig_(p, ctx) {
     const selection = Categories.expand(p.main_categories, p.subcategories);
     if (selection.unknown.length) throw apiError_('INVALID_INPUT', 'Unknown categories: ' + selection.unknown.join(', '));
     const usingList = selection.subs.length > 0;
@@ -998,14 +1051,15 @@ const DashboardAPI = {
       SheetsManager.addMissingColumns(sheet); // main_categories, subcategories, radius_meters
       let id = Util.str(p.config_id);
       if (id) {
+        DashboardAPI.ownedConfig_(id, ctx);
         if (!SheetsManager.updateRowByKey(sheet, 'config_id', id, values)) {
           throw apiError_('NOT_FOUND', 'Search config not found: ' + id);
         }
       } else {
         id = Util.shortId('CFG');
-        SheetsManager.appendObjects(sheet, [Object.assign({ config_id: id }, values)]);
+        SheetsManager.appendObjects(sheet, [Object.assign({ config_id: id, owner_email: ctx ? ctx.email : '' }, values)]);
       }
-      return DashboardAPI.listConfigs_().find(function (c) { return c.config_id === id; });
+      return DashboardAPI.listConfigs_(ctx).find(function (c) { return c.config_id === id; });
     });
   },
 
@@ -1014,9 +1068,9 @@ const DashboardAPI = {
    * subcategory is searched once in each source (small pages). Nothing is
    * written to the sheets. params: config_id, main_category (id).
    */
-  testCategory_(p) {
+  testCategory_(p, ctx) {
     const config = ConfigurationManager.getConfigById(p.config_id);
-    if (!config) throw apiError_('NOT_FOUND', 'Search config not found: ' + Util.str(p.config_id));
+    if (!config || !Users.owns(ctx, { owner_email: config.ownerEmail })) throw apiError_('NOT_FOUND', 'Search config not found: ' + Util.str(p.config_id));
     const mainId = Util.str(p.main_category);
     if (!CATEGORY_CATALOG.some(function (m) { return m.id === mainId; })) {
       throw apiError_('INVALID_INPUT', 'Unknown main category: ' + mainId);
@@ -1029,10 +1083,11 @@ const DashboardAPI = {
     return result;
   },
 
-  deleteConfig_(p) {
+  deleteConfig_(p, ctx) {
     const id = Util.str(p.config_id);
     if (!id) throw apiError_('INVALID_INPUT', 'config_id is required.');
     return DashboardAPI.withLock_(function () {
+      DashboardAPI.ownedConfig_(id, ctx);
       const rowNumber = SheetsManager.findRowNumber(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', id);
       if (rowNumber === -1) throw apiError_('NOT_FOUND', 'Search config not found: ' + id);
       SheetsManager.deleteRow(CONFIG.SHEETS.SEARCH_CONFIG, rowNumber);
@@ -1042,9 +1097,9 @@ const DashboardAPI = {
 
   /* ------------------------- executions and settings ------------------------- */
 
-  listExecutions_(p) {
+  listExecutions_(p, ctx) {
     const limit = Math.min(Math.max(Util.int(p.limit, 50), 1), 500);
-    return SheetsManager.readObjects(CONFIG.SHEETS.LOGS)
+    return Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LOGS))
       .map(DashboardAPI.clean_)
       .sort(function (a, b) { return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0); })
       .slice(0, limit);
@@ -1086,7 +1141,11 @@ const DashboardAPI = {
     }
   },
 
-  getSettings_() {
+  getSettings_(ctx) {
+    if (ctx && !ctx.isAdmin) {
+      // System settings are administrators' only. A user gets just the state of the run queue.
+      return { schedule: '', schedules: [], daily_credit_budget: 0, batch_size: 0, search_radius_meters: 0, auto_social_discovery: false, automation: DashboardAPI.automationSummary_(ctx) };
+    }
     // Repairs a missing, duplicated or out-of-date schedule trigger.
     try { Scheduler.ensureInstalled(); } catch (err) { console.error('Schedule trigger check failed: ' + err.message); }
     return {
@@ -1132,11 +1191,13 @@ const DashboardAPI = {
   },
 
   /** Starts a run in the background (a web request cannot wait 4.5 minutes). */
-  queueRun_(p) {
+  queueRun_(p, ctx) {
     // Optional config_id: run exactly that search (the one set up in the Overview filter).
     const targetId = Util.str((p || {}).config_id);
+    // A user can only start one of their own searches; "run whatever is due" is for administrators.
+    if (!targetId && ctx && !ctx.isAdmin) throw apiError_('INVALID_INPUT', 'Choose which of your searches to run.');
     if (targetId) {
-      if (!ConfigurationManager.getConfigById(targetId)) throw apiError_('NOT_FOUND', 'Search config not found: ' + targetId);
+      DashboardAPI.ownedConfig_(targetId, ctx);
       PropertiesService.getScriptProperties().setProperty(TARGET_PROPERTY, targetId);
     }
     const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
@@ -1149,14 +1210,25 @@ const DashboardAPI = {
     return { queued: true, message: queued ? 'A run is already queued.' : 'Run started: first results appear in a few seconds, the rest follows in the background.' };
   },
 
-  automationSummary_() {
+  automationSummary_(ctx) {
     const s = Scheduler.status();
+    const mine = Users.ownedConfigIds_(ctx); // null = administrator
+    const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
+    if (mine) {
+      // A user does not see schedules, quotas or other people's runs.
+      return {
+        enabled: s.automationEnabled, schedule: '', installed_schedule: '', scheduled_triggers: 0, queued: queued, triggers: [], credits_used_today: 0,
+        job_in_progress: s.job && mine[Util.str(s.job.configId)] ? {
+          execution_id: s.job.executionId, config_id: s.job.configId, processed_so_far: s.job.counters.total_processed, note: s.job.note || '',
+        } : null,
+      };
+    }
     return {
       enabled: s.automationEnabled,
       schedule: s.schedule,
       installed_schedule: s.installedSchedule,
       scheduled_triggers: s.scheduledTriggers,
-      queued: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; }),
+      queued: queued,
       triggers: s.triggers,
       credits_used_today: s.creditsUsedToday,
       job_in_progress: s.job ? {
@@ -1170,6 +1242,39 @@ const DashboardAPI = {
 
   /* ------------------------- helpers ------------------------- */
 
+  /** The search config, or NOT_FOUND when it does not exist or belongs to someone else. */
+  ownedConfig_(configId, ctx) {
+    const config = ConfigurationManager.getConfigById(configId);
+    if (!config || !Users.owns(ctx, { owner_email: config.ownerEmail })) throw apiError_('NOT_FOUND', 'Search config not found: ' + Util.str(configId));
+    return config;
+  },
+
+  /** A user may stop only a search of their own. Administrators may stop any. */
+  assertCanStop_(ctx) {
+    if (!ctx || ctx.isAdmin) return;
+    const job = Runner.loadJob_();
+    const jobConfig = job ? ConfigurationManager.getConfigById(job.configId) : null;
+    // A run that is working right now (started in the last 15 minutes, like the Overview's Running count). Older RUNNING rows are leftovers.
+    const liveSince = Date.now() - 15 * 60 * 1000;
+    const runningMine = SheetsManager.readObjects(CONFIG.SHEETS.LOGS).some(function (l) {
+      const started = Util.date(l.execution_start);
+      return Util.str(l.execution_status) === CONFIG.EXECUTION_STATUS.RUNNING && Util.str(l.owner_email).toLowerCase() === ctx.email &&
+        Boolean(started && started.getTime() >= liveSince);
+    });
+    if (!runningMine && !(jobConfig && jobConfig.ownerEmail === ctx.email)) throw apiError_('FORBIDDEN', 'You can only stop your own searches.');
+  },
+
+  /** A user may read the social profiles only of a lead or review item they own. */
+  assertOwnsBusiness_(p, ctx) {
+    if (!ctx || ctx.isAdmin) return;
+    const id = Util.str((p || {}).business_id);
+    if (!id) throw apiError_('FORBIDDEN', 'You do not have permission to do that.');
+    const found = [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW].some(function (name) {
+      return SheetsManager.readObjects(name).some(function (r) { return Util.str(r.business_id) === id && Users.owns(ctx, r); });
+    });
+    if (!found) throw apiError_('NOT_FOUND', 'Business not found: ' + id);
+  },
+
   /** Serialises a sheet row for JSON: drops _row, dates become ISO text. */
   clean_(row) {
     const out = {};
@@ -1181,6 +1286,7 @@ const DashboardAPI = {
       if (k === 'alert_enabled') { out[k] = FollowUps.alertOn(v) && Boolean(FollowUps.dateOnly(row.follow_up_date)); return; }
       out[k] = v instanceof Date ? v.toISOString() : v;
     });
+    if (out.discovered_by_email) out.discovered_by_name = Users.displayName_(out.discovered_by_email, out.discovered_by_name);
     return out;
   },
 

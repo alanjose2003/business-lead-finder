@@ -9,7 +9,7 @@ import { ConfirmDialog, showError } from "./ui";
 
 export const SAVED_FILTERS_KEY = ["savedFilters"];
 export const NAME_MAX = 60;
-const FIELDS: (keyof OverviewFilters)[] = ["main_category", "subcategory", "city", "status", "priority", "website", "group"];
+const FIELDS: (keyof OverviewFilters)[] = ["main_category", "subcategory", "city", "status", "priority", "website", "group", "discovered_by"];
 const CLOSE_MS = 140;
 
 // The search part of a saved filter is compared without its config_id (the link to a saved search changes after a run).

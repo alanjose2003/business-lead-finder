@@ -7,6 +7,7 @@ import type { Settings } from "../lib/types";
 import { SCHEDULE_LABELS, formatNumber, humanize } from "../lib/format";
 import { Button, Card, ErrorState, Field, Input, PageHeader, Select, Skeleton, showError } from "../components/ui";
 import { useSettingsQuery } from "../lib/queries";
+import { useAuth } from "../lib/auth";
 import NotificationSettings from "../components/NotificationSettings";
 
 const LIMITS = {
@@ -16,7 +17,19 @@ const LIMITS = {
 } as const;
 type NumKey = keyof typeof LIMITS;
 
+/** Administrators get the schedule and system limits; everyone else gets their own notification settings. */
 export default function SettingsPage() {
+  const { can } = useAuth();
+  if (can("MANAGE_GLOBAL_SETTINGS")) return <SchedulerSettings />;
+  return (
+    <>
+      <PageHeader title="Settings" description="Your personal preferences." />
+      <div className="max-w-2xl"><NotificationSettings /></div>
+    </>
+  );
+}
+
+function SchedulerSettings() {
   const queryClient = useQueryClient();
   const q = useSettingsQuery();
   const [schedule, setSchedule] = useState("");

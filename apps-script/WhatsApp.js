@@ -431,16 +431,17 @@ const WhatsApp = {
       city: Util.str(r.city), country: Util.str(r.country) };
   },
 
-  leadById_(id) {
+  leadById_(id, ctx) {
     const key = Util.str(id);
     if (!key) return null;
-    const r = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (x) { return Util.str(x.business_id) === key; })[0];
+    // ctx given (a dashboard request): only a lead this account owns can be found. No ctx = the webhook / import, which has no account.
+    const r = Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS)).filter(function (x) { return Util.str(x.business_id) === key; })[0];
     return r ? WhatsApp.leadSummary_(r) : null;
   },
 
   /** Every lead that has this WhatsApp number (after normalising). */
-  leadsForWaId_(waId) {
-    return SheetsManager.readObjects(CONFIG.SHEETS.LEADS)
+  leadsForWaId_(waId, ctx) {
+    return Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS))
       .filter(function (r) { return WhatsApp.waIdsOfPhone_(r.phone, r.country).indexOf(waId) !== -1; })
       .map(WhatsApp.leadSummary_);
   },
@@ -467,30 +468,30 @@ const WhatsApp = {
   },
 
   /** waLeadSearch: { q } finds leads by name or phone for the Link to lead dialog (10 at most). */
-  searchLeads(p) {
+  searchLeads(p, ctx) {
     const q = Util.str(p.q).toLowerCase();
     const digits = q.replace(/\D/g, '');
     if (q.length < 2) return [];
-    return SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (r) {
+    return Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LEADS)).filter(function (r) {
       return Util.str(r.business_name).toLowerCase().indexOf(q) !== -1 ||
         (digits.length >= 4 && Util.str(r.phone).replace(/\D/g, '').indexOf(digits) !== -1);
     }).slice(0, 10).map(WhatsApp.leadSummary_);
   },
 
   /** waLeadsForNumber: { waId } the leads that have this number (several = the user chooses). */
-  leadsForNumber(p) {
+  leadsForNumber(p, ctx) {
     const waId = WhatsApp.phoneDigits_(p.waId);
-    return waId ? WhatsApp.leadsForWaId_(waId) : [];
+    return waId ? WhatsApp.leadsForWaId_(waId, ctx) : [];
   },
 
   /** waLinkLead: { conversation, leadId } links a conversation to a lead; leadId '' removes the link. History is kept. */
-  linkLead(p) {
+  linkLead(p, ctx) {
     const key = Util.str(p.conversation);
     if (!WhatsApp.getConversations_()[key]) throw apiError_('NOT_FOUND', 'Conversation not found.');
     const leadId = Util.str(p.leadId);
     let lead = null;
     if (leadId) {
-      lead = WhatsApp.leadById_(leadId);
+      lead = WhatsApp.leadById_(leadId, ctx);
       if (!lead) throw apiError_('NOT_FOUND', 'That lead was not found.');
     }
     const updated = WhatsApp.locked_(function () {
@@ -505,9 +506,10 @@ const WhatsApp = {
   },
 
   /** waLeadActivity: { leadId } the lead's WhatsApp conversation as stored (nothing is written to the lead). */
-  leadActivity(p) {
+  leadActivity(p, ctx) {
     const leadId = Util.str(p.leadId);
     if (!leadId) throw apiError_('INVALID_INPUT', 'leadId is required.');
+    if (ctx && !ctx.isAdmin && !WhatsApp.leadById_(leadId, ctx)) return { linked: false }; // not this account's lead
     const all = WhatsApp.getConversations_();
     const key = Object.keys(all).filter(function (k) { return all[k].leadId === leadId; })
       .sort(function (a, b) { return all[b].lastMessageAt - all[a].lastMessageAt; })[0];

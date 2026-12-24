@@ -50,17 +50,17 @@ export function setWaUnauthenticatedHandler(_fn: () => void) { /* nothing to do 
 const noRetry = (count: number, err: unknown) =>
   !(err instanceof ApiError && ["UNAUTHENTICATED", "FORBIDDEN", "NOT_CONFIGURED", "NOT_DEPLOYED", "NOT_FOUND"].includes(err.code)) && count < 1;
 
-export function useWaSetup() {
-  return useQuery({ queryKey: ["wa", "setup"], queryFn: () => api<WaSetup>("waStatus"), staleTime: 5 * 60_000, retry: noRetry });
+export function useWaSetup(enabled = true) {
+  return useQuery({ queryKey: ["wa", "setup"], queryFn: () => api<WaSetup>("waStatus"), enabled, staleTime: 5 * 60_000, retry: noRetry });
 }
 
-/** Conversation list, refreshed every 15 seconds while the tab is visible. */
-export function useConversations(enabled = true) {
+/** Conversation list: every 20 seconds while a chat list is open, every 90 seconds when only the unread badge needs it (each check is a full Apps Script call). */
+export function useConversations(enabled = true, watching = true) {
   return useQuery({
     queryKey: ["wa", "conversations"],
     queryFn: () => api<WaConversation[]>("waConversations"),
     enabled,
-    refetchInterval: 20_000,
+    refetchInterval: watching ? 20_000 : 90_000,
     staleTime: 5_000,
     retry: noRetry,
   });

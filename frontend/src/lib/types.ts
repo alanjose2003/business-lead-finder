@@ -6,6 +6,8 @@ export type Lead = {
   website_status: string; lead_priority: Priority; source: string; source_url: string;
   discovered_at: string; last_updated: string; lead_status: string; find_contact_url: string;
   verification_notes: string; social_links: string;
+  /** Who found it (the owner of the search); blank on leads from before attribution. */
+  discovered_by_name?: string; discovered_by_email?: string;
   // Added with the category list (empty on older leads)
   main_category?: string; subcategory?: string; search_location?: string;
   latitude?: number | ""; longitude?: number | ""; last_verified?: string;
@@ -38,6 +40,8 @@ export type WebsiteItem = {
 export type OverviewFilters = {
   main_category: string; subcategory: string; city: string; status: string; priority: "" | "HIGH" | "MEDIUM" | "LOW";
   website: "" | "with" | "without"; group: "" | "qualified" | "review" | "website";
+  /** Administrators only: the account that found the lead (an email), or "__none__" for leads from before attribution. */
+  discovered_by?: string;
 };
 
 export type SearchConfig = {
@@ -120,7 +124,7 @@ export type Paged<T> = { items: T[]; total: number; page: number; pageSize: numb
 
 export type ListParams = {
   search?: string; category?: string; main_category?: string; subcategory?: string; city?: string; priority?: string; status?: string;
-  review_status?: string; website?: "with" | "without" | ""; sortBy?: string; sortDir?: "asc" | "desc"; page?: number; pageSize?: number;
+  review_status?: string; discovered_by?: string; website?: "with" | "without" | ""; sortBy?: string; sortDir?: "asc" | "desc"; page?: number; pageSize?: number;
 };
 
 export type Settings = {

@@ -5,6 +5,9 @@ import clsx from "clsx";
 import { ArrowRight, Bookmark, ClipboardCheck, Compass, Filter, Globe, Loader2, MousePointerClick, Play, RefreshCw, RotateCcw, Square, Users, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { PersonFilter, TeamFollowList, useTeamFollowAlerts } from "../components/TeamParts";
+import AdminWelcome from "../components/AdminWelcome";
 import { usePersistedState } from "../lib/hooks";
 import type { CategoryCatalog, FollowUpItem, FollowUpList, Overview as OverviewData, OverviewFilters, SavedFilter, SavedFilterValue, SearchConfig, Settings } from "../lib/types";
 import { EMPTY_DISCOVERY, RADIUS_OPTIONS, fromStored, toParams, toStored, validateDiscovery, type FormErrors, type FormState } from "../lib/discovery";
@@ -18,6 +21,7 @@ import Leads from "./Leads";
 import { NAME_MAX, SAVED_FILTERS_KEY, SavedFiltersDropdown, cleanName, noFilters, sameFilters, useSavedFilters } from "../components/SavedFilters";
 import Review from "./Review";
 import WebsitesList from "../components/WebsitesList";
+import { WhatsAppLauncher } from "../components/whatsapp/Launcher";
 
 type CardKey = "qualified" | "review" | "website";
 
@@ -112,6 +116,8 @@ function FilterMenu({ value, onApply, options, catalog, runNow, openSignal, save
   /** changes when "Saved filters and discoveries" is clicked: opens the popup with the saved list showing */
   savedSignal: number;
 }) {
+  const { can, isAdmin } = useAuth();
+  const people = useQuery({ queryKey: ["users"], queryFn: () => api<{ email: string; full_name: string }[]>("listUsers", {}), enabled: isAdmin, staleTime: 60_000 });
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);                       // lead filters
   // Remembered while you visit other pages and come back (see usePersistedState).
@@ -344,6 +350,17 @@ function FilterMenu({ value, onApply, options, catalog, runNow, openSignal, save
                   </select>
                 )}
               </PanelField>
+              {isAdmin && (
+                <PanelField label="Discovered by">
+                  {(id) => (
+                    <select id={id} className={panelSelect(draft.discovered_by ?? "")} value={draft.discovered_by ?? ""} onChange={(e) => set("discovered_by", e.target.value)}>
+                      <option value="">Anyone</option>
+                      {(people.data ?? []).map((u) => <option key={u.email} value={u.email}>{u.full_name || u.email}</option>)}
+                      <option value="__none__">Unattributed</option>
+                    </select>
+                  )}
+                </PanelField>
+              )}
               <PanelField label="Lead status">
                 {(id) => (
                   <select id={id} className={panelSelect(draft.status)} value={draft.status} onChange={(e) => set("status", e.target.value)}>
@@ -375,7 +392,9 @@ function FilterMenu({ value, onApply, options, catalog, runNow, openSignal, save
           />
 
           <div className="flex flex-wrap items-center gap-3 rounded-control border border-ink-100 bg-ink-50/60 px-3 py-2">
-            <Switch checked={automationOn === true} disabled={automationOn === undefined || automation.isPending} onChange={(v) => automation.mutate(v)} label="Automation" />
+            {can("MANAGE_GLOBAL_SETTINGS") ? (
+              <Switch checked={automationOn === true} disabled={automationOn === undefined || automation.isPending} onChange={(v) => automation.mutate(v)} label="Automation" />
+            ) : null}
             <span className="text-[13px] text-ink-700">
               {automationOn ? "On: enabled searches also run on the schedule" : "Off: searches run only when you click Run"}
             </span>
@@ -423,6 +442,7 @@ function filterSummary(f: OverviewFilters) {
   return [
     f.main_category, f.subcategory, f.city, f.status && humanize(f.status), f.priority && `${humanize(f.priority)} priority`,
     f.website && WEBSITE_LABELS[f.website], f.group && GROUP_LABELS[f.group],
+    f.discovered_by && (f.discovered_by === "__none__" ? "Unattributed" : `found by ${f.discovered_by}`),
   ].filter(Boolean).join(" · ");
 }
 
@@ -436,6 +456,7 @@ function ActiveFilters({ value, onChange }: { value: OverviewFilters; onChange: 
   if (value.priority) chips.push({ key: "priority", label: "Priority", text: humanize(value.priority) });
   if (value.website) chips.push({ key: "website", label: "Website", text: WEBSITE_LABELS[value.website] });
   if (value.group) chips.push({ key: "group", label: "Qualification", text: GROUP_LABELS[value.group] });
+  if (value.discovered_by) chips.push({ key: "discovered_by", label: "Discovered by", text: value.discovered_by === "__none__" ? "Unattributed" : value.discovered_by });
   if (!chips.length) return null;
   return (
     <div className="-mt-3 mb-5 flex flex-wrap items-center gap-2 sm:justify-end" aria-label="Active filters">
@@ -465,6 +486,19 @@ function ActiveFilters({ value, onChange }: { value: OverviewFilters; onChange: 
   );
 }
 
+/** Administrators: the list behind a card, with a "Found by" row of people above it. Everyone else: just the list. */
+function CardListWithPeople({ card, filters }: { card: CardKey; filters: OverviewFilters }) {
+  const { isAdmin } = useAuth();
+  const [person, setPerson] = useState(filters.discovered_by ?? "");
+  if (!isAdmin || card === "website" || (filters.group && filters.group !== card)) return <CardList card={card} filters={filters} />;
+  return (
+    <>
+      <PersonFilter kind={card} value={person} onChange={setPerson} />
+      <CardList key={person} card={card} filters={{ ...filters, discovered_by: person }} />
+    </>
+  );
+}
+
 /** The list behind one card, with the active filters. */
 function CardList({ card, filters }: { card: CardKey; filters: OverviewFilters }) {
   if (filters.group && filters.group !== card) {
@@ -477,10 +511,10 @@ function CardList({ card, filters }: { card: CardKey; filters: OverviewFilters }
   }
   const website = filters.website || undefined;
   if (card === "qualified") {
-    return <Leads embedded initial={{ main_category: filters.main_category, subcategory: filters.subcategory, city: filters.city, status: filters.status, priority: filters.priority }} scope={{ website }} />;
+    return <Leads embedded initial={{ main_category: filters.main_category, subcategory: filters.subcategory, city: filters.city, status: filters.status, priority: filters.priority }} scope={{ website, discovered_by: filters.discovered_by || undefined }} />;
   }
   if (card === "review") {
-    return <Review embedded initial={{ city: filters.city }} scope={{ main_category: filters.main_category || undefined, subcategory: filters.subcategory || undefined, website }} />;
+    return <Review embedded initial={{ city: filters.city }} scope={{ main_category: filters.main_category || undefined, subcategory: filters.subcategory || undefined, website, discovered_by: filters.discovered_by || undefined }} />;
   }
   return <WebsitesList scope={{ main_category: filters.main_category || undefined, subcategory: filters.subcategory || undefined, city: filters.city || undefined, website }} />;
 }
@@ -499,7 +533,7 @@ function StatusList({ status, filters }: { status: string; filters: OverviewFilt
     <Leads
       embedded
       initial={{ main_category: filters.main_category, subcategory: filters.subcategory, city: filters.city, status: status || filters.status, priority: filters.priority }}
-      scope={{ website: filters.website || undefined }}
+      scope={{ website: filters.website || undefined, discovered_by: filters.discovered_by || undefined }}
     />
   );
 }
@@ -518,13 +552,24 @@ const SEEN_KEY = "blf_followups_seen";
 /** Today's and missed follow-ups of the signed-in user, as two separate cards (same list as the bell; no extra server call). */
 function FollowUpsCard() {
   const queryClient = useQueryClient();
+  const { isAdmin } = useAuth();
+  const team = useTeamFollowAlerts(isAdmin);
   const [open, setOpen] = useState<null | "today" | "missed">(null);
   // Follow-ups already looked at (id + date): the red mark is off for them, and comes back for new or rescheduled ones.
   const [seen, setSeen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"); } catch { return []; } });
-  const mark = (i: FollowUpItem) => i.business_id + "|" + i.follow_up_date;
-  const q = useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUpList>("listFollowUps"), refetchInterval: 5 * 60_000, refetchOnWindowFocus: true });
+  const mark = (i: Row) => i.business_id + "|" + i.follow_up_date;
+  const q = useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUpList>("listFollowUps"), refetchInterval: 5 * 60_000, refetchOnWindowFocus: true, enabled: !isAdmin });
+  type Row = { business_id: string; business_name: string; follow_up_date: string; who?: string };
   const items = q.data?.items ?? [];
-  const lists = { today: items.filter((i) => !i.overdue), missed: items.filter((i) => i.overdue) };
+  // Administrators see everyone's follow-ups (with who owns each); everyone else sees their own.
+  const lists: { today: Row[]; missed: Row[] } = isAdmin
+    ? {
+        today: (team.data?.due_today ?? []).map((m) => ({ business_id: m.lead_id, business_name: m.business_name, follow_up_date: m.follow_up_date, who: m.assigned_to_name })),
+        missed: (team.data?.missed ?? []).map((m) => ({ business_id: m.lead_id, business_name: m.business_name, follow_up_date: m.follow_up_date, who: m.assigned_to_name })),
+      }
+    : { today: items.filter((i) => !i.overdue), missed: items.filter((i) => i.overdue) };
+  const totals = { today: isAdmin ? team.data?.due_today_count ?? 0 : lists.today.length, missed: isAdmin ? team.data?.missed_count ?? 0 : lists.missed.length };
+  const ready = isAdmin ? Boolean(team.data) : Boolean(q.data);
   const TITLES = { today: "Today's follow-ups", missed: "Missed follow-ups" };
 
   const openList = (kind: "today" | "missed") => {
@@ -535,10 +580,11 @@ function FollowUpsCard() {
   };
   const card = (kind: "today" | "missed") => {
     const list = lists[kind];
+    const total = totals[kind];
     const red = list.some((i) => !seen.includes(mark(i)));
     return (
       <div key={kind} role="button" tabIndex={0} aria-haspopup="dialog" onClick={() => openList(kind)}
-        aria-label={`${TITLES[kind]}: ${list.length}. Open the list.`}
+        aria-label={`${TITLES[kind]}: ${total}. Open the list.`}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openList(kind); } }}
         className={clsx("cursor-pointer rounded-card transition-shadow duration-200 hover:shadow-pop", focusRing)}>
         <Card compact className="h-full" title={
@@ -551,18 +597,18 @@ function FollowUpsCard() {
               </span>
             )}
           </span>
-        } action={<span className={clsx("tabular rounded-full px-2 text-xs font-semibold", red ? (kind === "missed" ? "bg-danger-50 text-danger-700" : "bg-brand-50 text-brand-700") : "bg-ink-100 text-ink-500")}>{list.length}</span>}>
-          {!q.data ? <Skeleton className="h-6" /> : q.data.disabled ? (
+        } action={<span className={clsx("tabular rounded-full px-2 text-xs font-semibold", red ? (kind === "missed" ? "bg-danger-50 text-danger-700" : "bg-brand-50 text-brand-700") : "bg-ink-100 text-ink-500")}>{total}</span>}>
+          {!ready ? <Skeleton className="h-6" /> : !isAdmin && q.data?.disabled ? (
             <p className="text-xs text-ink-500">Alerts are off in Scheduler.</p>
-          ) : list.length === 0 ? <p className="text-xs text-ink-400">None</p> : (
+          ) : total === 0 ? <p className="text-xs text-ink-400">None</p> : (
             <ul className="divide-y divide-ink-100">
               {list.slice(0, 2).map((i) => (
                 <li key={i.business_id} className="flex items-center justify-between gap-2 py-0.5 text-[13px]">
-                  <span className="truncate font-medium text-ink-800">{i.business_name || "—"}</span>
+                  <span className="truncate font-medium text-ink-800">{i.business_name || "—"}{i.who && <span className="ml-1.5 text-xs font-normal text-ink-500">· {i.who}</span>}</span>
                   <span className="shrink-0 text-xs text-ink-500">{formatDay(i.follow_up_date)}</span>
                 </li>
               ))}
-              {list.length > 2 && <li className="pt-0.5 text-xs text-ink-500">+ {list.length - 2} more</li>}
+              {total > 2 && <li className="pt-0.5 text-xs text-ink-500">+ {total - 2} more</li>}
             </ul>
           )}
         </Card>
@@ -589,10 +635,11 @@ function FollowUpsCard() {
       {card("today")}
       {card("missed")}
       <Dialog open={open !== null} onClose={() => setOpen(null)} title={open ? TITLES[open] : ""} size="lg"
-        description={open ? `${lists[open].length} follow-up${lists[open].length === 1 ? "" : "s"}` : undefined}>
-        {open && (lists[open].length === 0
+        description={open ? `${totals[open]} follow-up${totals[open] === 1 ? "" : "s"}${isAdmin ? " across the team" : ""}` : undefined}>
+        {open && isAdmin && <TeamFollowList key={open} status={open === "missed" ? "MISSED" : "DUE_TODAY"} onNavigate={() => setOpen(null)} />}
+        {open && !isAdmin && (lists[open].length === 0
           ? <p className="py-6 text-center text-sm text-ink-500">No follow-ups here. They appear when a lead has a follow-up date with the alert on.</p>
-          : <ul className="divide-y divide-ink-100">{lists[open].map(row)}</ul>)}
+          : <ul className="divide-y divide-ink-100">{(lists[open] as FollowUpItem[]).map(row)}</ul>)}
       </Dialog>
     </div>
   );
@@ -670,6 +717,7 @@ function DiscoveryBanner({ configs, catalog, onSetUp, onSaved }: { configs?: Sea
 }
 
 export default function Overview() {
+  const { can, isAdmin } = useAuth();
   const [filters, setFilters] = usePersistedState<OverviewFilters>("overview.filters", NO_FILTERS);
   const [openCard, setOpenCard] = useState<CardKey | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -727,7 +775,7 @@ export default function Overview() {
   );
   const header = (
     <PageHeader
-      title="Overview"
+      title={isAdmin ? <AdminWelcome /> : "Overview"}
       actions={<>
         <Button onClick={() => sync.mutate()} loading={sync.isPending} icon={<RefreshCw className="h-4 w-4" />} title="Sync: reload with the filters applied" aria-label="Sync">{null}</Button>
         {filterMenu}
@@ -757,10 +805,11 @@ export default function Overview() {
   const card = CARDS.find((c) => c.key === openCard);
 
   return (
-    <>
+    <div className="relative">
       {header}
       <ActiveFilters value={filters} onChange={setFilters} />
       <DiscoveryBanner configs={configs.data} catalog={catalog.data} onSetUp={() => setFilterOpenSignal((n) => n + 1)} onSaved={() => setSavedSignal((n) => n + 1)} />
+
 
       <Card title="Run statistics" compact className="mb-3">
         {!d ? <Skeleton className="h-12" /> : (
@@ -792,7 +841,7 @@ export default function Overview() {
         )}
       >
         {/* key: a fresh list (filters, search, page) each time a popup opens with other filters */}
-        {card && <CardList key={card.key + JSON.stringify(filters)} card={card.key} filters={filters} />}
+        {card && <CardListWithPeople key={card.key + JSON.stringify(filters)} card={card.key} filters={filters} />}
       </Dialog>
 
       <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
@@ -895,14 +944,16 @@ export default function Overview() {
         <Card title="Automation" compact className="xl:col-span-3" action={
           <span className="flex items-center gap-2">
             <Button id="overview-stop-run" size="sm" variant={auto?.job_in_progress || recentlyQueued ? "danger" : "danger-outline"} icon={<Square className="h-3.5 w-3.5" />} loading={stopRun.isPending} onClick={() => stopRun.mutate()}>Stop</Button>
-            <Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Scheduler</Link>
+            {can("MANAGE_GLOBAL_SETTINGS") && <Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Scheduler</Link>}
           </span>}>
           {!auto ? <Skeleton className="h-32" /> : (
             <div className="space-y-1.5">
               <div className="divide-y divide-ink-100">
                 <Row label="Status" value={auto.enabled ? <Badge tone="green">ON</Badge> : <Badge>OFF</Badge>} />
-                <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
-                <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
+                {can("MANAGE_GLOBAL_SETTINGS") && <>
+                  <Row label="Schedule" value={SCHEDULE_LABELS[auto.schedule] ?? humanize(auto.schedule)} />
+                  <Row label="Credits used today" value={`${formatNumber(auto.credits_used_today)} of ${settings.data ? formatNumber(settings.data.daily_credit_budget) : "…"}`} />
+                </>}
                 <Row label="Job in progress" value={auto.job_in_progress ? `${formatNumber(auto.job_in_progress.processed_so_far)} processed` : auto.queued ? "Queued, starting…" : "None"} />
               </div>
               {auto.job_in_progress?.note && <p className="text-xs text-warning-700">{auto.job_in_progress.note}</p>}
@@ -937,6 +988,8 @@ export default function Overview() {
 
       </div>
 
-    </>
+      {/* WhatsApp button (bottom right): opens a panel with every lead and chat */}
+      {can("ACCESS_WHATSAPP") && <WhatsAppLauncher />}
+    </div>
   );
 }

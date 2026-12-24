@@ -18,6 +18,8 @@ const SHEET_NAMES = Object.freeze({
   INDEX: 'Processed Index',
   CUSTOM_STATUSES: 'User Lead Statuses',
   SAVED_FILTERS: 'Saved Filters',
+  USERS: 'Users',
+  FOLLOW_UPS: 'Follow-up Activity',
   SOCIAL_PROFILES: 'Social_Media_Profiles',
   SOCIAL_TASKS: 'Social_Discovery_Tasks',
   // WhatsApp storage (WhatsApp.js): listed so the unused-tab cleanup never deletes them.
@@ -79,7 +81,8 @@ const CONFIG = Object.freeze({
     SEARCH_RADIUS_METERS: 'SEARCH_RADIUS_METERS',
     LEAD_SCORING_RULES: 'LEAD_SCORING_RULES', // optional JSON override, see LeadScoring.js
     USER_AGENT: 'USER_AGENT',
-    ALLOWED_EMAILS: 'ALLOWED_EMAILS',     // set in a later phase
+    ALLOWED_EMAILS: 'ALLOWED_EMAILS',     // legacy allowlist: these accounts become USER (never ADMIN) on first sign-in
+    ADMIN_EMAILS: 'ADMIN_EMAILS',         // initial administrators (comma-separated); see Users.js
     GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID', // set in a later phase
     OVERTURE_PROJECT_ID: 'OVERTURE_PROJECT_ID',             // Google Cloud project for BigQuery (Overture.js)
     OVERTURE_ENABLED: 'OVERTURE_ENABLED',
@@ -119,6 +122,10 @@ const CONFIG = Object.freeze({
         // Added with follow-up reminders (appended). Dates without a time are yyyy-MM-dd text.
         'remarks', 'follow_up_date', 'alert_enabled', 'alert_email',
         'reminder_sent_for', 'reminder_sent_at', 'reminder_status', 'notification_status',
+        // Added with user roles (appended): who the lead belongs to. Blank = not assigned yet (administrators only).
+        'owner_email',
+        // Added with team activity (appended): who started the search that found this business. Never changed afterwards.
+        'discovered_by_user_id', 'discovered_by_name', 'discovered_by_email', 'discovery_execution_id', 'discovery_config_id',
       ],
       dateColumns: ['discovered_at', 'last_updated', 'last_verified', 'reminder_sent_at'],
       numberColumns: [],
@@ -137,6 +144,9 @@ const CONFIG = Object.freeze({
         'find_contact_url', 'social_links',
         // Added with the category list:
         'main_category', 'subcategory', 'search_location', 'latitude', 'longitude', 'last_verified',
+        'owner_email',
+        // Added with team activity (appended): who started the search that found this business. Never changed afterwards.
+        'discovered_by_user_id', 'discovered_by_name', 'discovered_by_email', 'discovery_execution_id', 'discovery_config_id',
       ],
       dateColumns: ['discovered_at', 'last_updated', 'last_verified'],
       numberColumns: [],
@@ -150,6 +160,7 @@ const CONFIG = Object.freeze({
         'country', 'search_keywords', 'max_results', 'enabled', 'last_executed', 'next_execution',
         // Added with the category list (names from Categories.js, comma-separated):
         'main_categories', 'subcategories', 'radius_meters',
+        'owner_email',
       ],
       dateColumns: ['last_executed', 'next_execution'],
       numberColumns: ['max_results', 'radius_meters'],
@@ -162,6 +173,7 @@ const CONFIG = Object.freeze({
         'review_required', 'new_leads_inserted', 'duplicates_skipped', 'failed_records',
         'execution_status', 'config_id', 'error_message',
         'category_breakdown', // added with the category list: results per subcategory and source
+        'owner_email',        // added with user roles: the owner of the search that made this run
       ],
       dateColumns: ['execution_start', 'execution_end'],
       numberColumns: [
@@ -187,6 +199,28 @@ const CONFIG = Object.freeze({
       dateColumns: ['created_at'],
       numberColumns: [],
       listColumns: {},
+    },
+    // Dashboard accounts and their roles (Users.js). Permissions: comma-separated names; ADMIN implies all.
+    [SHEET_NAMES.USERS]: {
+      columns: ['user_id', 'full_name', 'email', 'role', 'account_status', 'permissions', 'created_at', 'updated_at', 'last_login', 'google_sub'],
+      dateColumns: ['created_at', 'updated_at', 'last_login'],
+      numberColumns: [],
+      listColumns: { role: ['ADMIN', 'USER'], account_status: ['ACTIVE', 'INACTIVE'] },
+    },
+    // One row per follow-up (FollowUpLog in TeamActivity.js): kept after it is completed, cancelled or moved, so the history stays.
+    [SHEET_NAMES.FOLLOW_UPS]: {
+      columns: [
+        'follow_up_id', 'lead_id', 'business_name', 'category', 'phone', 'search_location',
+        'discovered_by_user_id', 'discovered_by_name', 'discovered_by_email',
+        'created_by_user_id', 'created_by_name', 'created_by_email',
+        'assigned_to_user_id', 'assigned_to_name', 'assigned_to_email',
+        'follow_up_date', 'follow_up_time', 'remark', 'state',
+        'created_at', 'updated_at', 'completed_at', 'completed_by_user_id', 'completed_by_name', 'completed_by_email',
+        'rescheduled_at', 'previous_follow_up_date', 'reschedule_count', 'cancelled_at',
+      ],
+      dateColumns: ['created_at', 'updated_at', 'completed_at', 'rescheduled_at', 'cancelled_at'],
+      numberColumns: ['reschedule_count'],
+      listColumns: { state: ['OPEN', 'COMPLETED', 'CANCELLED'] },
     },
     // Per-user New Search filters (SavedFilters.js). filter_json holds the form values.
     [SHEET_NAMES.SAVED_FILTERS]: {
@@ -449,6 +483,7 @@ const ConfigurationManager = {
       lastExecuted: Util.date(row.last_executed),
       nextExecution: Util.date(row.next_execution),
       radiusMeters: Math.max(Util.int(row.radius_meters, 0), 0),
+      ownerEmail: Util.str(row.owner_email).toLowerCase(),
     };
     // Category list (main_categories / subcategories columns). Empty: the
     // free-text business_category is searched, as before.

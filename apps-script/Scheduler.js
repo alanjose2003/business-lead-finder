@@ -329,12 +329,12 @@ const Runner = {
             Runner.tally_(job, 3, 1);
           } else if (v.status === S.NONE) {
             b.lead_priority = LeadScoring.score(b);
-            out.leads.push(Runner.leadRow_(b, v, now, config));
+            out.leads.push(Runner.leadRow_(b, v, now, config, job));
             job.counters.no_website_found++;
             job.counters.new_leads_inserted++;
             Runner.tally_(job, 1, 1);
           } else {
-            out.reviews.push(Runner.reviewRow_(b, v, now, config));
+            out.reviews.push(Runner.reviewRow_(b, v, now, config, job));
             job.counters.review_required++;
             Runner.tally_(job, 2, 1);
           }
@@ -350,6 +350,7 @@ const Runner = {
 
       // 3. Write this batch, then save progress (in that order: a crash in
       //    between only causes re-checks, which the duplicate check absorbs)
+      Users.ensureOwnerColumns_();
       SheetsManager.appendObjects(CONFIG.SHEETS.LEADS, out.leads);
       SheetsManager.appendObjects(CONFIG.SHEETS.REVIEW, out.reviews);
       SheetsManager.appendObjects(CONFIG.SHEETS.INDEX, out.index);
@@ -605,25 +606,25 @@ const Runner = {
     };
   },
 
-  leadRow_(b, v, now, config) {
-    return Object.assign(Runner.categoryFields_(b, config, now), {
+  leadRow_(b, v, now, config, job) {
+    return Object.assign(Runner.categoryFields_(b, config, now), TeamActivity.attribution_(config, job), {
       business_id: b.business_id, business_name: b.business_name, category: b.category,
       phone: b.phone, email: b.email, address: b.address, city: b.city, district: b.district,
       state: b.state, country: b.country, website_url: v.website_url, website_status: v.status,
       lead_priority: b.lead_priority, source: b.source, source_url: b.source_url,
-      discovered_at: now, last_updated: now, lead_status: 'NEW',
+      discovered_at: now, last_updated: now, lead_status: 'NEW', owner_email: config ? Util.str(config.ownerEmail) : '',
       find_contact_url: b.find_contact_url, verification_notes: Runner.notes_(b, v),
       social_links: (v.social_links || []).join(' '),
     });
   },
 
-  reviewRow_(b, v, now, config) {
-    return Object.assign(Runner.categoryFields_(b, config, now), {
+  reviewRow_(b, v, now, config, job) {
+    return Object.assign(Runner.categoryFields_(b, config, now), TeamActivity.attribution_(config, job), {
       business_id: b.business_id, business_name: b.business_name, category: b.category,
       phone: b.phone, email: b.email, address: b.address, city: b.city, district: b.district,
       state: b.state, country: b.country, website_url: v.website_url || b.website_url,
       website_status: v.status, verification_notes: Runner.notes_(b, v), source: b.source, source_url: b.source_url,
-      discovered_at: now, last_updated: now, review_status: 'PENDING',
+      discovered_at: now, last_updated: now, review_status: 'PENDING', owner_email: config ? Util.str(config.ownerEmail) : '',
       find_contact_url: b.find_contact_url, social_links: (v.social_links || []).join(' '),
     });
   },

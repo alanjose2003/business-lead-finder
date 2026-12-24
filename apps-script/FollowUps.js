@@ -68,7 +68,7 @@ function sendTestFollowUpEmail() {
  */
 function diagnoseFollowUps() {
   const today = FollowUps.today_();
-  const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
+  const allowed = Users.allowedEmails();
   const triggers = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === FOLLOW_UP_HANDLER; }).length;
   Logger.log('Today: ' + today + ' | hourly trigger installed: ' + (triggers ? 'yes' : 'NO (run setupFollowUpReminders)') +
     ' | emails left today: ' + MailApp.getRemainingDailyQuota() + ' | allowed users: ' + allowed.length);
@@ -285,7 +285,9 @@ const FollowUps = {
       if (Util.str(row.alert_email).toLowerCase() !== Util.str(email).toLowerCase()) {
         throw apiError_('FORBIDDEN', 'This reminder belongs to another user.');
       }
-      SheetsManager.updateRow(CONFIG.SHEETS.LEADS, row._row, { notification_status: status === 'DONE' ? 'DONE|' + FollowUps.today_() : status });
+      const mark = status === 'DONE' ? 'DONE|' + FollowUps.today_() : status;
+      SheetsManager.updateRow(CONFIG.SHEETS.LEADS, row._row, { notification_status: mark });
+      if (status === 'DONE') FollowUpLog.sync_(row, Object.assign({}, row, { notification_status: mark }), email);
       return FollowUps.listDue(email);
     });
   },
@@ -305,7 +307,7 @@ const FollowUps = {
       SheetsManager.addMissingColumns(name);
 
       const today = FollowUps.today_();
-      const allowed = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS);
+      const allowed = Users.allowedEmails();
       const rows = SheetsManager.readObjects(name);
       result.checked = rows.length;
       const prefsFor = {};
@@ -417,7 +419,7 @@ const FollowUps = {
       const to = Util.str(r.alert_email).toLowerCase();
       const prefs = to ? FollowUps.prefs_(to) : null;
       if (!prefs || !prefs.enabled || !prefs.email) return;
-      FollowUps.deliver_(r, date, to, Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS), { sent: 0, failed: 0, skipped: 0 });
+      FollowUps.deliver_(r, date, to, Users.allowedEmails(), { sent: 0, failed: 0, skipped: 0 });
     } catch (err) {
       console.error('Immediate reminder not sent: ' + err.message);
     }

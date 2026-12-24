@@ -131,6 +131,8 @@ const SavedFilters = {
       website: pick(f.website, ['with', 'without']),
       group: pick(f.group, ['qualified', 'review', 'website']),
     };
+    const by = text(f.discovered_by, 120).toLowerCase();
+    if (by) out.discovered_by = by; // optional, so older saved filters stay as they were
     const discovery = SavedFilters.cleanDiscovery_(f.discovery);
     if (discovery) out.discovery = discovery;
     return out;

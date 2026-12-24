@@ -1,19 +1,29 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { CalendarClock, Globe, History, LayoutDashboard, LogOut, Menu } from "lucide-react";
+import { CalendarClock, Globe, History, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import logo from "../assets/creztio-logo.jpg";
 import { useAuth } from "../lib/auth";
+import { ROLE_LABEL, type Permission } from "../lib/roles";
 import { Drawer, focusRing } from "./ui";
 import FollowUpBell from "./FollowUpBell";
 
-const NAV = [
-  { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/executions", label: "Execution History", icon: History },
-  { to: "/settings", label: "Scheduler", icon: CalendarClock },
-  // In the website this page explains and links the desktop app; in the desktop app it is the browser
-  { to: "/browser", label: "Browser", icon: Globe },
-];
+type NavItem = { to: string; label: string; icon: typeof History; /** shown when the account has this permission (none = everyone) */ needs?: Permission };
+
+/** The links this account may use. The server refuses the data of the others too; this only keeps the bar honest. */
+function useNav(): NavItem[] {
+  const { can, isAdmin } = useAuth();
+  const items: NavItem[] = [
+    { to: "/", label: "Overview", icon: LayoutDashboard, needs: "VIEW_OVERVIEW" },
+    { to: "/executions", label: "Execution History", icon: History, needs: "VIEW_EXECUTION_HISTORY" },
+    // Administrators: schedule and system limits. Everyone else: their own notification settings.
+    { to: "/settings", label: can("MANAGE_GLOBAL_SETTINGS") ? "Scheduler" : "Settings", icon: can("MANAGE_GLOBAL_SETTINGS") ? CalendarClock : SettingsIcon },
+    // In the website this page explains and links the desktop app; in the desktop app it is the browser
+    { to: "/browser", label: "Browser", icon: Globe },
+    { to: "/users", label: "User Management", icon: UsersIcon, needs: "MANAGE_USERS" },
+  ];
+  return items.filter(i => (i.needs ? can(i.needs) : true) && (i.to !== "/users" || isAdmin));
+}
 
 /** Company logo (white on black: blends into the dark header) and the product name. */
 function Brand() {
@@ -36,6 +46,7 @@ const boxOf = (el: HTMLElement): Box => ({ left: el.offsetLeft, width: el.offset
  * Active: a gold underline under the current page; it stays put while other links are hovered.
  */
 function TopNav() {
+  const NAV = useNav();
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
   const [active, setActive] = useState<Box | null>(null);
@@ -52,7 +63,7 @@ function TopNav() {
     window.addEventListener("resize", update);
     void document.fonts?.ready.then(update); // link widths change once Inter has loaded
     return () => window.removeEventListener("resize", update);
-  }, [pathname]);
+  }, [pathname, NAV.length]);
 
   const point = (el: HTMLElement) => {
     setGlide(visible);
@@ -112,6 +123,7 @@ function TopNav() {
 
 /** Mobile and tablet menu: a list with a gold marker on the selected page and touch feedback. */
 function MobileNav({ onNavigate }: { onNavigate: () => void }) {
+  const NAV = useNav();
   return (
     <nav aria-label="Main" className="space-y-0.5 p-3">
       {NAV.map(({ to, label, icon: Icon }) => (
@@ -150,6 +162,19 @@ export function Attribution({ dark = false }: { dark?: boolean }) {
   );
 }
 
+/** Small label next to the profile: gold for administrators, plain for users. Same theme for both. */
+function RoleTag({ role, light = false, className }: { role: "ADMIN" | "USER"; light?: boolean; className?: string }) {
+  const admin = role === "ADMIN";
+  return (
+    <span className={clsx(
+      "items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide",
+      admin ? (light ? "bg-gold-200/60 text-gold-600 ring-1 ring-gold-400/60" : "bg-gold-500/15 text-gold-200 ring-1 ring-gold-400/40")
+        : (light ? "bg-ink-100 text-ink-600 ring-1 ring-ink-200" : "bg-white/10 text-white/70 ring-1 ring-white/15"),
+      light && "inline-flex", className,
+    )}>{ROLE_LABEL[role]}</span>
+  );
+}
+
 function UserMenu() {
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -167,6 +192,7 @@ function UserMenu() {
           ? <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-7 w-7 rounded-full ring-1 ring-gold-400/50" />
           : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-gold-200 ring-1 ring-gold-400/40">{initial}</span>}
         <span className="hidden max-w-40 truncate text-[13px] font-medium text-white/85 sm:block">{user.name || user.email}</span>
+        <RoleTag role={user.role} className="hidden sm:inline-flex" />
       </button>
       {open && (
         <>
@@ -175,6 +201,7 @@ function UserMenu() {
             <div className="border-b border-ink-100 px-3 py-2">
               <div className="truncate text-sm font-medium text-ink-800">{user.name}</div>
               <div className="truncate text-xs text-ink-500">{user.email}</div>
+              <RoleTag role={user.role} light className="mt-1.5" />
             </div>
             <button
               role="menuitem"

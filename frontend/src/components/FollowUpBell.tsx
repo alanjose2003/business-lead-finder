@@ -4,8 +4,10 @@ import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Bell, ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatDay } from "../lib/format";
 import type { FollowUpItem, FollowUpList } from "../lib/types";
+import type { AdminFollowAlerts } from "../lib/team";
 import { Badge, Button, focusRing, showError } from "./ui";
 import { prefetchLead } from "../lib/queries";
 
@@ -22,12 +24,23 @@ export default function FollowUpBell() {
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { can, isAdmin } = useAuth();
 
   const q = useQuery({
     queryKey: ["follow-ups"],
     queryFn: () => api<FollowUpList>("listFollowUps"),
+    enabled: can("VIEW_LEADS"),
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
+  });
+
+  // Administrators also see what the team has missed or has due today (worked out live by the server, so nothing repeats).
+  const team = useQuery({
+    queryKey: ["admin-follow-alerts"],
+    queryFn: () => api<AdminFollowAlerts>("getAdminFollowUpAlerts", {}),
+    enabled: isAdmin,
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
   });
 
   const mark = useMutation({
@@ -52,7 +65,8 @@ export default function FollowUpBell() {
     ...(q.data?.done ?? []).map((i) => ({ i, done: true })),
   ].sort((a, b) => (a.i.follow_up_date < b.i.follow_up_date ? 1 : a.i.follow_up_date > b.i.follow_up_date ? -1 : 0));
   const days = Array.from(new Set(all.map((e) => e.i.follow_up_date)));
-  const unread = all.filter((e) => !e.done && !e.i.read).length;
+  const teamMissed = team.data?.missed_count ?? 0;
+  const unread = all.filter((e) => !e.done && !e.i.read).length + teamMissed;
 
   function view(item: FollowUpItem) {
     setOpen(false);
@@ -92,6 +106,23 @@ export default function FollowUpBell() {
           </div>
 
           <div className="h-80 overflow-y-auto">
+            {isAdmin && team.data && (teamMissed > 0 || team.data.due_today_count > 0) && (
+              <section className="border-b border-ink-100 bg-danger-50/40 px-4 py-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-500">Team follow-ups</h3>
+                <ul className="mt-1 space-y-1">
+                  {team.data.missed.slice(0, 5).map((m) => (
+                    <li key={m.follow_up_id} className="flex items-start justify-between gap-2 text-xs">
+                      <span className="min-w-0 truncate"><b className="font-medium text-ink-800">{m.assigned_to_name}</b> missed {m.business_name || m.lead_id}</span>
+                      <Badge tone="red">{m.days_overdue} day{m.days_overdue === 1 ? "" : "s"}</Badge>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[11px] text-ink-600">
+                  {teamMissed} missed · {team.data.due_today_count} due today ·{" "}
+                  <Link to="/" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Open Overview</Link>
+                </p>
+              </section>
+            )}
             {q.isPending ? (
               <p className="px-4 py-6 text-center text-xs text-ink-500">Loading reminders…</p>
             ) : q.isError ? (

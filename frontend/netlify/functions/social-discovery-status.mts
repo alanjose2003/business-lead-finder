@@ -1,13 +1,41 @@
 /**
  * GET/POST /api/social-discovery/*:
- * Authenticates the dashboard user via Google ID token + ALLOWED_EMAILS.
+ * Only administrators may call it: the Apps Script backend is asked whether this Google ID token may run social discovery
+ * (permission MANAGE_GLOBAL_SETTINGS in the Users sheet), so roles are decided in one place.
  * If SOCIAL_WORKER_URL + WORKER_API_SECRET are configured, forwards to the external Playwright worker.
  * Otherwise, runs built-in serverless discovery directly in Netlify so live discovery works even when no external worker is running.
  */
 import type { Config } from "@netlify/functions";
 import { discoverServerless, type BusinessInput, type DiscoveredProfile } from "../lib/social-serverless.mts";
 import { BrowserlessSession, discoverHybrid, redact } from "../lib/social-browserless.mts";
-import { fail, ok, requireUser } from "../lib/whatsapp.mts";
+import { fail, ok } from "../lib/whatsapp.mts";
+
+const DEFAULT_APPS_SCRIPT_URL =
+    "https://script.google.com/macros/s/AKfycbx1iVRTGQLLC-4uKsjKPDEvyoG55EIYmP4iBtdGDpohvJ5_cOLNXp39657ZSxrp3ddgkg/exec";
+
+/** Lets the request through only when the Apps Script backend accepts this sign-in for an administrator-only action. */
+async function requireAdmin(req: Request): Promise<Response | null> {
+    const header = req.headers.get("authorization") || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!token || token.length > 4096) return fail(401, "UNAUTHENTICATED", "Please sign in.");
+    const base = (Netlify.env.get("APPS_SCRIPT_URL") || Netlify.env.get("VITE_API_URL") || DEFAULT_APPS_SCRIPT_URL).trim();
+    let body: { ok?: boolean; error?: { code?: string } };
+    try {
+        const res = await fetch(base, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "getSocialOverview", idToken: token, params: {} }),
+            redirect: "follow",
+        });
+        body = await res.json();
+    } catch {
+        return fail(502, "BAD_GATEWAY", "Could not check your access. Try again.");
+    }
+    if (body.ok) return null;
+    const code = body.error?.code ?? "FORBIDDEN";
+    if (code === "UNAUTHENTICATED") return fail(401, "UNAUTHENTICATED", "Your session expired. Please sign in again.");
+    return fail(403, "FORBIDDEN", "Social discovery is available to administrators only.");
+}
 
 const nowIso = () => new Date().toISOString().replace("T", " ").slice(0, 19);
 
@@ -120,8 +148,8 @@ export default async (req: Request) => {
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
 
-    const user = await requireUser(req);
-    if (user instanceof Response) return user;
+    const denied = await requireAdmin(req);
+    if (denied) return denied;
 
     const incoming = new URL(req.url);
     const pathSuffix = incoming.pathname.replace(/^\/api\/social-discovery\/?/, "");

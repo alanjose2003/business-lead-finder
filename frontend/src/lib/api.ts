@@ -9,9 +9,10 @@ export class ApiError extends Error {
 }
 
 const TOKEN_KEY = "blf_id_token";
-let onUnauthenticated: (() => void) | null = null;
+let onUnauthenticated: ((code?: string) => void) | null = null;
 
-export function setUnauthenticatedHandler(fn: () => void) { onUnauthenticated = fn; }
+/** Called when the server no longer accepts the sign-in. The code tells why (UNAUTHENTICATED, ACCOUNT_INACTIVE, NOT_APPROVED). */
+export function setUnauthenticatedHandler(fn: (code?: string) => void) { onUnauthenticated = fn; }
 
 export function saveToken(token: string) { sessionStorage.setItem(TOKEN_KEY, token); }
 export function clearToken() { sessionStorage.removeItem(TOKEN_KEY); }
@@ -55,7 +56,8 @@ export async function api<T = unknown>(action: string, params: Record<string, un
   try { body = await res.json(); } catch { throw new ApiError("BAD_RESPONSE", "The server sent an unexpected response."); }
   if (!body.ok) {
     const code = body.error?.code ?? "SERVER_ERROR";
-    if (code === "UNAUTHENTICATED") { clearToken(); onUnauthenticated?.(); }
+    // An account that was switched off, or never approved, is signed out like an expired sign-in.
+    if (code === "UNAUTHENTICATED" || code === "ACCOUNT_INACTIVE" || code === "NOT_APPROVED") { clearToken(); onUnauthenticated?.(code); }
     throw new ApiError(code, body.error?.message ?? "Something went wrong.");
   }
   return body.data as T;

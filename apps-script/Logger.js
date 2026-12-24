@@ -17,11 +17,13 @@ const COUNTER_FIELDS = [
 
 const ExecutionLogger = {
   start(job, config) {
+    Users.ensureOwnerColumns_(); // 'owner_email' columns (user roles)
     SheetsManager.appendObjects(CONFIG.SHEETS.LOGS, [ExecutionLogger.fields_(job, config, CONFIG.EXECUTION_STATUS.RUNNING)]);
   },
 
   /** Updates the job's row. Re-creates it if someone deleted it. */
   update(job, config, status) {
+    Users.ensureOwnerColumns_(); // a run that started before the owner columns existed
     const fields = ExecutionLogger.fields_(job, config, status);
     const found = SheetsManager.updateRowByKey(CONFIG.SHEETS.LOGS, 'execution_id', job.executionId, fields);
     if (!found) SheetsManager.appendObjects(CONFIG.SHEETS.LOGS, [fields]);
@@ -43,6 +45,7 @@ const ExecutionLogger = {
   fields_(job, config, status) {
     const fields = {
       execution_id: job.executionId,
+      owner_email: config ? Util.str(config.ownerEmail) : '',
       execution_start: new Date(job.startedAt),
       execution_end: job.endedAt ? new Date(job.endedAt) : '',
       category: config ? config.category : '',

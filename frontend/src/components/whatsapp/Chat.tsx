@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { ApiError, api, getValidToken } from "../../lib/api";
 import { useDebounced } from "../../lib/hooks";
+import { useAuth } from "../../lib/auth";
 import { splitPhones } from "../../lib/format";
 import type { Lead, Paged } from "../../lib/types";
 import {
@@ -53,7 +54,7 @@ type Selection = { kind: "chat"; key: string } | { kind: "lead"; lead: Lead } | 
  * The WhatsApp inbox: list (chats or leads) + chat. `compact` (the floating panel)
  * shows one of the two at a time; the full page shows both side by side on desktop.
  */
-export function Inbox({ compact = false, startLead }: { compact?: boolean; startLead?: Lead | null }) {
+export function Inbox({ compact = false, startLead, defaultTab = "chats" }: { compact?: boolean; startLead?: Lead | null; defaultTab?: "chats" | "leads" }) {
   const setup = useWaSetup();
   const conversations = useConversations(Boolean(setup.data?.configured));
   const [selected, setSelected] = useState<Selection>(null);
@@ -68,7 +69,7 @@ export function Inbox({ compact = false, startLead }: { compact?: boolean; start
     setSelected(mine ? { kind: "chat", key: mine.key } : { kind: "lead", lead: startLead });
     setStarted(startLead.business_id);
   }, [startLead, conversations.data, started]);
-  const [tab, setTab] = useState<"chats" | "leads">("chats");
+  const [tab, setTab] = useState<"chats" | "leads">(defaultTab);
   const [newChat, setNewChat] = useState(false);
 
   if (setup.isLoading) return <div className="space-y-3 p-4">{[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>;
@@ -165,7 +166,8 @@ function OwnWhatsAppMessage({ lead, waId }: { lead: Lead; waId: string }) {
  */
 export function LeadWhatsAppButton({ lead, className }: { lead: Lead; className?: string }) {
   const [open, setOpen] = useState(false);
-  if (!leadWaIds(lead).length) return null;
+  const { can } = useAuth();
+  if (!can("ACCESS_WHATSAPP") || !leadWaIds(lead).length) return null;
   return (
     // The button sits inside a clickable table row: keep its click from opening the lead as well.
     <span className={className} onClick={e => e.stopPropagation()}>

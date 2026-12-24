@@ -1,5 +1,5 @@
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +8,8 @@ import {
   ArrowDown, ArrowUp, ArrowUpDown, Download, ExternalLink,
   MapPin, Phone, Plus, Search, Tags, Trash2, X,
 } from "lucide-react";
+import { LeadWhatsAppButton } from "../components/whatsapp/Chat";
+import { SocialLinkIcon } from "../components/SocialIcons";
 import { api } from "../lib/api";
 import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
 import {
@@ -21,6 +23,7 @@ import {
 } from "../lib/queries";
 
 import { useBusinessSocialProfiles } from "../lib/social";
+import { useAuth } from "../lib/auth";
 import {
   Button, ButtonLink, Card, Dialog, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
@@ -37,7 +40,7 @@ type LeadsProps = {
   /** Starting filter values (the user can still change them). */
   initial?: Partial<Pick<OverviewFilters, "main_category" | "subcategory" | "city" | "status" | "priority">>;
   /** Fixed extra filters from the Overview (not shown as inputs here). */
-  scope?: Pick<ListParams, "website">;
+  scope?: Pick<ListParams, "website" | "discovered_by">;
 };
 
 export default function Leads({ embedded = false, initial, scope }: LeadsProps = {}) {
@@ -70,8 +73,15 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       .catch(showError);
     return () => { cancelled = true; };
   }, [leadParam]);
+  const savedInPanel = useRef(false);
   const closeLead = () => {
     setSelected(null);
+    // Saving left the lists alone so the panel stayed put: refresh them now that it is closed (only if something was saved).
+    if (savedInPanel.current) {
+      savedInPanel.current = false;
+      void queryClient.invalidateQueries({ queryKey: ["leads"] });
+      void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    }
     if (leadParam) {
       searchParams.delete("lead");
       setSearchParams(searchParams, { replace: true });
@@ -208,6 +218,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
 
   // Leads ticked for deletion (id -> name, so the confirmation can name them), across pages.
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const { can, isAdmin } = useAuth();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const pickedIds = Object.keys(picked);
   const pageLeads = q.data?.items ?? [];
@@ -239,6 +250,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   });
 
   const onSaved = (lead: Lead) => {
+    savedInPanel.current = true;
     setSelected(lead);
 
     queryClient.setQueryData<Paged<Lead>>(
@@ -254,8 +266,10 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
           : old
     );
 
-    void queryClient.invalidateQueries({ queryKey: ["leads"] });
-    void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    // Mark the lists out of date without reloading them now: a reload behind the open panel made the page jump.
+    void queryClient.invalidateQueries({ queryKey: ["leads"], refetchType: "none" });
+    void queryClient.invalidateQueries({ queryKey: ["overview"], refetchType: "none" });
+    queryClient.setQueryData(["lead", lead.business_id], lead);
   };
 
   const SortHeader = ({
@@ -442,9 +456,11 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             <span className="font-medium text-brand-900">{pickedIds.length} selected</span>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => setPicked({})}>Clear selection</Button>
-              <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>
-                Delete selected
-              </Button>
+              {can("EDIT_LEADS") && (
+                <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>
+                  Delete selected
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -509,6 +525,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                     </th>
 
                     <th className="px-4 py-3 font-medium">Status</th>
+                    {isAdmin && <th className="px-4 py-3 font-medium">Discovered by</th>}
 
                     <th className="px-4 py-3">
                       <SortHeader k="discovered_at">
@@ -537,6 +554,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                       <td className="max-w-64 px-4 py-3 font-medium text-ink-900">
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 truncate">{lead.business_name}</span>
+                          <LeadWhatsAppButton lead={lead} className="shrink-0" />
                         </div>
                       </td>
 
@@ -575,6 +593,13 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                       <td className="px-4 py-3">
                         <StatusBadge value={lead.lead_status} />
                       </td>
+                      {isAdmin && (
+                        <td className="whitespace-nowrap px-4 py-3 text-[13px] text-ink-700">
+                          {lead.discovered_by_name || lead.discovered_by_email
+                            ? <span className="flex items-center gap-2" title={lead.discovered_by_email}><span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-full bg-forest-800 text-[9px] font-semibold text-gold-200">{(lead.discovered_by_name || lead.discovered_by_email || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>{lead.discovered_by_name || lead.discovered_by_email}</span>
+                            : <span className="text-ink-400">Unattributed</span>}
+                        </td>
+                      )}
 
                       <td className="whitespace-nowrap px-4 py-3 text-ink-500">
                         {formatDate(lead.discovered_at)}
@@ -622,6 +647,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                       <StatusBadge value={lead.lead_status} />
                     </div>
                   </button>
+                  <LeadWhatsAppButton lead={lead} className="flex shrink-0 items-start pr-3 pt-3" />
                 </li>
               ))}
             </ul>
@@ -717,6 +743,7 @@ function LeadDrawer({
   onClose: () => void;
   onSaved: (lead: Lead) => void;
 }) {
+  const { isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -734,6 +761,9 @@ function LeadDrawer({
     setFollowUp(lead.follow_up_date ?? "");
   }, [lead]);
 
+  // A link typed in the Social links field is saved together with everything else by Save changes (or alone with Add).
+  const [socialInput, setSocialInput] = useState("");
+
   const save = useMutation({
     mutationFn: () =>
       api<Lead>("updateLead", {
@@ -741,6 +771,7 @@ function LeadDrawer({
         phone: phone.trim(),
         email: email.trim(),
         lead_status: leadStatus,
+        ...(socialInput.trim() ? { add_social_link: socialInput.trim() } : {}),
         // Only what changed, so an unchanged remark or date costs the server nothing.
         ...(remarks.trim() !== (lead!.remarks ?? "").trim() ? { remarks: remarks.trim() } : {}),
         ...(followUp !== (lead!.follow_up_date ?? "") ? { follow_up_date: followUp } : {}),
@@ -750,6 +781,7 @@ function LeadDrawer({
       toast.success(
         `Saved. Priority is now ${humanize(updated.lead_priority) || "unchanged"}.`
       );
+      setSocialInput("");
       // The bell lists due follow-ups: refresh it after a date change.
       void queryClient.invalidateQueries({ queryKey: ["follow-ups"] });
 
@@ -759,8 +791,7 @@ function LeadDrawer({
     onError: showError,
   });
 
-  // A link found by hand: saved straight away (it does not use the Save changes button).
-  const [socialInput, setSocialInput] = useState("");
+  // Add: saves just the link straight away.
   const addSocial = useMutation({
     mutationFn: () => api<Lead>("updateLead", { business_id: lead!.business_id, add_social_link: socialInput.trim() }),
     onSuccess: (updated) => {
@@ -787,7 +818,8 @@ function LeadDrawer({
     email.trim() !== lead.email ||
     leadStatus !== (lead.lead_status || "NEW") ||
     remarks.trim() !== (lead.remarks ?? "").trim() ||
-    followUp !== savedDate;
+    followUp !== savedDate ||
+    socialInput.trim() !== "";
 
   const findUrl = safeUrl(lead.find_contact_url);
   const osmUrl = safeUrl(lead.source_url);
@@ -816,6 +848,7 @@ function LeadDrawer({
         <div>
           <div className="flex items-center gap-2">
             <span className="truncate">{lead.business_name}</span>
+            <LeadWhatsAppButton lead={lead} className="shrink-0" />
           </div>
 
           <div className="mt-0.5 text-xs font-normal text-ink-500">
@@ -868,7 +901,7 @@ function LeadDrawer({
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="9082937498, 04842345678"
+                    placeholder="Enter phone number"
                   />
                 )}
               </Field>
@@ -921,6 +954,41 @@ function LeadDrawer({
                   {lead.email}
                 </a>
               )}
+            </Detail>
+
+            <Detail label="Social links">
+              {socials.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {socials.map((u) => <SocialLinkIcon key={u} url={u} />)}
+                </div>
+              )}
+              <div className={socials.length > 0 ? "mt-3 space-y-2" : "space-y-2"}>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {[["Instagram", "instagram.com"], ["Facebook", "facebook.com"]].map(([name, site]) => (
+                    <a
+                      key={site}
+                      href={`https://www.google.com/search?q=${encodeURIComponent(`"${lead.business_name}" ${lead.city} ${name}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-control border border-ink-200 px-2 py-1 font-medium text-brand-600 hover:bg-ink-50"
+                    >
+                      Search {name}
+                    </a>
+                  ))}
+                </div>
+                {/* Not a second <form>: it sits inside the lead form, and a form inside a form can submit the whole page. */}
+                <div className="flex gap-2">
+                  <input
+                    value={socialInput}
+                    onChange={(e) => setSocialInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (socialInput.trim() && !addSocial.isPending) addSocial.mutate(); } }}
+                    placeholder="Paste the Instagram or Facebook link"
+                    aria-label="Instagram or Facebook link"
+                    className="min-w-0 flex-1 rounded-control border border-ink-200 px-2 py-1 text-xs"
+                  />
+                  <Button type="button" variant="outline" disabled={!socialInput.trim()} loading={addSocial.isPending} onClick={() => addSocial.mutate()}>Add</Button>
+                </div>
+              </div>
             </Detail>
 
           </dl>
@@ -1048,48 +1116,6 @@ function LeadDrawer({
               {lead.last_verified ? formatDate(lead.last_verified) : ""}
             </Detail>
 
-            <Detail label="Social links">
-              {socials.length > 0 && (
-                <ul className="space-y-1">
-                  {socials.map((u) => (
-                    <li key={u}>
-                      <ExtLink href={u} className="break-all">
-                        {u}
-                      </ExtLink>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className={socials.length > 0 ? "mt-3 space-y-2" : "space-y-2"}>
-                <div className="flex flex-wrap gap-2 text-xs">
-                  {[["Instagram", "instagram.com"], ["Facebook", "facebook.com"]].map(([name, site]) => (
-                    <a
-                      key={site}
-                      href={`https://www.google.com/search?q=${encodeURIComponent(`"${lead.business_name}" ${lead.city} site:${site}`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-control border border-ink-200 px-2 py-1 font-medium text-brand-600 hover:bg-ink-50"
-                    >
-                      Search {name}
-                    </a>
-                  ))}
-                </div>
-                <form
-                  className="flex gap-2"
-                  onSubmit={(e) => { e.preventDefault(); if (socialInput.trim()) addSocial.mutate(); }}
-                >
-                  <input
-                    value={socialInput}
-                    onChange={(e) => setSocialInput(e.target.value)}
-                    placeholder="Paste the Instagram or Facebook link"
-                    aria-label="Instagram or Facebook link"
-                    className="min-w-0 flex-1 rounded-control border border-ink-200 px-2 py-1 text-xs"
-                  />
-                  <Button type="submit" variant="outline" disabled={!socialInput.trim()} loading={addSocial.isPending}>Add</Button>
-                </form>
-              </div>
-            </Detail>
-
             <Detail label="Verification notes">
               <span className="whitespace-pre-wrap text-ink-600">
                 {lead.verification_notes}
@@ -1098,6 +1124,7 @@ function LeadDrawer({
 
             <Detail label="Discovery source">{lead.source}</Detail>
             <Detail label="Discovered">{formatDate(lead.discovered_at)}</Detail>
+            {isAdmin && <Detail label="Discovered by">{lead.discovered_by_name ? `${lead.discovered_by_name} (${lead.discovered_by_email})` : "Unattributed (found before tracking began)"}</Detail>}
             <Detail label="Last updated">{formatDate(lead.last_updated)}</Detail>
 
             <Detail label="ID">

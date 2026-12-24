@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import type { ExecutionLog } from "../lib/types";
 import { formatDate, formatNumber } from "../lib/format";
 import { Button, ConfirmDialog, EmptyState, ErrorState, ExecutionBadge, PageHeader, TableSkeleton, showError } from "../components/ui";
@@ -17,6 +18,7 @@ const NUMBER_COLUMNS: [keyof ExecutionLog, string][] = [
 ];
 
 export default function Executions() {
+  const { can } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
@@ -47,14 +49,16 @@ export default function Executions() {
         description="Every automatic or manual run, newest first. Click a run to see its details."
         actions={<>
           <Button onClick={() => q.refetch()} loading={q.isFetching} icon={<RefreshCw className="h-4 w-4" />}>Refresh</Button>
-          <Button
-            onClick={() => setConfirming(true)}
-            disabled={!hasRows || clear.isPending}
-            icon={<Trash2 className="h-4 w-4" />}
-            variant="danger-outline"
-          >
-            Clear
-          </Button>
+          {can("MANAGE_GLOBAL_SETTINGS") && (
+            <Button
+              onClick={() => setConfirming(true)}
+              disabled={!hasRows || clear.isPending}
+              icon={<Trash2 className="h-4 w-4" />}
+              variant="danger-outline"
+            >
+              Clear
+            </Button>
+          )}
         </>}
       />
       <ConfirmDialog

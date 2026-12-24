@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, FlaskConical, Info, Keyboard, ListChecks, MapPin, Pencil, Plus, RotateCcw, Search, Trash2, Type, X } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import type { CategoryCatalog, CategoryTestResult, PlaceOption, SearchConfig } from "../lib/types";
 import { PLACE_TYPE_LABELS, PlacePicker } from "../components/PlacePicker";
 import { CategoryPicker, EMPTY_CATEGORIES, countSelected } from "../components/CategoryPicker";
@@ -222,6 +223,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
 function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
   initial: FormState; catalog?: CategoryCatalog; catalogLoading: boolean; onClose: () => void; onSaved: (c: SearchConfig[]) => void;
 }) {
+  const { isAdmin } = useAuth();
   const isEdit = Boolean(initial.config_id);
   const [form, setForm] = useState<FormState>(initial);
   const [places, setPlaces] = useState<PlaceOption[]>([]);   // add mode, map: one new row per place
@@ -286,7 +288,8 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
         }
       }
       let queued = "";
-      if (searchNow) queued = (await api<{ queued: boolean; message: string }>("runNow")).message;
+      // A user can only start their own search, so it is named; an administrator runs whatever is due, as before.
+      if (searchNow) queued = (await api<{ queued: boolean; message: string }>("runNow", isAdmin || !saved.length ? {} : { config_id: saved[0].config_id })).message;
       return { saved, queued };
     },
     onSuccess: ({ saved, queued }) => {
