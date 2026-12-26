@@ -75,6 +75,7 @@ export type CategoryTestResult = {
 export type ExecutionStatus = "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED";
 
 export type ExecutionLog = {
+  run_by_name?: string; owner_email?: string;
   execution_id: string; execution_start: string; execution_end: string; category: string;
   location: string; total_discovered: number; total_processed: number; websites_found: number;
   no_website_found: number; review_required: number; new_leads_inserted: number; duplicates_skipped: number;

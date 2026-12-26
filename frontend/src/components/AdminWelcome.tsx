@@ -8,7 +8,7 @@ export default function AdminWelcome() {
   return (
     // key: a different account gets a fresh line (and its entrance), never the previous name
     <span key={user.email} className="anim-page inline-block text-[26px] font-medium leading-tight sm:text-[30px] lg:text-[34px] motion-reduce:[animation:none]">
-      Welcome back{name ? <>, <span className="text-gold-600">{name}</span></> : ""} <span aria-hidden>👋</span>
+      Welcome back{name ? <>, <span className="text-gold-200 [text-shadow:0_1px_2px_rgba(4,25,29,0.35)]">{name}</span></> : ""} <span aria-hidden>👋</span>
     </span>
   );
 }

@@ -694,6 +694,89 @@ const TeamActivity = {
     };
   },
 
+  /**
+   * getDailyLeadGeneration (Overview graph): unique newly discovered leads per business day.
+   * params: start_date, end_date (yyyy-MM-dd, at most 400 days), compare (default true), user (administrators only: an email, "__none__" = Unattributed, '' = everyone).
+   * A person who is not an administrator always gets only the leads attributed to their own account, whatever "user" says.
+   * A lead counts once (by business_id) on the day it was first discovered; edits, status changes and repeat finds never add to it.
+   * Qualified = in Qualified Leads now; reviewRequired = anything still or once in Review Required.
+   */
+  getDailyLeadGeneration(p, email, ctx) {
+    p = p || {};
+    const admin = Boolean(ctx && ctx.isAdmin);
+    const me = Util.str(email).toLowerCase();
+    const start = Util.str(p.start_date), end = Util.str(p.end_date);
+    if (!FollowUps.validDate_(start) || !FollowUps.validDate_(end)) throw apiError_('INVALID_INPUT', 'Choose a valid start and end date.');
+    if (start > end) throw apiError_('INVALID_INPUT', 'The end date cannot be before the start date.');
+    const len = FollowUpLog.daysBetween_(start, end) + 1;
+    if (len > 400) throw apiError_('INVALID_INPUT', 'Choose a range of at most 400 days.');
+    const compare = p.compare !== false && p.compare !== 'false';
+    const scope = admin ? Util.str(p.user).toLowerCase() : me; // never taken from the browser for a non-administrator
+    return TeamActivity.cached_('daily', { start: start, end: end, compare: compare, scope: scope, admin: admin }, function () {
+      const seen = {};
+      const all = TeamActivity.discoveryRows_().filter(function (r) { const k = r.id; if (!k || seen[k]) return false; seen[k] = true; return Boolean(r.day); });
+      const mine = all.filter(function (r) {
+        if (!admin) return r.by_email === me;
+        if (!scope) return true;
+        return scope === TeamActivity.UNATTRIBUTED ? !r.by_email : r.by_email === scope;
+      });
+      const count = function (from, to) {
+        const out = {}; let total = 0;
+        mine.forEach(function (r) {
+          if (r.day < from || r.day > to) return;
+          const d = out[r.day] = out[r.day] || { total: 0, qualified: 0, review: 0 };
+          d.total++; total++;
+          if (r.kind === 'qualified') d.qualified++; else d.review++;
+        });
+        return { by: out, total: total };
+      };
+      const cur = count(start, end);
+      const pEnd = TeamActivity.addDays_(start, -1), pStart = TeamActivity.addDays_(pEnd, -(len - 1));
+      const prev = compare ? count(pStart, pEnd) : null;
+      const series = [];
+      let best = { date: '', count: 0 };
+      for (let i = 0; i < len; i++) {
+        const d = TeamActivity.addDays_(start, i);
+        const c = cur.by[d] || { total: 0, qualified: 0, review: 0 };
+        const pd = compare ? ((prev.by[TeamActivity.addDays_(pStart, i)] || {}).total || 0) : null;
+        series.push({ date: d, total: c.total, qualified: c.qualified, reviewRequired: c.review, previousPeriod: pd, previousDate: compare ? TeamActivity.addDays_(pStart, i) : '' });
+        if (c.total > best.count) best = { date: d, count: c.total };
+      }
+      let growth = null;
+      if (compare) {
+        if (prev.total > 0) growth = { kind: 'percent', value: Math.round((cur.total - prev.total) * 1000 / prev.total) / 10 };
+        else growth = { kind: cur.total > 0 ? 'new' : 'none', value: null };
+      }
+      // Per person per day (for the detail panel). A non-administrator only ever has their own row.
+      const idx = {}; series.forEach(function (s, i) { idx[s.date] = i; });
+      const per = {};
+      mine.forEach(function (r) {
+        if (!(r.day in idx)) return;
+        const e = r.by_email;
+        const row = per[e] = per[e] || { email: e, name: e ? Users.displayName_(e, r.by_name) : 'Unattributed', counts: series.map(function () { return 0; }), total: 0 };
+        row.counts[idx[r.day]]++; row.total++;
+      });
+      const people = Object.keys(per).map(function (e) { return per[e]; }).sort(function (a, b) { return b.total - a.total || (a.name < b.name ? -1 : 1); });
+      const today = FollowUpLog.today_();
+      const inScope = all.filter(function (r) { return r.day >= start && r.day <= end; });
+      const attributed = inScope.filter(function (r) { return r.by_email; }).length;
+      const out = {
+        period: { start_date: start, end_date: end, days: len, timezone: CONFIG.TIMEZONE, previous: compare ? { start_date: pStart, end_date: pEnd, total: prev.total } : null },
+        summary: {
+          total: cur.total, daily_average: Math.round(cur.total * 100 / len) / 100, growth: growth,
+          today: (mine.filter(function (r) { return r.day === today; })).length, best_day: best.count ? best : null,
+        },
+        series: series, people: people,
+        scope: admin ? (scope || 'all') : 'self',
+      };
+      if (admin) {
+        out.attribution_coverage = { attributed: attributed, unattributed: inScope.length - attributed };
+        out.users = TeamActivity.roster_().map(function (u) { return { email: u.email, name: u.name }; });
+      }
+      return out;
+    });
+  },
+
   /* ----- follow-ups (admin) ----- */
 
   /** Everything the admin follow-up views need from one read: records with their lead. */
@@ -820,6 +903,46 @@ const TeamActivity = {
       const due = all.filter(function (f) { return f.status === FOLLOW_STATUS.DUE_TODAY; });
       const slim = function (f) { return { follow_up_id: f.follow_up_id, lead_id: f.lead_id, business_name: f.business_name, assigned_to_name: f.assigned_to_name, follow_up_date: f.follow_up_date, days_overdue: f.days_overdue, status: f.status }; };
       return { missed_count: missed.length, due_today_count: due.length, missed: missed.slice(0, 15).map(slim), due_today: due.slice(0, 15).map(slim) };
+    });
+  },
+
+  /**
+   * getTeamActivityFeed: the latest happenings, newest first. Finds are grouped per run and person ("N leads found");
+   * follow-ups show when they were created, completed, moved or cancelled. params: limit (default 25, at most 60). Administrators only.
+   */
+  getTeamActivityFeed(p, ctx) {
+    TeamActivity.requireAdmin_(ctx);
+    const limit = Math.min(Math.max(Util.int((p || {}).limit, 25), 1), 60);
+    return TeamActivity.cached_('feed', { limit: limit }, function () {
+      const events = [];
+      const iso = function (v) { const d = Util.date(v); return d ? d.toISOString() : ''; };
+      const groups = {};
+      TeamActivity.discoveryRows_().forEach(function (r) {
+        if (!r.by_email || !r.discovered_at) return;
+        const key = r.by_email + '|' + (r.execution_id || r.day);
+        const g = groups[key] = groups[key] || { email: r.by_email, name: r.by_name, count: 0, at: '', category: r.category, location: r.location, first: r.id, kind: r.kind };
+        g.count++; if (r.discovered_at > g.at) g.at = r.discovered_at;
+      });
+      Object.keys(groups).forEach(function (k) {
+        const g = groups[k];
+        events.push({ type: 'leads_found', at: g.at, person_email: g.email, person_name: g.name, count: g.count, title: g.category, detail: g.location, lead_id: g.count === 1 && g.kind === 'qualified' ? g.first : '' });
+      });
+      if (FollowUpLog.sheetExists_()) {
+        FollowUpLog.rows_().forEach(function (r) {
+          const base = { title: Util.str(r.business_name), lead_id: Util.str(r.lead_id), detail: FollowUps.dateOnly(r.follow_up_date) };
+          const add = function (type, when, email) {
+            const at = iso(when); if (!at) return;
+            const e = Util.str(email).toLowerCase();
+            events.push(Object.assign({ type: type, at: at, person_email: e, person_name: Users.displayName_(e, '') }, base));
+          };
+          add('followup_created', r.created_at, r.created_by_email);
+          add('followup_completed', r.completed_at, r.completed_by_email);
+          add('followup_rescheduled', r.rescheduled_at, r.assigned_to_email);
+          add('followup_cancelled', r.cancelled_at, r.assigned_to_email);
+        });
+      }
+      events.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+      return { events: events.slice(0, limit) };
     });
   },
 

@@ -34,8 +34,10 @@ function Protected({ children }: { children: ReactNode }) {
   // After a refresh the role and permissions are asked from the server again before anything is shown.
   if (restoring) {
     return (
-      <div className="flex min-h-full items-center justify-center text-sm text-ink-500" role="status">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-gold-500" /> Restoring your session…
+      <div className="flex min-h-full items-center justify-center" role="status">
+        <div className="flex items-center gap-3 rounded-full border border-gold-400/40 bg-forest-950/90 px-5 py-3 text-sm font-medium text-gold-200 shadow-[0_18px_40px_-14px_rgba(4,25,29,0.8)]">
+          <Loader2 className="h-4 w-4 animate-spin text-gold-400" /> Restoring your session…
+        </div>
       </div>
     );
   }
@@ -76,9 +78,16 @@ export default function App() {
       <Toaster
         position="top-right"
         closeButton
+        style={{
+          "--normal-bg": "#072a30", "--normal-text": "#fbf7ec", "--normal-border": "rgba(216,189,130,0.5)",
+          "--success-bg": "#072a30", "--success-text": "#8fd5b0", "--success-border": "rgba(82,163,123,0.6)",
+          "--error-bg": "#2a1014", "--error-text": "#f2b3b9", "--error-border": "rgba(228,149,157,0.55)",
+          "--warning-bg": "#2a2008", "--warning-text": "#f0cf8a", "--warning-border": "rgba(219,160,67,0.55)",
+          "--info-bg": "#072a30", "--info-text": "#bcd6ea", "--info-border": "rgba(120,160,200,0.5)",
+        } as React.CSSProperties}
         toastOptions={{
-          // Matches the design tokens (index.css): white surface, warm border, Inter.
-          style: { fontFamily: "var(--font-sans)", borderRadius: "var(--radius-card)", border: "1px solid var(--color-ink-200)", boxShadow: "var(--shadow-pop)", color: "var(--color-ink-800)" },
+          // Matches the design tokens (index.css): deep forest surface, gold edge, Inter.
+          style: { fontFamily: "var(--font-sans)", borderRadius: "var(--radius-card)", boxShadow: "0 18px 40px -14px rgba(4,25,29,0.7)" },
         }}
       />
     </QueryClientProvider>

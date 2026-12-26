@@ -79,9 +79,11 @@ export function ButtonLink({ href, variant = "secondary", size = "md", icon, cla
 /** Surface for a section: white, soft border, subtle shadow. */
 export const cardClass = "rounded-card border border-ink-200 bg-white shadow-card";
 
-export function Card({ title, action, className, children, compact = false }: { title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode; /** smaller header and padding */ compact?: boolean }) {
+export const darkCardClass = "card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card";
+
+export function Card({ title, action, className, children, compact = false, dark = true }: { dark?: boolean; title?: ReactNode; action?: ReactNode; className?: string; children: ReactNode; /** smaller header and padding */ compact?: boolean }) {
   return (
-    <section className={clsx(cardClass, className)}>
+    <section className={clsx(dark ? darkCardClass : cardClass, className)}>
       {(title || action) && (
         <header className={clsx("flex items-center justify-between gap-3 border-b border-ink-100 px-4", compact ? "min-h-8 py-1" : "min-h-12 py-2.5")}>
           <h2 className="text-[13px] font-semibold tracking-tight text-ink-800">{title}</h2>
@@ -406,14 +408,15 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   );
 }
 
-export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, description, actions, dark = true }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; /** administrator pages: a dark forest banner */ dark?: boolean }) {
   return (
-    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold leading-7 tracking-tight text-ink-900">{title}</h1>
-        {description && <p className="mt-1 text-sm text-ink-500">{description}</p>}
+    <div className={clsx("mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", dark && "page-banner", dark && "relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 px-5 py-4 shadow-card")}>
+      {dark && <span aria-hidden className="pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full bg-gold-400/10 blur-2xl" />}
+      <div className="relative min-w-0">
+        <h1 className={clsx("text-[22px] font-semibold leading-7 tracking-tight", dark ? "text-white" : "text-[#fbf7ec] [text-shadow:0_1px_3px_rgba(4,25,29,0.4)]")}>{title}</h1>
+        {description && <p className={clsx("mt-1 text-sm", dark ? "text-white/72" : "font-medium text-[#f4efe0] [text-shadow:0_1px_3px_rgba(4,25,29,0.45)]")}>{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="relative flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

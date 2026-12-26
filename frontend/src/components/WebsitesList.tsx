@@ -53,7 +53,7 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
         </div>
       </div>
 
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : q.data.items.length === 0 ? (

@@ -450,7 +450,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       </Card>}
 
       {/* LEADS TABLE */}
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {pickedIds.length > 0 && (
           <div className="anim-fade flex flex-wrap items-center justify-between gap-2 border-b border-brand-200 bg-brand-50 px-4 py-2.5 text-sm">
             <span className="font-medium text-brand-900">{pickedIds.length} selected</span>

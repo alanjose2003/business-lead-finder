@@ -82,8 +82,8 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
     const siteUrl = safeUrl(item.website_url);
     return (
       <div className="flex flex-wrap gap-2">
-        {findUrl && <ButtonLink href={findUrl} size="sm" icon={<MapPin className="h-3.5 w-3.5" />}>Find contact</ButtonLink>}
-        {siteUrl && <ButtonLink href={siteUrl} size="sm" icon={<ExternalLink className="h-3.5 w-3.5" />}>Open website</ButtonLink>}
+        {findUrl && <ButtonLink href={findUrl} size="sm" className="!border-gold-500 !bg-gold-400 !text-forest-950 font-semibold hover:!bg-gold-200" icon={<MapPin className="h-3.5 w-3.5" />}>Find contact</ButtonLink>}
+        {siteUrl && <ButtonLink href={siteUrl} size="sm" className="!border-gold-400 !bg-forest-900 !text-gold-200 hover:!bg-forest-800 [&_svg]:!text-gold-400" icon={<ExternalLink className="h-3.5 w-3.5" />}>Open website</ButtonLink>}
         {item.review_status !== "CONFIRMED_NO_WEBSITE" && (
           <Button size="sm" variant="success" disabled={decide.isPending} loading={busy && decide.variables?.status === "CONFIRMED_NO_WEBSITE"}
             icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "CONFIRMED_NO_WEBSITE" })}>
@@ -140,10 +140,10 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
           </div>
         </div>
       ) : (
-        <PageHeader title="Review Required" />
+        <PageHeader title="Review Required" description="Businesses that need a quick human check before they become leads." />
       )}
 
-      <div className="mb-4 flex gap-3 rounded-card border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
+      <div className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card mb-4 flex gap-3 p-4 text-sm">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
           These businesses could not be verified automatically. Check them and decide.
@@ -173,7 +173,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         </div>
       </Card>}
 
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.items.length === 0 ? (
           <EmptyState
             icon={<CheckCircle2 className="h-6 w-6" />}

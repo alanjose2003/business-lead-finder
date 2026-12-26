@@ -45,6 +45,7 @@ export default function Executions() {
   return (
     <>
       <PageHeader
+        dark
         title="Execution History"
         description="Every automatic or manual run, newest first. Click a run to see its details."
         actions={<>
@@ -74,7 +75,7 @@ export default function Executions() {
           Leads, review items, searches and settings are <b>not</b> changed. This cannot be undone.
         </>}
       />
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
           <EmptyState title="No runs yet" message="Runs appear here once automation is on or you press Run now." />
         ) : (
@@ -86,6 +87,7 @@ export default function Executions() {
                     <th className="w-8 px-2 py-3" />
                     <th className="px-3 py-3 font-medium">Started</th>
                     <th className="px-3 py-3 font-medium">Ended</th>
+                    <th className="px-3 py-3 font-medium">Run by</th>
                     <th className="px-3 py-3 font-medium">Category</th>
                     <th className="px-3 py-3 font-medium">Location</th>
                     {NUMBER_COLUMNS.map(([, label]) => <th key={label} className="px-3 py-3 text-right font-medium">{label}</th>)}
@@ -101,6 +103,7 @@ export default function Executions() {
                           <td className="px-2 py-3 text-ink-400">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-ink-700">{formatDate(e.execution_start)}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-ink-500">{formatDate(e.execution_end)}</td>
+                          <td className="max-w-40 truncate px-3 py-3 font-medium text-gold-200" title={e.owner_email}>{e.run_by_name || "—"}</td>
                           <td className="max-w-40 truncate px-3 py-3 text-ink-800">{e.category || "—"}</td>
                           <td className="max-w-48 truncate px-3 py-3 text-ink-600">{e.location || "—"}</td>
                           {NUMBER_COLUMNS.map(([key]) => (
@@ -113,7 +116,7 @@ export default function Executions() {
                         {isOpen && (
                           <tr className="bg-ink-50/70">
                             <td />
-                            <td colSpan={NUMBER_COLUMNS.length + 5} className="px-3 py-3"><RunDetails e={e} /></td>
+                            <td colSpan={NUMBER_COLUMNS.length + 6} className="px-3 py-3"><RunDetails e={e} /></td>
                           </tr>
                         )}
                       </Fragment>

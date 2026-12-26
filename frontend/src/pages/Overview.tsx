@@ -6,20 +6,24 @@ import { ArrowRight, Bookmark, ClipboardCheck, Compass, Filter, Globe, Loader2, 
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { PersonFilter, TeamFollowList, useTeamFollowAlerts } from "../components/TeamParts";
+import { PersonFilter } from "../components/TeamParts";
+import DailyLeadsCard from "../components/DailyLeadsCard";
+import ActivityFeed from "../components/ActivityFeed";
+import TeamPulse from "../components/TeamPulse";
 import AdminWelcome from "../components/AdminWelcome";
 import { usePersistedState } from "../lib/hooks";
-import type { CategoryCatalog, FollowUpItem, FollowUpList, Overview as OverviewData, OverviewFilters, SavedFilter, SavedFilterValue, SearchConfig, Settings } from "../lib/types";
+import type { CategoryCatalog, Overview as OverviewData, OverviewFilters, SavedFilter, SavedFilterValue, SearchConfig, Settings } from "../lib/types";
 import { EMPTY_DISCOVERY, RADIUS_OPTIONS, fromStored, toParams, toStored, validateDiscovery, type FormErrors, type FormState } from "../lib/discovery";
 import { DiscoveryFields } from "../components/DiscoveryFields";
-import { SCHEDULE_LABELS, formatDate, formatDay, formatNumber, humanize } from "../lib/format";
+import { SCHEDULE_LABELS, formatDate, formatNumber, humanize } from "../lib/format";
 import {
-  Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, Input, PageHeader, Skeleton, Switch, cardClass, focusRing, showError,
+  Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, ExecutionBadge, Field, Input, PageHeader, Skeleton, Switch, darkCardClass, focusRing, showError,
 } from "../components/ui";
-import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, prefetchLead, useRecentlyQueued, useRunNow, useSettingsQuery, useStopRun } from "../lib/queries";
+import { DEFAULT_LEAD_STATUSES, useCategories, useMyLeadStatuses, useRecentlyQueued, useRunNow, useSettingsQuery, useStopRun } from "../lib/queries";
 import Leads from "./Leads";
 import { NAME_MAX, SAVED_FILTERS_KEY, SavedFiltersDropdown, cleanName, noFilters, sameFilters, useSavedFilters } from "../components/SavedFilters";
 import Review from "./Review";
+import { useCountUp } from "../components/DailyLeadsCard";
 import WebsitesList from "../components/WebsitesList";
 import { WhatsAppLauncher } from "../components/whatsapp/Launcher";
 
@@ -28,15 +32,6 @@ type CardKey = "qualified" | "review" | "website";
 const NO_FILTERS: OverviewFilters = { main_category: "", subcategory: "", city: "", status: "", priority: "", website: "", group: "" };
 
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
-/** Dot colours for the default lead statuses (design tokens); other statuses cycle through EXTRA_DOTS. */
-const STATUS_DOTS: Record<string, string> = {
-  NEW: "bg-brand-500", CONTACTED: "bg-gold-500", FOLLOW_UP: "bg-warning-400", INTERESTED: "bg-forest-600",
-  CONVERTED: "bg-success-500", NOT_INTERESTED: "bg-ink-400", INVALID: "bg-danger-500",
-};
-const EXTRA_DOTS = ["bg-brand-300", "bg-gold-400", "bg-forest-600", "bg-ink-500"];
-const statusDot = (status: string, extraIndex: number) => STATUS_DOTS[status] ?? EXTRA_DOTS[extraIndex % EXTRA_DOTS.length];
-/** Rows shown on the card itself; the popup lists every status. */
-const CARD_STATUS_ROWS = 3;
 
 const WEBSITE_LABELS = { with: "Has a website", without: "No website" } as const;
 const GROUP_LABELS = { qualified: "Qualified leads", review: "Review required", website: "With websites" } as const;
@@ -47,17 +42,17 @@ const CARDS: {
 }[] = [
   {
     key: "qualified", title: "Qualified Leads", hint: "Confirmed to have no website",
-    icon: <Users className="h-[18px] w-[18px]" />, tone: "bg-brand-50 text-brand-600 ring-brand-100",
+    icon: <Users className="h-[18px] w-[18px]" />, tone: "bg-white/10 text-gold-200 ring-white/15",
     count: (t) => t.qualified_leads,
   },
   {
     key: "review", title: "Review Required", hint: "Waiting for a manual check",
-    icon: <ClipboardCheck className="h-[18px] w-[18px]" />, tone: "bg-warning-50 text-warning-600 ring-warning-100",
+    icon: <ClipboardCheck className="h-[18px] w-[18px]" />, tone: "bg-white/10 text-warning-300 ring-white/15",
     count: (t) => t.review_pending,
   },
   {
     key: "website", title: "With Websites", hint: "Found to have their own website",
-    icon: <Globe className="h-[18px] w-[18px]" />, tone: "bg-success-50 text-success-600 ring-success-100",
+    icon: <Globe className="h-[18px] w-[18px]" />, tone: "bg-white/10 text-success-300 ring-white/15",
     count: (t) => t.with_website,
   },
 ];
@@ -66,6 +61,7 @@ const CARDS: {
 function LeadCard({ title, hint, icon, tone, value, onOpen }: {
   title: string; hint: string; icon: ReactNode; tone: string; value: number; onOpen: () => void;
 }) {
+  const shown = useCountUp(value);
   return (
     <button
       type="button"
@@ -73,16 +69,16 @@ function LeadCard({ title, hint, icon, tone, value, onOpen }: {
       aria-haspopup="dialog"
       aria-label={`${title}: ${formatNumber(value)}. Open the list.`}
       className={clsx(
-        cardClass,
-        "group flex w-full cursor-pointer items-center gap-3.5 bg-gradient-to-br from-white to-ink-50/70 px-4 py-3 text-left",
-        "transition-[transform,box-shadow,border-color] duration-200 ease-soft hover:-translate-y-px hover:border-ink-300 hover:shadow-card-hover active:translate-y-0",
+        darkCardClass,
+        "group flex w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left",
+        "transition-[transform,box-shadow,border-color] duration-200 ease-soft hover:-translate-y-px hover:border-gold-400 hover:shadow-card-hover active:translate-y-0",
         focusRing,
       )}
     >
       <span className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-control ring-1 ring-inset", tone)}>{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-medium text-ink-600">{title}</span>
-        <span className="tabular block text-2xl font-semibold leading-8 tracking-tight text-ink-900">{formatNumber(value)}</span>
+        <span className="tabular block text-2xl font-semibold leading-8 tracking-tight text-gold-200">{formatNumber(shown)}</span>
         <span className="block truncate text-xs text-ink-500">{hint}</span>
       </span>
       <ArrowRight className="h-4 w-4 shrink-0 text-ink-300 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:text-brand-500" />
@@ -260,11 +256,11 @@ function FilterMenu({ value, onApply, options, catalog, runNow, openSignal, save
         aria-expanded={open}
         aria-haspopup="true"
         icon={<Filter className="h-4 w-4" />}
-        className={clsx(active > 0 && "border-brand-300 text-brand-700")}
+        className={clsx("!border-forest-700 !bg-forest-900 bg-gradient-to-br from-forest-900 to-forest-800 !text-gold-200 [&_svg]:!text-gold-400 [&_svg]:drop-shadow-[0_0_6px_rgba(216,189,130,0.55)] hover:!border-gold-400 hover:!bg-forest-800 hover:!text-gold-200", active > 0 && "!border-gold-400")}
       >
         Filter
         {active > 0 && (
-          <span className="ml-1 rounded-full bg-brand-600 px-1.5 text-xs font-semibold text-white">{active}</span>
+          <span className="ml-1 rounded-full bg-gold-400 px-1.5 text-xs font-semibold text-forest-950">{active}</span>
         )}
       </Button>
 
@@ -519,24 +515,6 @@ function CardList({ card, filters }: { card: CardKey; filters: OverviewFilters }
   return <WebsitesList scope={{ main_category: filters.main_category || undefined, subcategory: filters.subcategory || undefined, city: filters.city || undefined, website }} />;
 }
 
-/** Qualified leads of one status (or all), with the other active filters. */
-function StatusList({ status, filters }: { status: string; filters: OverviewFilters }) {
-  if (filters.group && filters.group !== "qualified") {
-    return (
-      <EmptyState
-        title="Hidden by the Lead qualification filter"
-        message={`The filter shows ${GROUP_LABELS[filters.group].toLowerCase()} only. Change or reset it to see qualified leads.`}
-      />
-    );
-  }
-  return (
-    <Leads
-      embedded
-      initial={{ main_category: filters.main_category, subcategory: filters.subcategory, city: filters.city, status: status || filters.status, priority: filters.priority }}
-      scope={{ website: filters.website || undefined, discovered_by: filters.discovered_by || undefined }}
-    />
-  );
-}
 
 function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
@@ -547,112 +525,16 @@ function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   );
 }
 
-const SEEN_KEY = "blf_followups_seen";
-
-/** Today's and missed follow-ups of the signed-in user, as two separate cards (same list as the bell; no extra server call). */
-function FollowUpsCard() {
-  const queryClient = useQueryClient();
-  const { isAdmin } = useAuth();
-  const team = useTeamFollowAlerts(isAdmin);
-  const [open, setOpen] = useState<null | "today" | "missed">(null);
-  // Follow-ups already looked at (id + date): the red mark is off for them, and comes back for new or rescheduled ones.
-  const [seen, setSeen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"); } catch { return []; } });
-  const mark = (i: Row) => i.business_id + "|" + i.follow_up_date;
-  const q = useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUpList>("listFollowUps"), refetchInterval: 5 * 60_000, refetchOnWindowFocus: true, enabled: !isAdmin });
-  type Row = { business_id: string; business_name: string; follow_up_date: string; who?: string };
-  const items = q.data?.items ?? [];
-  // Administrators see everyone's follow-ups (with who owns each); everyone else sees their own.
-  const lists: { today: Row[]; missed: Row[] } = isAdmin
-    ? {
-        today: (team.data?.due_today ?? []).map((m) => ({ business_id: m.lead_id, business_name: m.business_name, follow_up_date: m.follow_up_date, who: m.assigned_to_name })),
-        missed: (team.data?.missed ?? []).map((m) => ({ business_id: m.lead_id, business_name: m.business_name, follow_up_date: m.follow_up_date, who: m.assigned_to_name })),
-      }
-    : { today: items.filter((i) => !i.overdue), missed: items.filter((i) => i.overdue) };
-  const totals = { today: isAdmin ? team.data?.due_today_count ?? 0 : lists.today.length, missed: isAdmin ? team.data?.missed_count ?? 0 : lists.missed.length };
-  const ready = isAdmin ? Boolean(team.data) : Boolean(q.data);
-  const TITLES = { today: "Today's follow-ups", missed: "Missed follow-ups" };
-
-  const openList = (kind: "today" | "missed") => {
-    setOpen(kind);
-    const next = Array.from(new Set([...seen, ...lists[kind].map(mark)]));   // only the card that was opened
-    setSeen(next);
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify(next.slice(-500))); } catch { /* storage full or blocked: the mark just returns next visit */ }
-  };
-  const card = (kind: "today" | "missed") => {
-    const list = lists[kind];
-    const total = totals[kind];
-    const red = list.some((i) => !seen.includes(mark(i)));
-    return (
-      <div key={kind} role="button" tabIndex={0} aria-haspopup="dialog" onClick={() => openList(kind)}
-        aria-label={`${TITLES[kind]}: ${total}. Open the list.`}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openList(kind); } }}
-        className={clsx("cursor-pointer rounded-card transition-shadow duration-200 hover:shadow-pop", focusRing)}>
-        <Card compact className="h-full" title={
-          <span className="inline-flex items-center gap-2">
-            {TITLES[kind]}
-            {red && (
-              <span className="relative inline-flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger-500 opacity-60" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-danger-600" />
-              </span>
-            )}
-          </span>
-        } action={<span className={clsx("tabular rounded-full px-2 text-xs font-semibold", red ? (kind === "missed" ? "bg-danger-50 text-danger-700" : "bg-brand-50 text-brand-700") : "bg-ink-100 text-ink-500")}>{total}</span>}>
-          {!ready ? <Skeleton className="h-6" /> : !isAdmin && q.data?.disabled ? (
-            <p className="text-xs text-ink-500">Alerts are off in Scheduler.</p>
-          ) : total === 0 ? <p className="text-xs text-ink-400">None</p> : (
-            <ul className="divide-y divide-ink-100">
-              {list.slice(0, 2).map((i) => (
-                <li key={i.business_id} className="flex items-center justify-between gap-2 py-0.5 text-[13px]">
-                  <span className="truncate font-medium text-ink-800">{i.business_name || "—"}{i.who && <span className="ml-1.5 text-xs font-normal text-ink-500">· {i.who}</span>}</span>
-                  <span className="shrink-0 text-xs text-ink-500">{formatDay(i.follow_up_date)}</span>
-                </li>
-              ))}
-              {total > 2 && <li className="pt-0.5 text-xs text-ink-500">+ {total - 2} more</li>}
-            </ul>
-          )}
-        </Card>
-      </div>
-    );
-  };
-  const row = (i: FollowUpItem) => {
-    const to = `/leads?lead=${encodeURIComponent(i.business_id)}`;
-    return (
-      <li key={i.business_id} className="px-2 py-2">
-        <div className="flex items-center justify-between gap-2">
-          <Link to={to} onMouseEnter={() => prefetchLead(queryClient, i.business_id)} onFocus={() => prefetchLead(queryClient, i.business_id)} onClick={() => { prefetchLead(queryClient, i.business_id); setOpen(null); }} className={clsx("min-w-0 truncate rounded-control text-sm font-medium text-ink-900 hover:text-brand-700 hover:underline", focusRing)}>{i.business_name || "—"}</Link>
-          <span className={clsx("shrink-0 text-xs font-medium", i.overdue ? "text-ink-600" : "text-brand-700")}>{formatDay(i.follow_up_date)}</span>
-        </div>
-        <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-500">
-          {i.category && <span>{i.category}</span>}{i.phone && <span>{i.phone}</span>}
-        </div>
-        {i.remarks && <p className="mt-0.5 line-clamp-2 text-xs text-ink-600">{i.remarks}</p>}
-      </li>
-    );
-  };
-  return (
-    <div className="grid grid-cols-2 gap-3 md:col-span-2 xl:col-span-5">
-      {card("today")}
-      {card("missed")}
-      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open ? TITLES[open] : ""} size="lg"
-        description={open ? `${totals[open]} follow-up${totals[open] === 1 ? "" : "s"}${isAdmin ? " across the team" : ""}` : undefined}>
-        {open && isAdmin && <TeamFollowList key={open} status={open === "missed" ? "MISSED" : "DUE_TODAY"} onNavigate={() => setOpen(null)} />}
-        {open && !isAdmin && (lists[open].length === 0
-          ? <p className="py-6 text-center text-sm text-ink-500">No follow-ups here. They appear when a lead has a follow-up date with the alert on.</p>
-          : <ul className="divide-y divide-ink-100">{(lists[open] as FollowUpItem[]).map(row)}</ul>)}
-      </Dialog>
-    </div>
-  );
-}
 
 /** One figure in the compact Run statistics grid. */
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "success" | "warning" | "danger" | "info" }) {
+  const shown = useCountUp(value);
   return (
-    <div className="rounded-control border border-ink-100 bg-gradient-to-br from-white to-ink-50 px-3 py-1.5">
+    <div className="rounded-control border border-ink-100 bg-gradient-to-br from-white to-ink-50 px-3 py-1.5 [.card-dark_&]:from-white/10 [.card-dark_&]:to-white/5">
       <div className="text-[11px] font-medium text-ink-500">{label}</div>
       <div className={clsx("tabular text-base font-semibold leading-snug",
-        tone === "success" ? "text-success-700" : tone === "warning" ? "text-warning-700" : tone === "danger" ? "text-danger-700" : tone === "info" ? "text-info-700" : "text-ink-900")}>
-        {formatNumber(value)}
+        tone === "success" ? "text-success-700" : tone === "warning" ? "text-warning-700" : tone === "danger" ? "text-danger-700" : tone === "info" ? "text-info-700" : "text-gold-200")}>
+        {formatNumber(shown)}
       </div>
     </div>
   );
@@ -720,8 +602,6 @@ export default function Overview() {
   const { can, isAdmin } = useAuth();
   const [filters, setFilters] = usePersistedState<OverviewFilters>("overview.filters", NO_FILTERS);
   const [openCard, setOpenCard] = useState<CardKey | null>(null);
-  const [statusOpen, setStatusOpen] = useState(false);
-  const [statusTab, setStatusTab] = useState("");
   const filtered = Object.values(filters).some(Boolean);
 
   const [filterOpenSignal, setFilterOpenSignal] = useState(0);
@@ -730,7 +610,7 @@ export default function Overview() {
   const runNow = useRunNow();
   // Sync: reloads the counts and every open list now, with the filters currently applied, so records a run has just added show up.
   const sync = useMutation({
-    mutationFn: () => Promise.all(["overview", "leads", "review", "websites", "configs"].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+    mutationFn: () => Promise.all(["overview", "leads", "review", "websites", "configs", "daily-leads", "team-feed"].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
     onSuccess: () => toast.success("Synced with the latest data"),
     onError: showError,
   });
@@ -774,10 +654,11 @@ export default function Overview() {
     />
   );
   const header = (
-    <PageHeader
+    <PageHeader dark={false}
       title={isAdmin ? <AdminWelcome /> : "Overview"}
+      description={isAdmin ? `${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })} · your team at a glance` : undefined}
       actions={<>
-        <Button onClick={() => sync.mutate()} loading={sync.isPending} icon={<RefreshCw className="h-4 w-4" />} title="Sync: reload with the filters applied" aria-label="Sync">{null}</Button>
+        <Button onClick={() => sync.mutate()} loading={sync.isPending} icon={<RefreshCw className="h-4 w-4" />} title="Sync: reload with the filters applied" aria-label="Sync" className="!border-forest-700 !bg-forest-900 bg-gradient-to-br from-forest-900 to-forest-800 !text-gold-200 [&_svg]:!text-gold-400 [&_svg]:drop-shadow-[0_0_6px_rgba(216,189,130,0.55)] hover:!border-gold-400 hover:!bg-forest-800 hover:!text-gold-200">{null}</Button>
         {filterMenu}
       </>}
     />
@@ -787,19 +668,6 @@ export default function Overview() {
     return <>{header}<ActiveFilters value={filters} onChange={setFilters} /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
   }
 
-  // Every status that has leads: the defaults in their usual order, then custom statuses A-Z. Real counts from the backend.
-  const statusCounts = d?.leads_by_status ?? {};
-  const statusRows = Object.keys(statusCounts)
-    .filter((k) => (statusCounts[k] ?? 0) > 0 && k !== "(blank)")
-    .sort((a, b) => {
-      const ia = DEFAULT_LEAD_STATUSES.indexOf(a as never), ib = DEFAULT_LEAD_STATUSES.indexOf(b as never);
-      return ia === -1 && ib === -1 ? a.localeCompare(b) : ia === -1 ? 1 : ib === -1 ? -1 : ia - ib;
-    });
-  const blankCount = statusCounts["(blank)"] ?? 0;
-  const statusTotal = statusRows.reduce((sum, k) => sum + statusCounts[k], 0) + blankCount;
-  const statusMax = Math.max(1, ...statusRows.map((k) => statusCounts[k]));
-  const extraIndex = (k: string) => statusRows.filter((x) => !(x in STATUS_DOTS)).indexOf(k);
-  const openStatus = () => { setStatusTab(""); setStatusOpen(true); };
   const latest = d?.latest_execution;
   const auto = d?.automation;
   const card = CARDS.find((c) => c.key === openCard);
@@ -811,7 +679,18 @@ export default function Overview() {
       <DiscoveryBanner configs={configs.data} catalog={catalog.data} onSetUp={() => setFilterOpenSignal((n) => n + 1)} onSaved={() => setSavedSignal((n) => n + 1)} />
 
 
-      <Card title="Run statistics" compact className="mb-3">
+      <div className={clsx("mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
+        {!t ? CARDS.map((c) => <div key={c.key} className={clsx(darkCardClass, "flex h-[88px] items-center gap-3.5 px-4")}><Skeleton className="h-10 w-10 shrink-0 rounded-control" /><div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3 w-1/3" /><Skeleton className="h-5 w-1/4" /></div></div>) : CARDS.map((c) => (
+          <LeadCard key={c.key} title={c.title} hint={c.hint} icon={c.icon} tone={c.tone} value={c.count(t)} onOpen={() => setOpenCard(c.key)} />
+        ))}
+      </div>
+
+      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-stretch">
+        <DailyLeadsCard />
+        {isAdmin && <TeamPulse />}
+      </div>
+
+      <Card dark title="Run statistics" compact className="mb-4">
         {!d ? <Skeleton className="h-12" /> : (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
             <Stat label="Businesses checked" value={d.totals.businesses_checked} />
@@ -824,11 +703,8 @@ export default function Overview() {
           </div>
         )}
       </Card>
-      <div className={clsx("grid grid-cols-1 gap-3 sm:grid-cols-3 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
-        {!t ? CARDS.map((c) => <Skeleton key={c.key} className="h-[88px] rounded-card" />) : CARDS.map((c) => (
-          <LeadCard key={c.key} title={c.title} hint={c.hint} icon={c.icon} tone={c.tone} value={c.count(t)} onOpen={() => setOpenCard(c.key)} />
-        ))}
-      </div>
+
+      {isAdmin && <ActivityFeed />}
 
       <Dialog
         open={Boolean(card)}
@@ -844,104 +720,9 @@ export default function Overview() {
         {card && <CardListWithPeople key={card.key + JSON.stringify(filters)} card={card.key} filters={filters} />}
       </Dialog>
 
-      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
-        {/* The whole card opens the popup */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-haspopup="dialog"
-          aria-label={`Leads by status: ${formatNumber(statusTotal)} leads. Open the list by status.`}
-          onClick={openStatus}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStatus(); } }}
-          className={clsx("group/card cursor-pointer rounded-card transition-shadow duration-200 hover:shadow-pop xl:col-span-4", focusRing)}
-        >
-          <Card
-            compact
-            title={filtered ? "Leads by status (filtered)" : "Leads by status"}
-            className="h-full"
-            action={d && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 group-hover/card:underline">
-                View all {formatNumber(statusTotal)}
-                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover/card:translate-x-0.5" />
-              </span>
-            )}
-          >
-            {!d ? <Skeleton className="h-24" /> : statusRows.length === 0 && blankCount === 0 ? (
-              <p className="py-6 text-center text-sm text-ink-500">No qualified leads{filtered ? " match these filters" : " yet"}.</p>
-            ) : (
-              <div className={clsx("space-y-1 transition-opacity", q.isFetching && q.isPlaceholderData && "opacity-60")}>
-                {statusRows.slice(0, CARD_STATUS_ROWS).map((k) => {
-                  const n = statusCounts[k];
-                  const share = statusTotal ? Math.round((n / statusTotal) * 100) : 0;
-                  return (
-                    <div key={k}>
-                      <div className="mb-0.5 flex items-center justify-between gap-3 text-xs">
-                        <span className="flex min-w-0 items-center gap-2 font-medium text-ink-700">
-                          <span className={clsx("h-2 w-2 shrink-0 rounded-full", statusDot(k, extraIndex(k)))} />
-                          <span className="truncate">{humanize(k)}</span>
-                        </span>
-                        <span className="tabular flex items-center gap-2 text-ink-500">
-                          <span className="font-semibold text-ink-800">{formatNumber(n)}</span>
-                          <span className="w-9 text-right text-xs">{share}%</span>
-                        </span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-ink-100">
-                        <div
-                          className={clsx("anim-bar h-full rounded-full transition-[width] duration-500 ease-soft", statusDot(k, extraIndex(k)))}
-                          style={{ width: `${(n / statusMax) * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-                {statusRows.length > CARD_STATUS_ROWS && (
-                  <p className="pt-0.5 text-xs text-ink-500">+ {statusRows.length - CARD_STATUS_ROWS} more status{statusRows.length - CARD_STATUS_ROWS === 1 ? "" : "es"} in the list</p>
-                )}
-              </div>
-            )}
-          </Card>
-        </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
 
-        <Dialog
-          open={statusOpen}
-          onClose={() => setStatusOpen(false)}
-          title="Qualified leads by status"
-          size="xl"
-          blurBackdrop
-          description={
-            <>
-              {formatNumber(statusTotal)} leads across {formatNumber(statusRows.length)} status{statusRows.length === 1 ? "" : "es"}
-              {filtered && <span className="text-brand-600"> · {filterSummary(filters)}</span>}
-            </>
-          }
-        >
-          <div role="tablist" aria-label="Lead status" className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
-            {[{ key: "", label: "All", count: statusTotal }, ...statusRows.map((k) => ({ key: k, label: humanize(k), count: statusCounts[k] }))].map((t) => {
-              const active = statusTab === t.key;
-              return (
-                <button
-                  key={t.key || "all"}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setStatusTab(t.key)}
-                  className={clsx(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors duration-150",
-                    active ? "border-brand-600 bg-brand-600 text-white shadow-card" : "border-ink-200 bg-white text-ink-700 hover:border-brand-300 hover:bg-brand-50",
-                    focusRing,
-                  )}
-                >
-                  {t.key && <span className={clsx("h-1.5 w-1.5 rounded-full", active ? "bg-white" : statusDot(t.key, extraIndex(t.key)))} />}
-                  {t.label}
-                  <span className={clsx("tabular text-xs", active ? "text-white/80" : "text-ink-500")}>{formatNumber(t.count)}</span>
-                </button>
-              );
-            })}
-          </div>
-          {statusOpen && <StatusList key={statusTab + JSON.stringify(filters)} status={statusTab} filters={filters} />}
-        </Dialog>
-
-        <Card title="Automation" compact className="xl:col-span-3" action={
+        <Card dark title="Automation" compact className="xl:col-span-5" action={
           <span className="flex items-center gap-2">
             <Button id="overview-stop-run" size="sm" variant={auto?.job_in_progress || recentlyQueued ? "danger" : "danger-outline"} icon={<Square className="h-3.5 w-3.5" />} loading={stopRun.isPending} onClick={() => stopRun.mutate()}>Stop</Button>
             {can("MANAGE_GLOBAL_SETTINGS") && <Link to="/settings" className="text-xs font-medium text-brand-600 hover:underline">Scheduler</Link>}
@@ -960,8 +741,7 @@ export default function Overview() {
             </div>
           )}
         </Card>
-        <FollowUpsCard />
-        <Card title="Latest run" compact className="md:col-span-2 xl:col-span-12" action={<Link to="/executions" className="text-xs font-medium text-brand-600 hover:underline">All runs</Link>}>
+        <Card dark title="Latest run" compact className="xl:col-span-7" action={<Link to="/executions" className="text-xs font-medium text-brand-600 hover:underline">All runs</Link>}>
           {!d ? <Skeleton className="h-32" /> : !latest ? (
             <p className="text-sm text-ink-500">No runs yet. Add a search on the Search Configuration page, then run it from Filter.</p>
           ) : (
@@ -971,7 +751,7 @@ export default function Overview() {
                 <span className="text-sm font-medium text-ink-800">{latest.category || "—"}</span>
                 <span className="text-sm text-ink-500">· {latest.location || "—"}</span>
               </div>
-              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
                 <Row label="Started" value={formatDate(latest.execution_start)} />
                 <Row label="Ended" value={formatDate(latest.execution_end)} />
                 <Row label="Processed" value={formatNumber(latest.total_processed)} />

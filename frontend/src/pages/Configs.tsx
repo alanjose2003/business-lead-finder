@@ -61,7 +61,7 @@ export default function Configs() {
         actions={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New search</Button>}
       />
 
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
           <EmptyState
             title="No searches yet"
@@ -142,7 +142,7 @@ export default function Configs() {
         )}
       </section>
 
-      <div className="mt-4 flex gap-3 rounded-card border border-ink-200 bg-white p-4 text-sm text-ink-600">
+      <div className="mt-4 flex gap-3 card-dark relative overflow-visible after:hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card p-4 text-sm text-ink-600">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
         <p>To cover more places, click <b>New search</b> and pick several places: one row is created for each. Only enabled rows are searched, one row per run, in turn. Use <FlaskConical className="inline h-3.5 w-3.5" /> to test each main category live in a row's place before a full run.</p>
       </div>
@@ -179,7 +179,7 @@ function ConfigTags({ c }: { c: SearchConfig }) {
 /** One numbered block of the search form. */
 function Section({ n, title, hint, children, action }: { n: number; title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-card border border-ink-200 bg-white p-4 sm:p-5">
+    <section className="card-dark relative overflow-visible after:hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card p-4 sm:p-5">
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-2.5">
           <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[11px] font-semibold text-white">{n}</span>

@@ -67,7 +67,7 @@ export default function BrowserPage() {
 
   if (!api) {
     return (
-      <div className="rounded-card border border-ink-200 bg-white">
+      <div className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         <EmptyState icon={<MonitorSmartphone className="h-5 w-5" />} title="The browser is part of the desktop app"
           message="Websites such as Google and WhatsApp Web cannot be shown inside another web page, so the built-in browser (with WhatsApp Web) runs in the Windows desktop app. Install it, sign in with the same Google account, and scan the WhatsApp QR code once."
           action={DOWNLOAD_URL

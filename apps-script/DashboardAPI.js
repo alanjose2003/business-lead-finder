@@ -180,6 +180,8 @@ const DashboardAPI = {
     activateUser: function (p, email, ctx) { return Users.activateUser(p, ctx); },
     assignOwner: function (p, email, ctx) { return Users.assignOwner(p, ctx); },
     getAdminSummary: function (p, email, ctx) { return Users.getAdminSummary(p, ctx); },
+    getTeamActivityFeed: function (p, email, ctx) { return TeamActivity.getTeamActivityFeed(p, ctx); },
+    getDailyLeadGeneration: function (p, email, ctx) { return TeamActivity.getDailyLeadGeneration(p, email, ctx); },
     getAdminTeamActivity: function (p, email, ctx) { return TeamActivity.getAdminTeamActivity(p, ctx); },
     getUserDiscoveryDetails: function (p, email, ctx) { return TeamActivity.getUserDiscoveryDetails(p, ctx); },
     getUserActivityDetails: function (p, email, ctx) { return TeamActivity.getUserActivityDetails(p, ctx); },
@@ -1100,7 +1102,12 @@ const DashboardAPI = {
   listExecutions_(p, ctx) {
     const limit = Math.min(Math.max(Util.int(p.limit, 50), 1), 500);
     return Users.scope(ctx, SheetsManager.readObjects(CONFIG.SHEETS.LOGS))
-      .map(DashboardAPI.clean_)
+      .map(function (r) {
+        const o = DashboardAPI.clean_(r);
+        // Who ran the search: the live name of the owner (their e-mail if they are not in the Users sheet).
+        o.run_by_name = o.owner_email ? Users.displayName_(o.owner_email, o.owner_email) : '';
+        return o;
+      })
       .sort(function (a, b) { return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0); })
       .slice(0, limit);
   },

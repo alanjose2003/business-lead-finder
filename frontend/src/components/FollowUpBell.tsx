@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
-import { Bell, ExternalLink } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, ChevronRight, Clock } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDay } from "../lib/format";
 import type { FollowUpItem, FollowUpList } from "../lib/types";
 import type { AdminFollowAlerts } from "../lib/team";
-import { Badge, Button, focusRing, showError } from "./ui";
+import { Button, focusRing, showError } from "./ui";
 import { prefetchLead } from "../lib/queries";
 
+type Tab = "all" | "missed" | "today" | "done";
+const TABS: { id: Tab; label: string }[] = [{ id: "all", label: "All" }, { id: "missed", label: "Missed" }, { id: "today", label: "Today" }, { id: "done", label: "Done" }];
 const entryKey = (i: FollowUpItem, done: boolean) => `${i.business_id}|${i.follow_up_date}|${done ? "done" : "due"}`;
 
 /**
@@ -21,6 +23,7 @@ const entryKey = (i: FollowUpItem, done: boolean) => `${i.business_id}|${i.follo
  */
 export default function FollowUpBell() {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("all");
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -64,9 +67,40 @@ export default function FollowUpBell() {
     ...(q.data?.items ?? []).map((i) => ({ i, done: false })),
     ...(q.data?.done ?? []).map((i) => ({ i, done: true })),
   ].sort((a, b) => (a.i.follow_up_date < b.i.follow_up_date ? 1 : a.i.follow_up_date > b.i.follow_up_date ? -1 : 0));
-  const days = Array.from(new Set(all.map((e) => e.i.follow_up_date)));
   const teamMissed = team.data?.missed_count ?? 0;
-  const unread = all.filter((e) => !e.done && !e.i.read).length + teamMissed;
+  // Team misses the admin has already looked at (kept on this device); the badge counts only new ones.
+  const seenKey = "blf.seenTeamMissed";
+  const [seen, setSeen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(seenKey) || "[]"); } catch { return []; } });
+  const teamIds = (team.data?.missed ?? []).map((m) => m.follow_up_id);
+  const teamNew = teamMissed > teamIds.length ? teamMissed - teamIds.length + teamIds.filter((id) => !seen.includes(id)).length : teamIds.filter((id) => !seen.includes(id)).length;
+  const unreadItems = all.filter((e) => !e.done && !e.i.read);
+  const unread = unreadItems.length + teamNew;
+  const counts: Record<Tab, number> = {
+    all: all.length,
+    missed: all.filter((e) => !e.done && e.i.overdue).length,
+    today: all.filter((e) => !e.done && !e.i.overdue).length,
+    done: all.filter((e) => e.done).length,
+  };
+  const shownRows = all.filter((e) => tab === "all" || (tab === "done" ? e.done : tab === "missed" ? !e.done && e.i.overdue : !e.done && !e.i.overdue));
+  const [marking, setMarking] = useState(false);
+  function markTeamSeen() {
+    const next = Array.from(new Set([...seen, ...teamIds])).slice(-200);
+    setSeen(next);
+    try { localStorage.setItem(seenKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  }
+  function openTeam() {
+    setOpen(false);
+    markTeamSeen();
+    navigate("/");
+    // Already on Overview: nothing changes on screen, so bring the team panel into view.
+    const go = (n: number) => { const el = document.getElementById("team-pulse"); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); } else if (n > 0) setTimeout(() => go(n - 1), 150); };
+    setTimeout(() => go(10), 100);
+  }
+  async function markAllRead() {
+    setMarking(true);
+    markTeamSeen();
+    try { for (const e of unreadItems) await mark.mutateAsync({ id: e.i.business_id, status: "READ" }); } catch { /* shown by onError */ } finally { setMarking(false); }
+  }
 
   function view(item: FollowUpItem) {
     setOpen(false);
@@ -97,89 +131,79 @@ export default function FollowUpBell() {
         <div
           role="dialog"
           aria-label="Follow-up reminders"
-          className="anim-pop fixed inset-x-3 top-16 z-40 rounded-card border border-ink-200 bg-white shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="anim-pop card-dark fixed inset-x-3 top-16 z-40 overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-            <div>
-              <p className="flex items-center gap-2 text-[13px] font-semibold text-ink-900">Follow-up reminders {unread > 0 && <Badge tone="red">{unread} unread</Badge>}</p>
-            </div>
+          <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-forest-950 to-forest-800 px-4 py-3">
+            <p className="text-[13px] font-semibold text-white">Follow-up reminders{unread > 0 && <span className="ml-2 rounded-full bg-gold-400 px-2 py-0.5 text-[11px] font-semibold text-forest-950">{unread} new</span>}</p>
+            {(unreadItems.length > 0 || teamNew > 0) && (
+              <button type="button" onClick={markAllRead} disabled={marking} className="text-[11px] font-medium text-gold-200 hover:text-white disabled:opacity-50">{marking ? "Marking…" : "Mark all as read"}</button>
+            )}
           </div>
 
-          <div className="h-80 overflow-y-auto">
+          {all.length > 0 && (
+            <div className="flex gap-1.5 border-b border-ink-100 px-3 py-2" role="tablist" aria-label="Filter reminders">
+              {TABS.map((t) => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+                  className={clsx("rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors", tab === t.id ? "bg-forest-900 text-white" : "bg-ink-100 text-ink-600 hover:bg-ink-200")}>
+                  {t.label} <span className="opacity-70">{counts[t.id]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="max-h-[26rem] min-h-40 overflow-y-auto">
             {isAdmin && team.data && (teamMissed > 0 || team.data.due_today_count > 0) && (
-              <section className="border-b border-ink-100 bg-danger-50/40 px-4 py-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-500">Team follow-ups</h3>
-                <ul className="mt-1 space-y-1">
-                  {team.data.missed.slice(0, 5).map((m) => (
-                    <li key={m.follow_up_id} className="flex items-start justify-between gap-2 text-xs">
-                      <span className="min-w-0 truncate"><b className="font-medium text-ink-800">{m.assigned_to_name}</b> missed {m.business_name || m.lead_id}</span>
-                      <Badge tone="red">{m.days_overdue} day{m.days_overdue === 1 ? "" : "s"}</Badge>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-[11px] text-ink-600">
-                  {teamMissed} missed · {team.data.due_today_count} due today ·{" "}
-                  <Link to="/" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Open Overview</Link>
-                </p>
-              </section>
+              <button type="button" onClick={openTeam} className="flex w-full items-center justify-between gap-2 border-b border-danger-100 bg-danger-50/60 px-4 py-2.5 text-xs hover:bg-danger-50">
+                <span className="text-ink-800"><b className="font-semibold">Team:</b> {teamMissed} missed · {team.data.due_today_count} due today</span>
+              </button>
             )}
             {q.isPending ? (
-              <p className="px-4 py-6 text-center text-xs text-ink-500">Loading reminders…</p>
+              <p className="px-4 py-8 text-center text-xs text-ink-500">Loading reminders…</p>
             ) : q.isError ? (
-              <div className="space-y-2 px-4 py-5 text-center">
+              <div className="space-y-2 px-4 py-6 text-center">
                 <p className="text-sm text-danger-600">Could not load reminders: {q.error.message}</p>
                 <Button size="sm" onClick={() => q.refetch()}>Retry</Button>
               </div>
             ) : q.data?.disabled ? (
-              <p className="px-4 py-6 text-center text-sm text-ink-500">
+              <p className="px-4 py-8 text-center text-sm text-ink-500">
                 Dashboard reminders are turned off.{" "}
                 <Link to="/settings" onClick={() => setOpen(false)} className="font-medium text-brand-600 hover:underline">Change in Scheduler</Link>
               </p>
-            ) : all.length === 0 ? (
-              <p className="px-4 py-6 text-center text-xs text-ink-500">No notifications. You're all caught up.</p>
-            ) : (
-              <div>
-                {days.map((day) => (
-                  <section key={day}>
-                    <h3 className="sticky top-0 z-10 border-b border-ink-100 bg-ink-50 px-4 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-500">{formatDay(day)}</h3>
-                    <ul className="divide-y divide-ink-100">
-                      {all.filter((e) => e.i.follow_up_date === day).map(({ i: item, done }) => (
-                        <li
-                          key={entryKey(item, done)}
-                          className={clsx(
-                            "relative space-y-0.5 px-4 py-2 transition-colors",
-                            done || item.read ? "bg-white" : "bg-brand-50/60 before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-600",
-                          )}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => view(item)}
-                              className={clsx("flex min-w-0 items-center gap-2 text-left text-xs hover:text-brand-600 hover:underline", done || item.read ? "font-medium text-ink-700" : "font-semibold text-ink-900")}
-                            >
-                              {!done && !item.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" aria-label="Unread" />}
-                              <span className="truncate">{item.business_name || item.business_id}</span>
-                            </button>
-                            {done ? <Badge tone="green">Done</Badge> : item.overdue ? <Badge tone="red">Missed</Badge> : <Badge tone="indigo">Today</Badge>}
-                          </div>
-                          <p className="tabular text-[11px] text-ink-500">
-                            {item.category}{item.category && item.phone && " · "}{item.phone}
-                          </p>
-                          {item.remarks && <p className="line-clamp-2 whitespace-pre-line text-[11px] text-ink-700">{item.remarks}</p>}
-                          <div className="pt-0.5">
-                            <Button size="sm" variant="primary" icon={<ExternalLink className="h-3.5 w-3.5" />} onClick={() => view(item)}>
-                              View lead
-                            </Button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
+            ) : shownRows.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <CheckCircle2 className="mx-auto h-8 w-8 text-success-500" />
+                <p className="mt-2 text-sm font-medium text-ink-800">You're all caught up</p>
+                <p className="text-xs text-ink-500">{all.length ? "Nothing here in this view." : "New follow-ups will appear here."}</p>
               </div>
+            ) : (
+              <ul className="divide-y divide-ink-100">
+                {shownRows.map(({ i: item, done }) => {
+                  const fresh = !done && !item.read;
+                  const status = done ? { label: "Done", cls: "bg-success-50 text-success-700" } : item.overdue ? { label: "Missed", cls: "bg-danger-50 text-danger-700" } : { label: "Today", cls: "bg-gold-200/60 text-gold-600" };
+                  return (
+                    <li key={entryKey(item, done)}>
+                      <button type="button" onClick={() => view(item)} className={clsx("group relative flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-ink-50", fresh && "bg-gold-200/20")}>
+                        {fresh && <span aria-label="Unread" className="absolute left-1.5 top-5 h-1.5 w-1.5 rounded-full bg-gold-500" />}
+                        <span className={clsx("mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full", status.cls)}>
+                          {done ? <CheckCircle2 className="h-4 w-4" /> : item.overdue ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className={clsx("truncate text-[13px] text-ink-900", fresh ? "font-semibold" : "font-medium")}>{item.business_name || item.business_id}</span>
+                            <span className={clsx("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold", status.cls)}>{status.label}</span>
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] text-ink-500">{formatDay(item.follow_up_date)}{item.category && " · " + item.category}{item.phone && " · " + item.phone}</span>
+                          {item.remarks && <span className="mt-1 line-clamp-2 block whitespace-pre-line text-xs text-ink-700">{item.remarks}</span>}
+                        </span>
+                        <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-500" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
-          <p className="border-t border-ink-100 px-4 py-1.5 text-[11px] text-ink-500">Old notifications are cleared after one week.</p>
+          <p className="border-t border-ink-100 px-4 py-1.5 text-center text-[11px] text-ink-400">Click a reminder to open the lead · cleared after one week</p>
         </div>
       )}
     </div>

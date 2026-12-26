@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import { CalendarClock, Globe, History, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
@@ -28,10 +28,10 @@ function useNav(): NavItem[] {
 /** Company logo (white on black: blends into the dark header) and the product name. */
 function Brand() {
   return (
-    <NavLink to="/" className={clsx("flex shrink-0 items-center gap-3 rounded-control", focusRing)} aria-label="Business Lead Finder, Overview">
+    <NavLink to="/" className={clsx("brand-link group flex shrink-0 items-center gap-3 rounded-control", focusRing)} aria-label="Business Lead Finder, Overview">
       <img src={logo} alt="Creztio" width={1581} height={314} draggable={false} className="logo-on-dark hidden h-[18px] w-auto select-none sm:block" />
-      <span aria-hidden className="hidden h-5 w-px bg-white/20 sm:block" />
-      <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-white">Business Lead Finder</span>
+      <span aria-hidden className="hidden h-6 w-px bg-gradient-to-b from-transparent via-gold-400/70 to-transparent sm:block" />
+      <span className="brand-name whitespace-nowrap text-[15px] font-semibold tracking-tight">Business Lead Finder</span>
     </NavLink>
   );
 }
@@ -82,24 +82,25 @@ function TopNav() {
       <span
         aria-hidden
         className={clsx(
-          "pointer-events-none absolute top-1/2 h-9 -translate-y-1/2 rounded-control bg-white/[0.09] ring-1 ring-inset ring-white/10",
+          "pointer-events-none absolute top-1/2 h-9 -translate-y-1/2 rounded-full bg-gold-400/[0.10] ring-1 ring-inset ring-gold-400/25",
           // one transition class only (two would override each other)
           glide ? "transition-[left,width,opacity] duration-300 ease-soft" : "transition-opacity duration-200 ease-soft",
           visible && hover ? "opacity-100" : "opacity-0",
         )}
         style={hover ?? undefined}
       />
-      {NAV.map(({ to, label, icon: Icon }) => (
+      {NAV.map(({ to, label, icon: Icon }, i) => (
         <NavLink
           key={to}
           to={to}
           end={to === "/"}
+          style={{ animationDelay: `${120 + i * 55}ms` }}
           onMouseEnter={e => point(e.currentTarget)}
           onFocus={e => point(e.currentTarget)}
           className={({ isActive }) => clsx(
-            "group relative flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-2 text-[13.5px] font-medium",
+            "nav-in group relative flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-[13.5px] font-medium",
             "transition-colors duration-200 ease-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/60",
-            isActive ? "text-white" : "text-white/70 hover:text-white",
+            isActive ? "text-gold-200" : "text-white/75 hover:text-white",
           )}
         >
           {({ isActive }) => <>
@@ -151,7 +152,7 @@ function MobileNav({ onNavigate }: { onNavigate: () => void }) {
 
 export function Attribution({ dark = false }: { dark?: boolean }) {
   return (
-    <p className={dark ? "text-xs text-white/45 [&_a]:decoration-white/25 [&_a:hover]:text-gold-400" : "text-xs text-ink-500"}>
+    <p className={dark ? "text-xs text-white/65 [&_a]:decoration-white/25 [&_a:hover]:text-gold-400" : "text-xs text-ink-500"}>
       Data ©{" "}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline decoration-ink-300 underline-offset-2 hover:text-ink-700">OpenStreetMap contributors</a>
       {", "}
@@ -197,16 +198,16 @@ function UserMenu() {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div role="menu" className="anim-pop absolute right-0 z-40 mt-2 w-60 rounded-card border border-ink-200 bg-white p-1 shadow-pop">
-            <div className="border-b border-ink-100 px-3 py-2">
+          <div role="menu" className="anim-pop user-menu card-dark absolute right-0 z-40 mt-2 w-60 rounded-card p-1">
+            <div className="border-b border-white/10 px-3 py-2">
               <div className="truncate text-sm font-medium text-ink-800">{user.name}</div>
               <div className="truncate text-xs text-ink-500">{user.email}</div>
-              <RoleTag role={user.role} light className="mt-1.5" />
+              <RoleTag role={user.role} className="mt-1.5 inline-flex" />
             </div>
             <button
               role="menuitem"
               onClick={() => { setOpen(false); signOut(); }}
-              className="mt-1 flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm text-ink-700 transition-colors hover:bg-ink-100"
+              className="mt-1 flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm text-ink-700 transition-colors hover:bg-white/10"
             >
               <LogOut className="h-4 w-4" /> Sign out
             </button>
@@ -220,10 +221,28 @@ function UserMenu() {
 export default function Layout({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pathname } = useLocation();
+  // Every card sheen runs on the same clock, so they glide together instead of each starting when it appeared.
+  useEffect(() => {
+    let t = 0;
+    const sync = () => {
+      for (const a of document.getAnimations()) {
+        if ((a as CSSAnimation).animationName === "card-sheen" && a.startTime !== 0) a.startTime = 0;
+      }
+    };
+    // Only react when a dark card is added (not to every text change, which would run constantly while numbers count up).
+    const hasCard = (n: Node) => n instanceof Element && (n.classList.contains("card-dark") || n.querySelector(".card-dark") !== null);
+    const mo = new MutationObserver((list) => {
+      if (!list.some((m) => Array.from(m.addedNodes).some(hasCard))) return;
+      clearTimeout(t); t = window.setTimeout(sync, 80);
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    sync();
+    return () => { mo.disconnect(); clearTimeout(t); };
+  }, []);
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 bg-forest-900 shadow-[0_1px_0_rgb(216_189_130/0.18),0_6px_20px_-12px_rgb(0_0_0/0.5)]">
+      <header className="top-bar sticky top-0 z-20">
         <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-4 px-4 sm:px-6 lg:px-8">
           <button className={clsx("-ml-1 rounded-control p-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white active:bg-white/15 xl:hidden", focusRing)} onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
@@ -248,8 +267,8 @@ export default function Layout({ children }: { children?: ReactNode }) {
         <div key={pathname} className="anim-page mx-auto max-w-[1400px]">{children ?? <Outlet />}</div>
       </main>
 
-      <footer className="border-t border-ink-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-[1400px]"><Attribution /></div>
+      <footer className="border-t border-gold-400/25 bg-forest-950 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1400px]"><Attribution dark /></div>
       </footer>
     </div>
   );

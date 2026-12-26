@@ -78,12 +78,13 @@ export default function UsersPage() {
   return (
     <>
       <PageHeader
+        dark
         title="User Management"
         description="Approve Google accounts, choose what each person can do, and switch accounts off. Everyone signs in with Google."
         actions={<Button variant="primary" icon={<UserPlus className="h-4 w-4" />} onClick={() => setEditing("new")}>Add user</Button>}
       />
 
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row">
+      <div className="card-dark relative mb-3 flex flex-col gap-2 overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 p-3 sm:flex-row">
         <div className="relative flex-1">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
           <Input aria-label="Search users" className="pl-9" placeholder="Search by name or email" value={search} onChange={e => setSearch(e.target.value)} />
@@ -100,7 +101,7 @@ export default function UsersPage() {
         </Select>
       </div>
 
-      <section className="overflow-hidden rounded-card border border-ink-200 bg-white shadow-card">
+      <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton rows={5} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : rows.length === 0 ? (
           <EmptyState
             title={q.data.length ? "No one matches" : "No accounts yet"}
@@ -146,7 +147,7 @@ export default function UsersPage() {
           </div>
         )}
       </section>
-      <p className="mt-3 text-xs text-ink-500">
+      <p className="mt-3 rounded-xl bg-forest-900/90 px-3 py-2 text-xs font-medium text-[#f4efe0] ring-1 ring-gold-500/25">
         A user sees only the leads, searches and runs that belong to them. Existing leads without an owner stay with administrators until they are assigned.
       </p>
 

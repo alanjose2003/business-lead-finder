@@ -74,6 +74,7 @@ const ACTION_PERMISSIONS = Object.freeze({
   listUsers: 'MANAGE_USERS', createUser: 'MANAGE_USERS', updateUser: 'MANAGE_USERS', changeUserRole: 'MANAGE_USERS',
   updateUserPermissions: 'MANAGE_USERS', deactivateUser: 'MANAGE_USERS', activateUser: 'MANAGE_USERS', assignOwner: 'MANAGE_USERS',
   getAdminSummary: 'MANAGE_USERS',
+  getDailyLeadGeneration: 'VIEW_OVERVIEW', getTeamActivityFeed: 'MANAGE_USERS',
   getAdminTeamActivity: 'MANAGE_USERS', getUserDiscoveryDetails: 'MANAGE_USERS', getUserActivityDetails: 'MANAGE_USERS',
   getLeadDiscoveryAnalytics: 'MANAGE_USERS', getUserDiscoveryAnalytics: 'MANAGE_USERS', getLeadDiscoveryTrend: 'MANAGE_USERS',
   getTeamContributionAnalytics: 'MANAGE_USERS', getLeadQualityAnalytics: 'MANAGE_USERS', getTeamLeaderboard: 'MANAGE_USERS', getDiscoveryFollowUpComparison: 'MANAGE_USERS',

@@ -74,7 +74,7 @@ function SchedulerSettings() {
     if (Object.keys(next).length === 0) save.mutate();
   };
 
-  if (q.isError) return <><PageHeader title="Scheduler" /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
+  if (q.isError) return <><PageHeader dark title="Scheduler" /><Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card></>;
   const s = q.data;
   const auto = s?.automation;
   const dirty = s ? schedule !== s.schedule
@@ -84,7 +84,7 @@ function SchedulerSettings() {
 
   return (
     <>
-      <PageHeader title="Scheduler" />
+      <PageHeader dark title="Scheduler" description="How often searches run on their own, the daily limits, and follow-up reminders." />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
@@ -158,7 +158,7 @@ function SchedulerSettings() {
             )}
           </Card>
 
-          <div className="flex gap-2 rounded-card border border-brand-200 bg-brand-50 p-3 text-xs text-brand-900">
+          <div className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card flex gap-2 p-3 text-xs">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <p>Runs on Google's servers, so your computer can be off. Free limits: about 80 businesses per run, roughly 1,500 per day, and 3,000 Geoapify credits per day.</p>
           </div>

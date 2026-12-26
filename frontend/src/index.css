@@ -55,16 +55,17 @@
   --color-warning-800: #6b431c;
   --color-warning-900: #58381a;
 
-  --color-danger-50: #fbf1f0;
-  --color-danger-100: #f6dedb;
-  --color-danger-200: #ecbdb8;
-  --color-danger-300: #df948d;
-  --color-danger-400: #cd6b63;
-  --color-danger-500: #b84d45;
-  --color-danger-600: #a03d36;
-  --color-danger-700: #84322d;
-  --color-danger-800: #6c2b27;
-  --color-danger-900: #5a2623;
+  /* ruby: a richer red that sits well beside the petrol green and gold (the old brick red looked muddy) */
+  --color-danger-50: #fcf0f1;
+  --color-danger-100: #f7dcdf;
+  --color-danger-200: #eebcc1;
+  --color-danger-300: #e4959d;
+  --color-danger-400: #d9626a;
+  --color-danger-500: #c9444d;
+  --color-danger-600: #b02f3b;
+  --color-danger-700: #8e2630;
+  --color-danger-800: #721f28;
+  --color-danger-900: #5c1b22;
 
   --color-info-50: #eff5f9;
   --color-info-100: #dbe8f1;
@@ -117,6 +118,47 @@ body {
   background-size: 1rem;
 }
 
+/* Dark forest cards (Overview): the neutral greys flip to light tones inside, so the content needs no changes. */
+.card-dark {
+  --color-ink-900: #fbf7ec; --color-ink-800: #efe9d8; --color-ink-700: rgba(255, 255, 255, 0.82); --color-ink-600: rgba(255, 255, 255, 0.68);
+  --color-ink-500: rgba(255, 255, 255, 0.68); --color-ink-400: rgba(255, 255, 255, 0.58); --color-ink-300: rgba(255, 255, 255, 0.22);
+  --color-ink-200: rgba(255, 255, 255, 0.16); --color-ink-100: rgba(255, 255, 255, 0.1); --color-ink-50: rgba(255, 255, 255, 0.05);
+}
+/* The premium touch: a gold hairline across the top, a soft glow in the corner, a sheen that glides over on hover, and a gentle entrance. */
+.card-dark { animation: anim-card 520ms var(--ease-soft) both; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 24px -14px rgba(4, 25, 29, 0.55); }
+.card-dark::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--color-gold-400) 35%, var(--color-gold-200) 55%, transparent);
+  opacity: 0.75;
+}
+.card-dark::after {
+  content: ""; position: absolute; top: -3rem; right: -3rem; width: 9rem; height: 9rem; border-radius: 9999px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(216, 189, 130, 0.2), transparent);
+  transition: opacity 300ms ease, transform 500ms ease; opacity: 0.8;
+}
+.card-dark:hover::after { opacity: 1; transform: scale(1.25); }
+.card-dark > header { background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), transparent); }
+.card-dark > header h2 { letter-spacing: 0.04em; color: var(--color-gold-200); }
+.card-dark .tabular { text-shadow: 0 0 18px rgba(216, 189, 130, 0.18); }
+/* Status colours, buttons and notices inside the dark cards: light text on translucent tints instead of dark text on pale boxes. */
+.card-dark .text-success-700, .card-dark .text-success-600 { color: var(--color-success-300); }
+.card-dark .text-warning-700, .card-dark .text-warning-600 { color: var(--color-warning-300); }
+.card-dark .text-danger-700, .card-dark .text-danger-600 { color: var(--color-danger-300); }
+.card-dark .text-info-700, .card-dark .text-info-600 { color: var(--color-info-300); }
+.card-dark .bg-success-50 { background-color: rgba(82, 163, 123, 0.16); }
+.card-dark .bg-warning-50 { background-color: rgba(219, 160, 67, 0.16); }
+.card-dark .bg-danger-50 { background-color: rgba(217, 98, 106, 0.16); }
+.card-dark .bg-info-50 { background-color: rgba(120, 160, 200, 0.16); }
+.card-dark .ring-success-200 { --tw-ring-color: rgba(82, 163, 123, 0.4); }
+.card-dark .ring-warning-200 { --tw-ring-color: rgba(219, 160, 67, 0.4); }
+.card-dark .ring-danger-200 { --tw-ring-color: rgba(217, 98, 106, 0.45); }
+.card-dark .ring-info-200 { --tw-ring-color: rgba(120, 160, 200, 0.4); }
+.card-dark button.border-danger-200 { background: rgba(255, 255, 255, 0.05); color: var(--color-danger-300); border-color: rgba(228, 149, 157, 0.45); }
+.card-dark button.border-danger-200:hover { background: rgba(217, 98, 106, 0.18); color: var(--color-danger-200); border-color: var(--color-danger-300); }
+.card-dark button.bg-danger-600 { box-shadow: 0 0 0 1px rgba(228, 149, 157, 0.35), 0 6px 16px -8px rgba(201, 68, 77, 0.85); }
+.card-dark .text-brand-600, .card-dark .text-brand-700 { color: var(--color-gold-200); }
+.card-dark .text-brand-600:hover, .card-dark .text-brand-700:hover { color: var(--color-gold-400); }
+
 /* Numbers line up in tables and cards. */
 .tabular { font-variant-numeric: tabular-nums; }
 
@@ -133,6 +175,34 @@ body {
 @keyframes anim-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes anim-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
+@keyframes anim-flow { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes anim-eq { 0%, 100% { transform: scaleY(0.18); } 50% { transform: scaleY(0.95); } }
+@keyframes anim-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes anim-sweep { from { transform: translateX(0); } to { transform: translateX(520%); } }
+@keyframes anim-glow { 0%, 100% { filter: drop-shadow(0 0 0 rgba(20,106,119,0)); } 50% { filter: drop-shadow(0 0 6px rgba(20,106,119,0.75)); } }
+@keyframes anim-orbit { to { transform: rotate(360deg); } }
+@keyframes anim-chase { 0%, 100% { opacity: 0.18; } 40% { opacity: 1; } }
+@keyframes anim-raygl { 0%, 100% { filter: drop-shadow(0 0 0 rgba(20,106,119,0)); } 50% { filter: drop-shadow(0 0 5px rgba(20,106,119,0.9)); } }
+@keyframes anim-travel { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -300; } }
+@keyframes anim-ring { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(3.4); opacity: 0; } }
+@keyframes anim-foil { from { transform: translateX(0); } to { transform: translateX(520%); } }
+@keyframes anim-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes anim-card { from { opacity: 0; transform: translateY(14px) scale(0.94); } to { opacity: 1; transform: none; } }
+.anim-flow { animation: anim-flow 6s linear infinite; }
+.anim-flow-slow { animation: anim-flow 11s linear infinite; }
+.anim-flow-fast { animation: anim-flow 4s linear infinite; }
+.anim-eq { animation: anim-eq 1100ms ease-in-out infinite; }
+.anim-grow { animation: anim-grow 650ms var(--ease-soft) both; }
+.anim-sweep { animation: anim-sweep 3200ms ease-in-out 700ms infinite; }
+.anim-glow { animation: anim-grow 650ms var(--ease-soft) both, anim-glow 2200ms ease-in-out 900ms infinite; }
+.anim-orbit { transform-origin: 100px 100px; transform-box: view-box; animation: anim-orbit 9s linear infinite; }
+.anim-chase { animation: anim-chase 1400ms ease-in-out infinite; }
+.anim-ray-glow { stroke-dasharray: 1; animation: anim-draw 1100ms var(--ease-soft) 250ms both, anim-raygl 2400ms ease-in-out 1.6s infinite; }
+.anim-travel { stroke-dasharray: 60 240; animation: anim-travel 2.2s linear infinite; }
+.anim-ring { transform-box: fill-box; transform-origin: center; animation: anim-ring 2.4s ease-out 1.2s infinite; }
+.anim-foil { animation: anim-foil 7s ease-in-out 1.5s infinite; }
+.anim-draw { stroke-dasharray: 1; animation: anim-draw 1100ms var(--ease-soft) 250ms both; }
+.anim-card { animation: anim-card 520ms var(--ease-soft) both; }
 .anim-fade { animation: anim-fade 160ms var(--ease-soft) both; }
 .anim-fade-out { animation: anim-fade-out 150ms ease-in both; }
 .anim-pop { animation: anim-pop 200ms var(--ease-soft) both; }
@@ -201,3 +271,348 @@ body {
 /* Overview: "Show me the Run button" briefly rings the existing Run now button in gold. */
 @keyframes run-attention { 0% { box-shadow: 0 0 0 0 rgb(198 161 91 / 0.75); } 100% { box-shadow: 0 0 0 12px rgb(198 161 91 / 0); } }
 .run-attention { animation: run-attention 900ms ease-out 3; }
+
+/* Form controls and buttons inside dark cards */
+.card-dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .card-dark select, .card-dark textarea {
+  background-color: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.16); color: #fff; box-shadow: none; color-scheme: dark;
+}
+.card-dark input::placeholder, .card-dark textarea::placeholder { color: rgba(255, 255, 255, 0.4); }
+.card-dark input:not([type="checkbox"]):not([type="radio"]):hover, .card-dark select:hover, .card-dark textarea:hover { border-color: rgba(216, 189, 130, 0.5); }
+.card-dark input:focus, .card-dark select:focus, .card-dark textarea:focus { border-color: var(--color-gold-400); --tw-ring-color: rgba(216, 189, 130, 0.22); }
+.card-dark select option { background: var(--color-forest-900); color: #fff; }
+.card-dark input:disabled, .card-dark select:disabled, .card-dark textarea:disabled { background-color: rgba(255, 255, 255, 0.04); color: rgba(255, 255, 255, 0.45); }
+.card-dark button.bg-white { background-color: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); color: #fff; box-shadow: none; }
+.card-dark button.bg-white:hover { background-color: rgba(255, 255, 255, 0.15); border-color: rgba(216, 189, 130, 0.55); }
+.card-dark button.bg-brand-600 { background-color: var(--color-gold-400); color: var(--color-forest-950); }
+.card-dark button.bg-brand-600:hover { background-color: var(--color-gold-200); }
+.card-dark .border-ink-200, .card-dark .border-ink-100 { border-color: rgba(255, 255, 255, 0.12); }
+
+/* Window colour: a soft sage wash instead of flat paper. */
+html { background: #dfe9e2; }
+body { background: linear-gradient(165deg, #e2ece5 0%, #e9eee4 55%, #dfe8e6 100%); background-attachment: fixed; }
+
+/* Glossy cards, like the daily lead generation card: a glassy highlight across the top, a gold underline under the heading, a sheen on hover. */
+.card-dark { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0) 60%), linear-gradient(to bottom right, var(--color-forest-950), var(--color-forest-900), var(--color-forest-800)); }
+.card-dark > header { position: relative; border-bottom-color: transparent; }
+.card-dark > header::after {
+  content: ""; position: absolute; left: 1rem; bottom: 0; width: 2.5rem; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-gold-400), var(--color-gold-200)); box-shadow: 0 0 10px rgba(216, 189, 130, 0.5);
+  transition: width 350ms var(--ease-soft);
+}
+.card-dark:hover > header::after { width: 4.5rem; }
+.card-dark > header h2 { color: var(--color-gold-200); text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.12em; }
+.card-dark > div:first-of-type { position: relative; }
+
+/* Foil sheen: a band of light that glides across each dark card (compositor-only: transform, no repaint). */
+@keyframes card-sheen { from { transform: translateX(0) skewX(-16deg); } to { transform: translateX(420%) skewX(-16deg); } }
+.card-dark.overflow-hidden::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; right: auto; height: auto; border-radius: 0; opacity: 1;
+  background: linear-gradient(90deg, transparent, rgba(236, 220, 184, 0.13), transparent); pointer-events: none; will-change: transform;
+  animation: card-sheen 7s ease-in-out 1.5s infinite;
+}
+@media (prefers-reduced-motion: reduce) { .card-dark.overflow-hidden::after { animation: none; display: none; } }
+
+/* Window colour matched to the theme: petrol green wash with a warm gold glow. */
+html { background: #cfdfd9; }
+body {
+  background:
+    radial-gradient(60rem 40rem at 100% 0%, rgba(216, 189, 130, 0.38), transparent 65%),
+    radial-gradient(55rem 40rem at 0% 100%, rgba(30, 110, 118, 0.26), transparent 65%),
+    linear-gradient(170deg, #d3e3dc 0%, #dbe5dc 50%, #e4e6d6 100%);
+  background-attachment: fixed;
+}
+
+/* Premium finish. Window: warm ivory into pale petrol, soft gold and teal light, a fine grain, a gentle vignette. */
+html { background: #dde6e0; }
+body {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.1 0 0 0 0 0.2 0 0 0 0 0.2 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(70rem 46rem at 100% -8%, rgba(216, 189, 130, 0.42), transparent 62%),
+    radial-gradient(60rem 44rem at -6% 104%, rgba(24, 104, 112, 0.24), transparent 62%),
+    radial-gradient(90rem 60rem at 50% 50%, transparent 55%, rgba(8, 40, 46, 0.10) 100%),
+    linear-gradient(172deg, #e8efe9 0%, #e1e9e1 45%, #e9e6d6 100%);
+  background-attachment: fixed;
+}
+::selection { background: rgba(216, 189, 130, 0.45); color: var(--color-forest-950); }
+
+/* Light panels: crisp white with a hairline edge and layered, soft shadow. */
+.bg-white.rounded-card:not([role="dialog"]):not([role="menu"]) {
+  border-color: rgba(10, 58, 66, 0.10);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(8, 40, 46, 0.06), 0 10px 28px -16px rgba(8, 40, 46, 0.28);
+}
+/* Dark cards: deeper, layered shadow so they sit above the page. */
+.card-dark { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.10) inset, 0 2px 4px rgba(4, 25, 29, 0.18), 0 16px 36px -18px rgba(4, 25, 29, 0.6); }
+
+/* Slim, quiet scrollbars. */
+* { scrollbar-width: thin; scrollbar-color: rgba(10, 58, 66, 0.35) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: rgba(10, 58, 66, 0.3); border-radius: 9999px; border: 2px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(169, 134, 74, 0.6); background-clip: content-box; }
+
+/* Gold focus ring and smoother page title. */
+h1 { letter-spacing: -0.015em; }
+
+/* Backdrop: emerald melting into sage, drawn once on a fixed layer (no repaint while scrolling). */
+html { min-height: 100%; background: #7aaba1; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.1 0 0 0 0 0.2 0 0 0 0 0.2 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120rem 90rem at 0% 0%, rgba(12, 88, 98, 0.74), rgba(12, 88, 98, 0.42) 30%, rgba(12, 88, 98, 0.12) 60%, transparent 100%),
+    radial-gradient(120rem 90rem at 100% 100%, rgba(214, 178, 100, 0.18), rgba(214, 178, 100, 0.09) 30%, rgba(214, 178, 100, 0.03) 60%, transparent 100%),
+    radial-gradient(100rem 80rem at 100% 0%, rgba(198, 170, 110, 0.08), rgba(198, 170, 110, 0.03) 45%, transparent 100%),
+    radial-gradient(100rem 80rem at 0% 100%, rgba(14, 96, 104, 0.42), rgba(14, 96, 104, 0.16) 45%, transparent 100%),
+    linear-gradient(135deg, #5a928f 0%, #689d98 30%, #80ae9f 60%, #98b9a2 100%); }
+body { background: transparent; }
+
+/* Colour audit: the window is now green, so the muted greys that sit directly on it are darkened for contrast (white panels read the same or better). */
+:root { --color-ink-400: #6f695e; --color-ink-500: #4e4941; --color-ink-600: #3d3934; }
+.card-dark {
+  --color-ink-400: rgba(255, 255, 255, 0.58); --color-ink-500: rgba(255, 255, 255, 0.68); --color-ink-600: rgba(255, 255, 255, 0.78);
+}
+
+/* Premium touches: primary buttons get a petrol gradient with a gold hairline; panels lift a little on hover. */
+button.bg-brand-600:not(.card-dark *), a.bg-brand-600:not(.card-dark *) {
+  background-image: linear-gradient(180deg, var(--color-forest-600), var(--color-forest-800));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 0 0 1px rgba(216, 189, 130, 0.35), 0 6px 14px -8px rgba(4, 25, 29, 0.7);
+}
+button.bg-brand-600:not(.card-dark *):hover, a.bg-brand-600:not(.card-dark *):hover { background-image: linear-gradient(180deg, var(--color-forest-700), var(--color-forest-900)); }
+
+/* No flowing sheen (or entrance) on cards that sit inside pop-up windows. */
+[role="dialog"] .card-dark::after { display: none; }
+[role="dialog"] .card-dark { animation: none; background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0) 60%), linear-gradient(to bottom right, var(--color-forest-950), var(--color-forest-900), var(--color-forest-800)); background-size: 100% 100%; }
+
+/* Pop-up windows wear the same petrol-green backdrop as the pages (no gloss). */
+[role="dialog"].bg-white {
+  background:
+    radial-gradient(60rem 44rem at 0% 0%, rgba(12, 88, 98, 0.50), rgba(12, 88, 98, 0.18) 50%, transparent 100%),
+    radial-gradient(60rem 44rem at 100% 100%, rgba(14, 96, 104, 0.34), transparent 100%),
+    linear-gradient(135deg, #5a928f 0%, #689d98 30%, #80ae9f 60%, #98b9a2 100%);
+  border-color: rgba(7, 42, 48, 0.35);
+}
+[role="dialog"].bg-white > header, [role="dialog"].bg-white > footer { background-color: rgba(255, 255, 255, 0.22); border-color: rgba(7, 42, 48, 0.15); }
+[role="dialog"].bg-white .bg-ink-50 { background-color: transparent; }
+
+/* The white capsule fields (filter selects, saved-filter picker, name box) become deep forest with gold edges. */
+select.rounded-full.bg-white, button.rounded-full.bg-white, input.rounded-full.bg-white {
+  --color-ink-900: #fbf7ec; --color-ink-800: #efe9d8; --color-ink-700: rgba(255, 255, 255, 0.85); --color-ink-600: rgba(255, 255, 255, 0.72);
+  --color-ink-500: rgba(255, 255, 255, 0.6); --color-ink-400: rgba(255, 255, 255, 0.5);
+  background-color: var(--color-forest-900); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent);
+  border-color: rgba(216, 189, 130, 0.5); color: #fbf7ec; color-scheme: dark;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset, 0 4px 10px -6px rgba(4, 25, 29, 0.6);
+}
+select.rounded-full.bg-white:hover, button.rounded-full.bg-white:hover { border-color: var(--color-gold-400); }
+select.rounded-full.bg-white option { background: var(--color-forest-900); color: #fbf7ec; }
+input.rounded-full.bg-white::placeholder { color: rgba(255, 255, 255, 0.45); }
+
+/* Every light capsule outside the dark cards (filter chips, neutral badges, tabs, variable chips) wears the forest and gold finish. */
+span.rounded-full.bg-brand-50:not(.card-dark *), span.rounded-full.bg-ink-100:not(.card-dark *), button.rounded-full.bg-ink-100:not(.card-dark *) {
+  background-color: var(--color-forest-900); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent);
+  color: #fbf7ec; border-color: rgba(216, 189, 130, 0.5); --tw-ring-color: rgba(216, 189, 130, 0.45);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset;
+}
+span.rounded-full.bg-brand-50:not(.card-dark *) .text-brand-700\/80 { color: var(--color-gold-200); }
+span.rounded-full.bg-brand-50:not(.card-dark *) button { color: var(--color-gold-200); }
+span.rounded-full.bg-brand-50:not(.card-dark *) button:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+button.rounded-full.bg-ink-100:not(.card-dark *):hover { background-color: var(--color-forest-800); color: #fff; }
+button.rounded-full.text-brand-700:not(.card-dark *) { color: var(--color-forest-900); }
+/* the active tab keeps standing out */
+button.rounded-full.bg-forest-900 { background-image: linear-gradient(180deg, rgba(216, 189, 130, 0.35), rgba(216, 189, 130, 0.12)); box-shadow: 0 0 0 1px rgba(216, 189, 130, 0.6); }
+
+/* Status capsules inside pop-up windows: deep forest fill, the status colour kept in the text and ring. */
+[role="dialog"] span.rounded-full.ring-1 { background-color: var(--color-forest-900); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset; }
+[role="dialog"] span.rounded-full.text-success-700 { color: var(--color-success-300); --tw-ring-color: rgba(82, 163, 123, 0.6); }
+[role="dialog"] span.rounded-full.text-warning-700 { color: var(--color-warning-300); --tw-ring-color: rgba(219, 160, 67, 0.6); }
+[role="dialog"] span.rounded-full.text-danger-700 { color: var(--color-danger-300); --tw-ring-color: rgba(228, 149, 157, 0.65); }
+[role="dialog"] span.rounded-full.text-info-700 { color: var(--color-info-300); --tw-ring-color: rgba(120, 160, 200, 0.6); }
+[role="dialog"] span.rounded-full.bg-ink-100 { color: rgba(255, 255, 255, 0.82); --tw-ring-color: rgba(255, 255, 255, 0.25); }
+[role="dialog"] span.rounded-full.text-brand-600 { color: var(--color-gold-200); --tw-ring-color: rgba(216, 189, 130, 0.55); }
+
+/* Hovering or picking a lead row in a dark card: a soft gold tint instead of a white wash. */
+.card-dark .hover\:bg-brand-50\/40:hover, .card-dark .hover\:bg-brand-50:hover { background-color: rgba(216, 189, 130, 0.14); }
+.card-dark .bg-brand-50\/60, .card-dark .bg-brand-50 { background-color: rgba(216, 189, 130, 0.2); }
+.card-dark .hover\:bg-brand-100:hover, .card-dark .hover\:bg-ink-100:hover { background-color: rgba(255, 255, 255, 0.12); }
+
+/* Better row highlight: a light glass lift with a gold bar on the left edge. */
+.card-dark .hover\:bg-brand-50\/40:hover, .card-dark .hover\:bg-brand-50:hover { background-color: rgba(255, 255, 255, 0.08); background-image: linear-gradient(90deg, rgba(216, 189, 130, 0.14), transparent 55%); }
+.card-dark tr.hover\:bg-brand-50\/40:hover > td:first-child { box-shadow: inset 3px 0 0 var(--color-gold-400); }
+.card-dark tr.bg-brand-50\/60 { background-color: rgba(216, 189, 130, 0.10); background-image: linear-gradient(90deg, rgba(216, 189, 130, 0.22), transparent 60%); }
+.card-dark tr.bg-brand-50\/60 > td:first-child { box-shadow: inset 3px 0 0 var(--color-gold-500); }
+
+/* Graph pop-ups: the chart panel is a dark forest card; the pop-up body around it is transparent so only the panel shows. */
+[role="dialog"] .card-dark .bg-ink-50 { background-color: rgba(255, 255, 255, 0.05); }
+[role="dialog"] .card-dark::before { display: none; }
+[role="dialog"] .card-dark .bg-gold-200\/50 { background-color: rgba(216, 189, 130, 0.22); }
+[role="dialog"] .card-dark .text-gold-600 { color: var(--color-gold-200); }
+[role="dialog"] .card-dark .bg-forest-50 { background-color: rgba(255, 255, 255, 0.12); }
+[role="dialog"] .card-dark .text-forest-700 { color: var(--color-gold-200); }
+
+/* Tables in dark cards: a gold header line, taller rows, a soft stripe, and a sticky header where the table scrolls. */
+.card-dark thead { background: rgba(255, 255, 255, 0.06); border-bottom: 1px solid rgba(216, 189, 130, 0.45); }
+.card-dark thead th { color: var(--color-gold-200); letter-spacing: 0.1em; position: sticky; top: 0; z-index: 1; background: inherit; }
+.card-dark tbody tr { transition: background-color 150ms ease; }
+.card-dark tbody tr:nth-child(even) { background-color: rgba(255, 255, 255, 0.025); }
+.card-dark tbody td { padding-top: 0.8rem; padding-bottom: 0.8rem; }
+/* Empty states: a glowing gold ring around the icon. */
+.card-dark .rounded-full.bg-ink-100.p-2\.5 { background: radial-gradient(closest-side, rgba(216, 189, 130, 0.22), rgba(255, 255, 255, 0.06)); color: var(--color-gold-200); box-shadow: 0 0 0 1px rgba(216, 189, 130, 0.4), 0 0 22px rgba(216, 189, 130, 0.25); }
+.card-dark h3.text-sm.font-semibold { letter-spacing: 0.01em; }
+
+/* White tiles inside dark cards (person cards, user picker, legend tiles) become frosted forest so their light text stays readable. */
+.card-dark .bg-white:not(button):not(input):not(select):not(textarea):not(.rounded-full) {
+  background-color: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.16); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+}
+.card-dark summary.bg-white:hover, .card-dark a.bg-white:hover { border-color: rgba(216, 189, 130, 0.55); }
+.card-dark div.bg-white.shadow-pop { background-color: var(--color-forest-900); border-color: rgba(216, 189, 130, 0.4); }
+.card-dark .hover\:bg-ink-50:hover { background-color: rgba(255, 255, 255, 0.1); }
+.card-dark input[type="checkbox"] { accent-color: var(--color-gold-500); }
+
+/* Page banners: their action buttons (Refresh, Clear, Export, ...) wear the forest and gold finish. */
+.page-banner button.bg-white, .page-banner a.bg-white {
+  background-color: var(--color-forest-900); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent);
+  border-color: rgba(216, 189, 130, 0.5); color: var(--color-gold-200); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset;
+}
+.page-banner button.bg-white:hover, .page-banner a.bg-white:hover { border-color: var(--color-gold-400); background-color: var(--color-forest-800); color: #fff; }
+.page-banner button.border-danger-200 { background-color: rgba(176, 47, 59, 0.22); color: var(--color-danger-300); border-color: rgba(228, 149, 157, 0.55); }
+.page-banner button.border-danger-200:hover { background-color: rgba(176, 47, 59, 0.4); color: #fff; }
+
+/* Cards on the page: icon tiles and tones tuned for the dark finish. */
+.card-dark .bg-forest-50 { background-color: rgba(255, 255, 255, 0.12); }
+.card-dark .text-forest-700 { color: var(--color-gold-200); }
+.card-dark .bg-gold-200\/50 { background-color: rgba(216, 189, 130, 0.22); }
+.card-dark .text-gold-600 { color: var(--color-gold-200); }
+.card-dark input[type="checkbox"] { accent-color: var(--color-gold-500); }
+
+/* Bell panel: tones for the dark panel. */
+.card-dark .bg-danger-50\/60 { background-color: rgba(217, 98, 106, 0.16); }
+.card-dark .border-danger-100 { border-color: rgba(228, 149, 157, 0.3); }
+.card-dark .text-success-500 { color: var(--color-success-300); }
+/* The capsule dropdowns keep a gold arrow on the dark fill. */
+select.rounded-full.bg-white.select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23d8bd82' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E"), linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent);
+  background-repeat: no-repeat, no-repeat; background-position: right 0.9rem center, 0 0; background-size: 1rem, 100% 100%;
+}
+
+/* Pop-up footers: the secondary buttons (Cancel, Save, Reset) share the forest and gold finish. */
+[role="dialog"] footer button.bg-white, [role="dialog"] footer a.bg-white {
+  background-color: var(--color-forest-900); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent);
+  border-color: rgba(216, 189, 130, 0.5); color: var(--color-gold-200); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset;
+}
+[role="dialog"] footer button.bg-white:hover { border-color: var(--color-gold-400); background-color: var(--color-forest-800); color: #fff; }
+
+/* While a pop-up or side panel is open, the page behind it holds still: blurring a moving page every frame made everything lag. */
+body:has([aria-modal="true"]) #root *, body:has([aria-modal="true"]) #root *::before, body:has([aria-modal="true"]) #root *::after { animation-play-state: paused !important; }
+
+/* Dropdown lists inside dark cards are solid (they overlap other content, so they must never be see-through). */
+.card-dark div.bg-white.shadow-pop:not(button):not(input) { background-color: var(--color-forest-900) !important; background-image: none; border-color: rgba(216, 189, 130, 0.45); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.6); }
+
+/* Scrolling tables: the sticky header and footer rows are solid, so rows never show through them. */
+.card-dark thead th { background-color: #0f3d46; background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.07)); }
+.card-dark tfoot, .card-dark tfoot td, .card-dark tfoot th { background-color: #0f3d46; background-image: linear-gradient(180deg, rgba(216, 189, 130, 0.12), rgba(216, 189, 130, 0.12)); box-shadow: 0 -1px 0 rgba(216, 189, 130, 0.35); }
+.card-dark tfoot { z-index: 2; }
+
+/* Dropdown panels (menus, pickers, suggestion lists): softly curved borders. */
+[role="menu"], [role="listbox"], div.absolute.shadow-pop.rounded-control, div.absolute.shadow-pop.rounded-card, ul.absolute.shadow-pop {
+  border-radius: 1rem; overflow-x: hidden;
+}
+div.absolute.shadow-pop.rounded-control { padding: 0.375rem; }
+[role="menu"] > *, [role="listbox"] > * { border-radius: 0.65rem; }
+
+/* Dropdown boxes on every page: curved, with a soft gloss, a gold arrow and a gold glow on hover and focus. */
+select.select-chevron:not(.rounded-full) {
+  border-radius: 0.9rem; padding-left: 0.95rem; font-weight: 500;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.card-dark select.select-chevron:not(.rounded-full) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23d8bd82' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E"), linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0));
+  background-repeat: no-repeat, no-repeat; background-position: right 0.8rem center, 0 0; background-size: 1rem, 100% 100%;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 4px 10px -8px rgba(0, 0, 0, 0.6);
+}
+.card-dark select.select-chevron:not(.rounded-full):hover { border-color: rgba(216, 189, 130, 0.65); box-shadow: 0 0 0 3px rgba(216, 189, 130, 0.12), 0 6px 14px -8px rgba(0, 0, 0, 0.7); }
+.card-dark select.select-chevron:not(.rounded-full):focus { border-color: var(--color-gold-400); box-shadow: 0 0 0 3px rgba(216, 189, 130, 0.22); }
+select.select-chevron:not(.card-dark *):not(.rounded-full):hover { border-color: var(--color-gold-500); box-shadow: 0 0 0 3px rgba(198, 161, 91, 0.14); }
+select.select-chevron:not(.card-dark *):not(.rounded-full):focus { border-color: var(--color-gold-500); box-shadow: 0 0 0 3px rgba(198, 161, 91, 0.24); }
+/* Text boxes beside the dropdowns share the same curve. */
+.card-dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.rounded-full) { border-radius: 0.9rem; }
+
+/* Dropped lists: curved, dark forest with a gold edge (Chrome and Edge 135+; other browsers keep the standard list). */
+@supports (appearance: base-select) {
+  select.select-chevron, select.select-chevron::picker(select) { appearance: base-select; }
+  select.select-chevron { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background-image: none !important; padding-right: 0.8rem; }
+  select.select-chevron::picker-icon {
+    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23c6a15b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+    display: block; width: 1rem; height: 1rem; transition: rotate 200ms ease;
+  }
+  select.select-chevron:open::picker-icon { rotate: 180deg; }
+  select.select-chevron::picker(select) {
+    border: 1px solid rgba(216, 189, 130, 0.5); border-radius: 1rem; padding: 0.4rem; margin-top: 0.4rem;
+    background: linear-gradient(160deg, var(--color-forest-800), var(--color-forest-950));
+    box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04) inset; max-height: 18rem;
+  }
+  select.select-chevron option { padding: 0.55rem 0.8rem; border-radius: 0.65rem; color: #fbf7ec; font-size: 0.875rem; font-weight: 500; }
+  select.select-chevron option:hover, select.select-chevron option:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+  select.select-chevron option:checked { background: rgba(216, 189, 130, 0.22); color: var(--color-gold-200); font-weight: 600; }
+  select.select-chevron option::checkmark { color: var(--color-gold-400); }
+  select.select-chevron option:disabled { opacity: 0.45; }
+}
+
+/* Loading placeholders: calm deep forest bars with a faint, slow gold shimmer. */
+.skeleton {
+  background: linear-gradient(90deg, rgba(14, 78, 90, 0.7) 30%, rgba(216, 189, 130, 0.13) 45%, rgba(14, 78, 90, 0.7) 60%);
+  background-size: 300% 100%;
+  animation-duration: 2.6s; animation-timing-function: ease-in-out;
+  box-shadow: 0 0 0 1px rgba(216, 189, 130, 0.08) inset;
+}
+
+/* Small status capsules in dark cards: a touch lighter so the 11px text stays crisp. */
+.card-dark span.rounded-full.text-success-700, .card-dark span.rounded-full.text-success-600 { color: var(--color-success-200); }
+.card-dark span.rounded-full.text-danger-700, .card-dark span.rounded-full.text-danger-600 { color: var(--color-danger-200); }
+.card-dark span.rounded-full.text-warning-700, .card-dark span.rounded-full.text-warning-600 { color: var(--color-warning-200); }
+.card-dark span.rounded-full.text-info-700, .card-dark span.rounded-full.text-info-600 { color: var(--color-info-200); }
+.card-dark button.border-danger-200, .page-banner button.border-danger-200 { color: var(--color-danger-200); }
+
+/* Disabled buttons in dark cards stay readable (dimmed, not faded out). */
+.card-dark button:disabled { opacity: 0.78; }
+
+/* Pop-up windows sit on a mid-tone green: darken the muted greys so hints, subtitles and captions stay readable. */
+[role="dialog"].bg-white {
+  --color-ink-400: #4f4a41; --color-ink-500: #3d3933; --color-ink-600: #2b2823;
+}
+[role="dialog"].bg-white .card-dark { --color-ink-400: rgba(255,255,255,.58); --color-ink-500: rgba(255,255,255,.68); --color-ink-600: rgba(255,255,255,.78); }
+[role="dialog"].bg-white input::placeholder, [role="dialog"].bg-white textarea::placeholder { color: #6b665b; opacity: 1; }
+[role="dialog"].bg-white button.text-ink-500, [role="dialog"].bg-white .text-ink-400 { color: var(--color-ink-400); }
+
+/* Lighter sage surface for pop-ups so dark labels, hints and captions read at 4.5:1 or better. */
+[role="dialog"].bg-white {
+  background:
+    radial-gradient(50rem 36rem at 0% 0%, rgba(20, 106, 119, 0.16), transparent 100%),
+    linear-gradient(135deg, #8fc0b6 0%, #a3cabd 45%, #b6d5c5 100%);
+}
+[role="dialog"].bg-white > header, [role="dialog"].bg-white > footer { background-color: rgba(255, 255, 255, 0.3); }
+
+/* Disabled primary buttons in pop-ups: deep forest, dimmed, with cream text (was pale grey-teal). */
+[role="dialog"].bg-white button.w-full:disabled { background: #2f6a72 !important; color: #f4efe0 !important; opacity: .85; }
+[role="dialog"].bg-white button.text-brand-600:disabled, [role="dialog"].bg-white button:disabled.text-ink-400 { color: #4f4a41; }
+
+/* ===== Top bar: deep petrol glass, gold hairline, gentle entrance ===== */
+.top-bar {
+  background:
+    radial-gradient(40rem 8rem at 8% -40%, rgba(216,189,130,.14), transparent 70%),
+    linear-gradient(180deg, rgba(7,42,48,.97), rgba(4,25,29,.97));
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 10px 28px -14px rgba(0,0,0,.6);
+  animation: bar-drop .6s cubic-bezier(.2,.7,.2,1) both;
+}
+.top-bar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(216,189,130,.55) 20%, rgba(236,220,184,.8) 50%, rgba(216,189,130,.55) 80%, transparent);
+}
+@keyframes bar-drop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes nav-rise { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.nav-in { animation: nav-rise .5s cubic-bezier(.2,.7,.2,1) both; }
+.brand-name {
+  background: linear-gradient(100deg, #fbf7ec 0%, #ecdcb8 55%, #d8bd82 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  letter-spacing: .01em; transition: filter .25s ease;
+}
+.brand-link:hover .brand-name { filter: brightness(1.12) drop-shadow(0 0 8px rgba(216,189,130,.35)); }
+.brand-link img { transition: transform .35s cubic-bezier(.2,.7,.2,1), opacity .25s; opacity: .95; }
+.brand-link:hover img { transform: translateX(-1px) scale(1.03); opacity: 1; }
+.user-menu { transform-origin: top right; }
+@media (prefers-reduced-motion: reduce) { .top-bar, .nav-in { animation: none; } }
