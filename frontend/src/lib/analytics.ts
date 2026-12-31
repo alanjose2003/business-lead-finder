@@ -39,8 +39,8 @@ export type AFilters = {
 export const EMPTY_FILTERS: AFilters = { range: "last30", from: "", to: "", users: [], category: "", location: "", source: "" };
 
 export const RANGE_OPTIONS: [string, string][] = [
-  ["today", "Today"], ["yesterday", "Yesterday"], ["last7", "Last 7 days"], ["last30", "Last 30 days"],
-  ["thismonth", "This month"], ["lastmonth", "Last month"], ["", "All time"], ["custom", "Custom range"],
+  ["today", "Today"], ["yesterday", "Yesterday"], ["last7", "Last 7 Days"], ["last30", "Last 30 Days"],
+  ["thismonth", "This Month"], ["lastmonth", "Last Month"], ["", "All Time"], ["custom", "Custom Range"],
 ];
 
 /** The request parameters for a set of filters (custom without both dates behaves as all time on the server). */

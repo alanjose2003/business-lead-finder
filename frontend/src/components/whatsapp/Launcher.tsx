@@ -77,6 +77,13 @@ export function WhatsAppLauncher() {
     setOpen(o => !o);
   };
   useEffect(() => () => { document.body.style.userSelect = ""; }, []);
+  // Escape closes the chats panel, like every other pop-up.
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
 
   // The Overview's own data loads first: WhatsApp starts checking a few seconds later, so the two never compete for Apps Script.
   const [ready, setReady] = useState(false);

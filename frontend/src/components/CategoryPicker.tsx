@@ -80,7 +80,7 @@ export function CategoryPicker({ catalog, loading, value, onChange, error }: {
                 </div>
                 <div className="flex items-center gap-1 text-xs">
                   <button type="button" className="rounded px-2 py-1 text-brand-600 hover:bg-brand-50" onClick={() => setAllOf(main, picked !== main.subs.length)}>
-                    {picked === main.subs.length ? "Clear all" : "Select all"}
+                    {picked === main.subs.length ? "Clear All" : "Select All"}
                   </button>
                   <button type="button" className="rounded p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-600" onClick={() => removeMain(main)} aria-label={`Remove ${main.name}`}>
                     <X className="h-4 w-4" />

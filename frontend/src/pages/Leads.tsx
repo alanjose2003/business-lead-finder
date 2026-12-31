@@ -12,17 +12,13 @@ import { LeadWhatsAppButton } from "../components/whatsapp/Chat";
 import { SocialLinkIcon } from "../components/SocialIcons";
 import { api } from "../lib/api";
 import type { Lead, ListParams, OverviewFilters, Paged } from "../lib/types";
-import {
-  downloadText, formatDate, humanize, safeUrl,
-  splitLinks, splitPhones, formatDay, todayYmd,
-} from "../lib/format";
+import { downloadText, formatDate, humanize, safeUrl, splitLinks, splitPhones, formatDay, todayYmd, googleSearchUrl } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import {
   DEFAULT_LEAD_STATUSES, useAddLeadStatus, useCategories, useDeleteLeadStatus, useMyLeadStatuses,
   fetchLead,
 } from "../lib/queries";
 
-import { useBusinessSocialProfiles } from "../lib/social";
 import { useAuth } from "../lib/auth";
 import {
   Button, ButtonLink, Card, Dialog, Drawer, EmptyState, ErrorState,
@@ -41,9 +37,11 @@ type LeadsProps = {
   initial?: Partial<Pick<OverviewFilters, "main_category" | "subcategory" | "city" | "status" | "priority">>;
   /** Fixed extra filters from the Overview (not shown as inputs here). */
   scope?: Pick<ListParams, "website" | "discovered_by">;
+  /** Embedded only: open this lead's panel at once (used when a follow-up notification is opened from the Overview). */
+  openLeadId?: string;
 };
 
-export default function Leads({ embedded = false, initial, scope }: LeadsProps = {}) {
+export default function Leads({ embedded = false, initial, scope, openLeadId }: LeadsProps = {}) {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
@@ -60,7 +58,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
 
   // /leads?lead=<business_id> opens that lead (used by the follow-up notifications).
   const [searchParams, setSearchParams] = useSearchParams();
-  const leadParam = embedded ? null : searchParams.get("lead");
+  const leadParam = embedded ? (openLeadId ?? null) : searchParams.get("lead");
   useEffect(() => {
     if (!leadParam) return;
     let cancelled = false;
@@ -81,8 +79,9 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       savedInPanel.current = false;
       void queryClient.invalidateQueries({ queryKey: ["leads"] });
       void queryClient.invalidateQueries({ queryKey: ["overview"] });
+      void queryClient.invalidateQueries({ queryKey: ["daily-leads"] });
     }
-    if (leadParam) {
+    if (leadParam && !embedded) {
       searchParams.delete("lead");
       setSearchParams(searchParams, { replace: true });
     }
@@ -245,6 +244,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
       setPage(1);
       void queryClient.invalidateQueries({ queryKey: ["leads"] });
       void queryClient.invalidateQueries({ queryKey: ["overview"] });
+      void queryClient.invalidateQueries({ queryKey: ["daily-leads"] });
     },
     onError: showError,
   });
@@ -281,7 +281,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
   }) => (
     <button
       onClick={() => toggleSort(k)}
-      className="inline-flex items-center gap-1 rounded font-semibold uppercase tracking-[0.06em] hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+      className="inline-flex items-center gap-1 rounded font-semibold hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
     >
       {children}
 
@@ -365,7 +365,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             }}
             aria-label="Main category"
           >
-            <option value="">All main categories</option>
+            <option value="">All Main Categories</option>
             {mainOptions.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -378,7 +378,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             onChange={(e) => setSubcategory(e.target.value)}
             aria-label="Subcategory"
           >
-            <option value="">All subcategories</option>
+            <option value="">All Subcategories</option>
             {subOptions.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -391,7 +391,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             onChange={(e) => setCategory(e.target.value)}
             aria-label="Category as searched"
           >
-            <option value="">Any search category</option>
+            <option value="">Any Search Category</option>
             {facets?.categories.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -404,7 +404,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             onChange={(e) => setCity(e.target.value)}
             aria-label="City"
           >
-            <option value="">All cities</option>
+            <option value="">All Cities</option>
             {(city && !facets?.cities.includes(city) ? [city, ...(facets?.cities ?? [])] : facets?.cities)?.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -417,7 +417,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             onChange={(e) => setPriority(e.target.value)}
             aria-label="Priority"
           >
-            <option value="">All priorities</option>
+            <option value="">All Priorities</option>
             {(facets?.priorities ?? ["HIGH", "MEDIUM", "LOW"]).map((p) => (
               <option key={p} value={p}>
                 {humanize(p)}
@@ -430,7 +430,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             onChange={(e) => setStatus(e.target.value)}
             aria-label="Lead status"
           >
-            <option value="">All statuses</option>
+            <option value="">All Statuses</option>
             {filterStatuses.map((s) => (
               <option key={s} value={s}>
                 {humanize(s)}
@@ -455,10 +455,10 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
           <div className="anim-fade flex flex-wrap items-center justify-between gap-2 border-b border-brand-200 bg-brand-50 px-4 py-2.5 text-sm">
             <span className="font-medium text-brand-900">{pickedIds.length} selected</span>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" onClick={() => setPicked({})}>Clear selection</Button>
+              <Button variant="ghost" onClick={() => setPicked({})}>Clear Selection</Button>
               {can("EDIT_LEADS") && (
                 <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>
-                  Delete selected
+                  Delete Selected
                 </Button>
               )}
             </div>
@@ -472,8 +472,8 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
           <EmptyState
             title={
               hasFilters
-                ? "No leads match these filters"
-                : "No qualified leads yet"
+                ? "No Leads Match These Filters"
+                : "No Qualified Leads Yet"
             }
             message={
               hasFilters
@@ -482,7 +482,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             }
             action={
               hasFilters ? (
-                <Button onClick={clearFilters}>Clear filters</Button>
+                <Button onClick={clearFilters}>Clear Filters</Button>
               ) : undefined
             }
           />
@@ -497,7 +497,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
                     <th className="w-10 py-3 pl-4">
                       <input
@@ -510,7 +510,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                     </th>
                     <th className="px-4 py-3">
                       <SortHeader k="business_name">
-                        Business name
+                        Business Name
                       </SortHeader>
                     </th>
 
@@ -525,7 +525,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
                     </th>
 
                     <th className="px-4 py-3 font-medium">Status</th>
-                    {isAdmin && <th className="px-4 py-3 font-medium">Discovered by</th>}
+                    {isAdmin && <th className="px-4 py-3 font-medium">Discovered By</th>}
 
                     <th className="px-4 py-3">
                       <SortHeader k="discovered_at">
@@ -641,7 +641,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
 
                     <div className="mt-2 flex items-center justify-between text-xs">
                       <span className="text-ink-600">
-                        {lead.phone || "No phone yet"}
+                        {lead.phone || "No Phone Yet"}
                       </span>
 
                       <StatusBadge value={lead.lead_status} />
@@ -706,7 +706,7 @@ export default function Leads({ embedded = false, initial, scope }: LeadsProps =
 function PanelSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">{title}</h3>
+      <h3 className="text-[12px] font-semibold text-ink-500">{title}</h3>
       {children}
     </section>
   );
@@ -744,6 +744,7 @@ function LeadDrawer({
   onSaved: (lead: Lead) => void;
 }) {
   const { isAdmin } = useAuth();
+  const readOnly = isAdmin;   // administrators look at a lead's details; the people who work the leads edit them
   const queryClient = useQueryClient();
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -802,9 +803,6 @@ function LeadDrawer({
     onError: showError,
   });
 
-  // Hooks must run on every render, so this sits above the early return below.
-  const foundProfiles = useBusinessSocialProfiles(lead?.business_id).data ?? [];
-
   if (!lead) return null;
 
   const today = todayYmd();
@@ -823,13 +821,9 @@ function LeadDrawer({
 
   const findUrl = safeUrl(lead.find_contact_url);
   const osmUrl = safeUrl(lead.source_url);
-  // Only Instagram and Facebook links are shown: those already on the lead plus the ones found automatically.
-  const socials = Array.from(new Set([
-    ...splitLinks(lead.social_links),
-    ...foundProfiles
-      .filter((p) => p.profile_url && p.verification_status !== "Not Found" && p.verification_status !== "Discovery Failed")
-      .map((p) => p.profile_url),
-  ])).filter((u) => /^https?:\/\/([a-z0-9-]+\.)*(instagram\.com|facebook\.com|fb\.com)(\/|$)/i.test(u));
+  // Only Instagram and Facebook links are shown.
+  const socials = Array.from(new Set(splitLinks(lead.social_links)))
+    .filter((u) => /^https?:\/\/([a-z0-9-]+\.)*(instagram\.com|facebook\.com|fb\.com)(\/|$)/i.test(u));
 
   const address = [
     lead.address,
@@ -862,15 +856,20 @@ function LeadDrawer({
         className="flex min-h-full flex-col"
         onSubmit={(e) => {
           e.preventDefault();
-          if (dirty && !dateError) save.mutate();
+          if (!readOnly && dirty && !dateError) save.mutate();
         }}
       >
         <div className="flex-1 space-y-6 p-5">
-          <PanelSection title="Business information">
+          <PanelSection title="Business Information">
+            {readOnly && <p className="rounded-control border border-gold-400/50 bg-forest-900/90 px-3 py-2 text-xs font-medium text-gold-200">View only: administrators can look at a lead but not change it.</p>}
             <div className="flex items-center gap-2">
               <PriorityBadge value={lead.lead_priority} />
               <StatusBadge value={lead.lead_status} />
             </div>
+
+            <ButtonLink href={googleSearchUrl(lead.business_name, lead.city, lead.state)} variant="secondary" className="w-full" icon={<Search className="h-4 w-4" />}>
+              Search on Google
+            </ButtonLink>
 
             {findUrl && (
               <div className={lead.phone ? "" : "rounded-card border border-brand-200 bg-brand-50 p-3"}>
@@ -880,7 +879,7 @@ function LeadDrawer({
                   className="w-full"
                   icon={<MapPin className="h-4 w-4" />}
                 >
-                  Find contact on Google Maps
+                  Find Contact on Google Maps
                 </ButtonLink>
                 {!lead.phone && (
                   <p className="mt-2 text-xs text-brand-600">
@@ -900,8 +899,9 @@ function LeadDrawer({
                     id={id}
                     type="tel"
                     value={phone}
+                    readOnly={readOnly}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="Enter phone number"
+                    placeholder={readOnly ? "—" : "Enter phone number"}
                   />
                 )}
               </Field>
@@ -912,8 +912,9 @@ function LeadDrawer({
                     id={id}
                     type="email"
                     value={email}
+                    readOnly={readOnly}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
+                    placeholder={readOnly ? "—" : "name@example.com"}
                   />
                 )}
               </Field>
@@ -956,7 +957,7 @@ function LeadDrawer({
               )}
             </Detail>
 
-            <Detail label="Social links">
+            <Detail label="Social Links">
               {socials.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   {socials.map((u) => <SocialLinkIcon key={u} url={u} />)}
@@ -977,7 +978,7 @@ function LeadDrawer({
                   ))}
                 </div>
                 {/* Not a second <form>: it sits inside the lead form, and a form inside a form can submit the whole page. */}
-                <div className="flex gap-2">
+                {!readOnly && <div className="flex gap-2">
                   <input
                     value={socialInput}
                     onChange={(e) => setSocialInput(e.target.value)}
@@ -987,7 +988,7 @@ function LeadDrawer({
                     className="min-w-0 flex-1 rounded-control border border-ink-200 px-2 py-1 text-xs"
                   />
                   <Button type="button" variant="outline" disabled={!socialInput.trim()} loading={addSocial.isPending} onClick={() => addSocial.mutate()}>Add</Button>
-                </div>
+                </div>}
               </div>
             </Detail>
 
@@ -996,9 +997,9 @@ function LeadDrawer({
           {/* editable: lead status, remarks and follow-up date sit right above the address */}
           <div className="space-y-5 border-t border-ink-100 py-4">
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Lead status</span><StatusBadge value={leadStatus} /></div>
+              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Lead Status</span><StatusBadge value={leadStatus} /></div>
             <Field
-              label="Lead status"
+              label="Lead Status"
               hideLabel
               error={statusesError ? `Your custom statuses could not be loaded: ${statusesError}` : undefined}
             >
@@ -1006,6 +1007,7 @@ function LeadDrawer({
                 <Select
                   id={id}
                   value={leadStatus}
+                  disabled={readOnly}
                   onChange={(e) => setLeadStatus(e.target.value)}
                 >
                   {statuses.map((s) => (
@@ -1018,12 +1020,12 @@ function LeadDrawer({
             </Field>
 
             {/* key: start closed and empty for each lead */}
-            <CustomStatusManager
+            {!readOnly && <CustomStatusManager
               key={lead.business_id}
               onAdded={setLeadStatus}
               // A status still selected but not saved can be deleted: fall back to the saved one.
               onDeleted={(s) => { if (leadStatus === s) setLeadStatus(lead.lead_status || "NEW"); }}
-            />
+            />}
             </div>
 
             <div className="space-y-2">
@@ -1035,8 +1037,9 @@ function LeadDrawer({
                   rows={3}
                   maxLength={2000}
                   value={remarks}
+                  readOnly={readOnly}
                   onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Example: Spoke to the owner, call back after the festival."
+                  placeholder={readOnly ? "No remarks." : "Example: Spoke to the owner, call back after the festival."}
                   className={clsx(fieldClass, "block resize-y py-2 leading-relaxed")}
                 />
               )}
@@ -1044,15 +1047,15 @@ function LeadDrawer({
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Follow-up date</span></div>
+              <div className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-ink-700">Follow-Up Date</span></div>
             <Field
-              label="Follow-up date"
+              label="Follow-Up Date"
               hideLabel
               error={dateError}
               hint={followUp ? (
                 <>
                   Selected: <span className="font-medium text-ink-700">{formatDay(followUp)}</span>
-                  {keepsOverdue && <span className="ml-1 font-medium text-danger-600">(overdue)</span>}
+                  {keepsOverdue && <span className="ml-1 font-medium text-danger-600">(Overdue)</span>}
                 </>
               ) : "No follow-up date set."}
             >
@@ -1063,10 +1066,11 @@ function LeadDrawer({
                     type="date"
                     min={keepsOverdue ? undefined : today}
                     value={followUp}
+                    disabled={readOnly}
                     onChange={(e) => setFollowUp(e.target.value)}
                     aria-invalid={Boolean(dateError) || undefined}
                   />
-                  {followUp && (
+                  {followUp && !readOnly && (
                     <Button type="button" variant="ghost" onClick={() => setFollowUp("")}>
                       Clear
                     </Button>
@@ -1082,7 +1086,7 @@ function LeadDrawer({
                 ) : (
                   <>
                     On the follow-up date you get a reminder as set in{" "}
-                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Scheduler → Follow-up Notification Settings</Link>.
+                    <Link to="/settings" className="font-medium text-brand-600 hover:underline">Scheduler → Follow-Up Notification Settings</Link>.
                   </>
                 )}
                 {lead.reminder_status && followUp === savedDate && (
@@ -1098,10 +1102,10 @@ function LeadDrawer({
           <dl className="divide-y divide-ink-100 border-t border-ink-100">
             <Detail label="Address">{address}</Detail>
             <Detail label="Country">{lead.country}</Detail>
-            <Detail label="Website status">{humanize(lead.website_status)}</Detail>
-            <Detail label="Main category">{lead.main_category}</Detail>
+            <Detail label="Website Status">{humanize(lead.website_status)}</Detail>
+            <Detail label="Main Category">{lead.main_category}</Detail>
             <Detail label="Subcategory">{lead.subcategory}</Detail>
-            <Detail label="Searched in">{lead.search_location}</Detail>
+            <Detail label="Searched In">{lead.search_location}</Detail>
 
             <Detail label="Coordinates">
               {lead.latitude !== undefined &&
@@ -1112,20 +1116,20 @@ function LeadDrawer({
                 : ""}
             </Detail>
 
-            <Detail label="Last verified">
+            <Detail label="Last Verified">
               {lead.last_verified ? formatDate(lead.last_verified) : ""}
             </Detail>
 
-            <Detail label="Verification notes">
+            <Detail label="Verification Notes">
               <span className="whitespace-pre-wrap text-ink-600">
                 {lead.verification_notes}
               </span>
             </Detail>
 
-            <Detail label="Discovery source">{lead.source}</Detail>
+            <Detail label="Discovery Source">{lead.source}</Detail>
             <Detail label="Discovered">{formatDate(lead.discovered_at)}</Detail>
-            {isAdmin && <Detail label="Discovered by">{lead.discovered_by_name ? `${lead.discovered_by_name} (${lead.discovered_by_email})` : "Unattributed (found before tracking began)"}</Detail>}
-            <Detail label="Last updated">{formatDate(lead.last_updated)}</Detail>
+            {isAdmin && <Detail label="Discovered By">{lead.discovered_by_name ? `${lead.discovered_by_name} (${lead.discovered_by_email})` : "Unattributed (Found Before Tracking Began)"}</Detail>}
+            <Detail label="Last Updated">{formatDate(lead.last_updated)}</Detail>
 
             <Detail label="ID">
               <span className="font-mono text-xs text-ink-500">
@@ -1149,7 +1153,7 @@ function LeadDrawer({
         </div>
 
         {/* Save stays in reach at the bottom of the panel */}
-        <div className="sticky bottom-0 border-t border-ink-200 bg-white/95 px-5 py-3 backdrop-blur-sm">
+        {!readOnly && <div className="sticky bottom-0 border-t border-ink-200 bg-white px-5 py-3">
           <Button
             type="submit"
             variant="primary"
@@ -1157,9 +1161,9 @@ function LeadDrawer({
             loading={save.isPending}
             disabled={!dirty || Boolean(dateError)}
           >
-            {dirty ? "Save changes" : "No changes to save"}
+            {dirty ? "Save Changes" : "No Changes to Save"}
           </Button>
-        </div>
+        </div>}
       </form>
     </Drawer>
   );
@@ -1213,7 +1217,7 @@ function CustomStatusManager({
         className="-mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700"
       >
         <Tags className="h-4 w-4" />
-        Manage custom statuses
+        Manage Custom Statuses
       </button>
     );
   }
@@ -1223,7 +1227,7 @@ function CustomStatusManager({
   return (
     <div className="-mt-2 space-y-3 rounded-control border border-ink-200 bg-ink-50 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-ink-800">Your custom statuses</p>
+        <p className="text-sm font-semibold text-ink-800">Your Custom Statuses</p>
         <button
           type="button"
           onClick={close}
@@ -1235,7 +1239,7 @@ function CustomStatusManager({
       </div>
 
       <Field
-        label="New custom status"
+        label="New Custom Status"
         error={add.error?.message}
         hint="Only you see it as an option. It is selected above; click Save to apply it to this lead."
       >

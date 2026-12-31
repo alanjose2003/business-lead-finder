@@ -1,0 +1,4 @@
+.env*
+.netlify
+dist
+tsconfig.tsbuildinfo

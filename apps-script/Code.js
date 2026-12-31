@@ -61,14 +61,11 @@ function onOpen() {
  * Numbers it cannot read are left exactly as they are. Safe to run again.
  */
 function convertPhoneNumbers() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) {
-    notify_('A run is in progress. Try again in a few minutes.');
-    throw new Error('A run is in progress (script lock busy). Try again in a few minutes.');
-  }
-  const docLock = LockService.getDocumentLock();
-  const haveDocLock = docLock ? docLock.tryLock(30000) : false;
-  try {
+  return WriteLock.run(function () {
+    if (Runner.running_()) {
+      notify_('A run is in progress. Try again in a few minutes.');
+      throw new Error('A run is in progress. Try again in a few minutes.');
+    }
     const summary = [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW].map(function (name) {
       return convertPhonesInSheet_(name, name === CONFIG.SHEETS.LEADS);
     });
@@ -82,10 +79,7 @@ function convertPhoneNumbers() {
     notify_('Phone numbers converted: ' + summary.map(function (s) { return s.sheet + ' ' + s.changed; }).join(', ') +
       '. See Apps Script → Executions for details.');
     return summary;
-  } finally {
-    if (haveDocLock) docLock.releaseLock();
-    lock.releaseLock();
-  }
+  }, 30000);
 }
 
 function convertPhonesInSheet_(name, rescore) {
@@ -248,14 +242,11 @@ function testCategories() {
 
 /** Fills empty phone / email cells of existing rows from Overture Maps. Safe to run again. */
 function fillContactsFromOverture() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) {
-    notify_('A run is in progress. Try again in a few minutes.');
-    throw new Error('A run is in progress (script lock busy). Try again in a few minutes.');
-  }
-  const docLock = LockService.getDocumentLock();
-  const haveDocLock = docLock ? docLock.tryLock(30000) : false;
-  try {
+  return WriteLock.run(function () {
+    if (Runner.running_()) {
+      notify_('A run is in progress. Try again in a few minutes.');
+      throw new Error('A run is in progress. Try again in a few minutes.');
+    }
     const s = Overture.fillSheets();
     Logger.log('=== OVERTURE FILL DONE ===');
     Logger.log('Rows checked: ' + s.checked + ' in ' + s.towns + ' town(s)');
@@ -267,10 +258,7 @@ function fillContactsFromOverture() {
     notify_('Overture: ' + s.filled + ' rows filled, ' + s.moved + ' moved to Review Required. ' +
       'See Apps Script → Executions for details.');
     return s;
-  } finally {
-    if (haveDocLock) docLock.releaseLock();
-    lock.releaseLock();
-  }
+  }, 30000);
 }
 
 /* ------------------------- automation ------------------------- */
@@ -282,8 +270,8 @@ function runScheduled() {
 }
 
 /** Called by the one-off trigger that continues unfinished work. Do not rename. */
-function runContinuation() {
-  Scheduler.clearContinuations();
+function runContinuation(e) {
+  Scheduler.removeFired_(e);   // only this one: the others belong to other users' searches
   const result = Runner.run({ source: 'continuation' });
   console.log(result.message);
 }
@@ -297,9 +285,9 @@ function runNow() {
 }
 
 /** Called by the one-off trigger that the dashboard's "Run now" button creates. Do not rename. */
-function runManualFromDashboard() {
-  Scheduler.removeHandlers_(['runManualFromDashboard']);
-  const result = Runner.run({ source: 'manual' });
+function runManualFromDashboard(e) {
+  Scheduler.removeFired_(e);
+  const result = Runner.run({ source: 'manual', force: false });
   console.log(result.message);
 }
 
@@ -403,13 +391,16 @@ function showAutomationStatus() {
  * Execution Logs). Leads already saved are kept.
  */
 function resetCurrentJob() {
-  const job = Runner.loadJob_();
-  if (!job) { Logger.log('No job in progress.'); return; }
-  ExecutionLogger.addError(job, 'Job reset by hand.');
-  job.endedAt = Date.now();
-  ExecutionLogger.update(job, ConfigurationManager.getConfigById(job.configId), CONFIG.EXECUTION_STATUS.FAILED);
-  Runner.clearJob_();
-  Logger.log('Job ' + job.executionId + ' reset.');
+  const jobs = Runner.jobs_();
+  if (!jobs.length) { Logger.log('No job in progress.'); return; }
+  jobs.forEach(function (job) {
+    ExecutionLogger.addError(job, 'Job reset by hand.');
+    job.endedAt = Date.now();
+    ExecutionLogger.update(job, ConfigurationManager.getConfigById(job.configId), CONFIG.EXECUTION_STATUS.FAILED);
+    Runner.clearJob_(job.slot);
+    PropertiesService.getScriptProperties().deleteProperty(LEASE_PROPERTY + ':' + job.slot);
+    Logger.log('Job ' + job.executionId + ' reset.');
+  });
 }
 
 /**

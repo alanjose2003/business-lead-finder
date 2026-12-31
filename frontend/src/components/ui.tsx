@@ -256,14 +256,18 @@ function usePresence<T>(open: boolean, content: T) {
 
 const closeButton = clsx("rounded-control p-1.5 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700", focusRing);
 
-export function Dialog({ open, onClose, title, description, children, footer, size = "md", blurBackdrop = true, side = false, flush = false }: {
+export function Dialog({ open, onClose, title, description, children, footer, size = "md", side = false, fit = false, flush = false, premium = false }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode;
   /** A subtle blur of the page behind the popup (the popup itself stays sharp). */
   blurBackdrop?: boolean;
   /** Docked to the right edge of the window, full height, instead of centred. */
   side?: boolean;
+  /** With side: only as tall as the content (up to the window) instead of full height. */
+  fit?: boolean;
   /** No padding and no scrolling in the body: the content fills it (a chat window). */
   flush?: boolean;
+  /** Dark green and gold shell instead of the light one. */
+  premium?: boolean;
   /** xl: a wide popup for lists (full screen on phones). */
   size?: "sm" | "md" | "lg" | "xl";
 }) {
@@ -274,29 +278,30 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   const xl = size === "xl";
   return createPortal(
     <div className={clsx("fixed inset-0 z-50 flex", side ? "justify-end p-2 sm:p-3" : clsx("items-center justify-center", xl ? "sm:p-4" : "p-4"), closing && "pointer-events-none")} aria-hidden={closing || undefined}>
-      <div className={clsx("absolute inset-0 bg-ink-900/45", blurBackdrop && "backdrop-blur-[3px]", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
+      <div className={clsx("absolute inset-0 bg-ink-900/55", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={c.title}
         className={clsx(
-          "relative flex w-full flex-col overflow-hidden border border-ink-200 bg-white shadow-pop",
+          "relative flex w-full flex-col overflow-hidden border shadow-pop",
+          premium ? "border-gold-400/40 bg-gradient-to-b from-forest-900 to-forest-950 text-white" : "border-ink-200 bg-white",
           side ? (closing ? "anim-slide-right-out" : "anim-slide-right") : closing ? "anim-pop-out" : "anim-pop",
-          side ? "h-full rounded-card" : xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-card" : "max-h-[90vh] rounded-card",
+          side ? clsx("rounded-card", fit ? "h-fit max-h-full self-start" : "h-full") : xl ? "h-full max-w-6xl sm:h-[90vh] sm:rounded-card" : "max-h-[90vh] rounded-card",
           size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : size === "md" ? "max-w-lg" : "",
         )}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
+        <header className={clsx("flex items-start justify-between gap-3 border-b px-5 py-3.5", premium ? "border-gold-400/25" : "border-ink-100")}>
           <div className="min-w-0">
-            <h2 className="text-base font-semibold tracking-tight text-ink-900">{c.title}</h2>
+            <h2 className={clsx("text-base font-semibold tracking-tight", premium ? "text-gold-200" : "text-ink-900")}>{c.title}</h2>
             {c.description && <div className="mt-0.5 text-[13px] text-ink-500">{c.description}</div>}
           </div>
-          <button onClick={onClose} className={closeButton} aria-label="Close">
+          <button onClick={onClose} className={clsx(closeButton, premium && "!text-white/70 hover:!bg-white/10 hover:!text-white")} aria-label="Close">
             <X className="h-4.5 w-4.5" />
           </button>
         </header>
-        <div className={clsx(flush ? "min-h-0 flex-1 overflow-hidden" : "overflow-y-auto overscroll-contain px-5 py-4", xl && "flex-1 bg-ink-50")}>{c.children}</div>
-        {c.footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-ink-100 bg-ink-50/60 px-5 py-3">{c.footer}</footer>}
+        <div className={clsx(flush ? "min-h-0 flex-1 overflow-hidden" : "overflow-y-auto overscroll-contain px-5 py-4", (xl || (side && !fit)) && "flex-1", xl && "bg-ink-50")}>{c.children}</div>
+        {c.footer && <footer className={clsx("flex flex-wrap justify-end gap-2 border-t px-5 py-3", premium ? "border-gold-400/25 bg-black/20" : "border-ink-100 bg-ink-50/60")}>{c.footer}</footer>}
       </div>
     </div>,
     document.body,
@@ -315,7 +320,7 @@ export function Drawer({ open, onClose, title, children, side = "right", width =
     : (closing ? "anim-slide-left-out" : "anim-slide-left");
   return createPortal(
     <div className={clsx("fixed inset-0 z-50", closing && "pointer-events-none")} aria-hidden={closing || undefined}>
-      <div className={clsx("absolute inset-0 bg-ink-900/45 backdrop-blur-[3px]", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
+      <div className={clsx("absolute inset-0 bg-ink-900/55", closing ? "anim-fade-out" : "anim-fade")} onClick={onClose} />
       <aside
         role="dialog"
         aria-modal="true"
@@ -384,10 +389,10 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   const message = error instanceof Error ? error.message : "Something went wrong.";
   return (
     <EmptyState
-      title="Could not load data"
+      title="Could Not Load Data"
       message={message}
       icon={<AlertCircle className="h-5 w-5 text-danger-500" />}
-      action={onRetry && <Button onClick={onRetry}>Try again</Button>}
+      action={onRetry && <Button onClick={onRetry}>Try Again</Button>}
     />
   );
 }
@@ -408,12 +413,12 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   );
 }
 
-export function PageHeader({ title, description, actions, dark = true }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; /** administrator pages: a dark forest banner */ dark?: boolean }) {
+export function PageHeader({ title, description, actions, dark = true, compact = false }: { compact?: boolean; title: ReactNode; description?: ReactNode; actions?: ReactNode; /** administrator pages: a dark forest banner */ dark?: boolean }) {
   return (
-    <div className={clsx("mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", dark && "page-banner", dark && "relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 px-5 py-4 shadow-card")}>
+    <div className={clsx(compact ? "mb-2" : "mb-5", "flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", dark && "page-banner", dark && "relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 px-5 py-4 shadow-card")}>
       {dark && <span aria-hidden className="pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full bg-gold-400/10 blur-2xl" />}
       <div className="relative min-w-0">
-        <h1 className={clsx("text-[22px] font-semibold leading-7 tracking-tight", dark ? "text-white" : "text-[#fbf7ec] [text-shadow:0_1px_3px_rgba(4,25,29,0.4)]")}>{title}</h1>
+        <h1 className={clsx("font-semibold tracking-tight ", compact ? "text-xl leading-6" : "text-[22px] leading-7", "", dark ? "text-white" : "text-[#fbf7ec] [text-shadow:0_1px_3px_rgba(4,25,29,0.4)]")}>{title}</h1>
         {description && <p className={clsx("mt-1 text-sm", dark ? "text-white/72" : "font-medium text-[#f4efe0] [text-shadow:0_1px_3px_rgba(4,25,29,0.45)]")}>{description}</p>}
       </div>
       {actions && <div className="relative flex flex-wrap items-center gap-2">{actions}</div>}

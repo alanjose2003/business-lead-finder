@@ -39,10 +39,10 @@ export function humanize(value: string | null | undefined): string {
 }
 
 export const SCHEDULE_LABELS: Record<string, string> = {
-  HOURLY: "Every hour",
-  EVERY_2_HOURS: "Every 2 hours",
-  EVERY_6_HOURS: "Every 6 hours",
-  EVERY_12_HOURS: "Every 12 hours",
+  HOURLY: "Every Hour",
+  EVERY_2_HOURS: "Every 2 Hours",
+  EVERY_6_HOURS: "Every 6 Hours",
+  EVERY_12_HOURS: "Every 12 Hours",
   DAILY: "Daily (9 AM)",
   WEEKLY: "Weekly (Monday 9 AM)",
 };
@@ -51,6 +51,11 @@ export const SCHEDULE_LABELS: Record<string, string> = {
 export function splitLinks(text: string | null | undefined): string[] {
   if (!text) return [];
   return text.split(/[\s,;|]+/).map(s => s.trim()).filter(s => /^https?:\/\//i.test(s));
+}
+
+/** A plain Google search for a business, to check its website and details by hand. Nothing is read back from Google. */
+export function googleSearchUrl(...parts: (string | null | undefined)[]): string {
+  return "https://www.google.com/search?q=" + encodeURIComponent(parts.map((p) => (p || "").trim()).filter(Boolean).join(" "));
 }
 
 /** Only http(s) links are rendered as clickable, so sheet data cannot inject javascript: URLs. */

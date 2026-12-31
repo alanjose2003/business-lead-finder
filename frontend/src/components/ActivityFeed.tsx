@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CalendarCheck, CalendarClock, CalendarX, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
@@ -38,11 +38,16 @@ function sentence(e: Ev): { who: string; text: string; what: string } {
   }
 }
 
+/** Starts the feed's request at once, with the same key the card will use. */
+export function warmFeed(qc: QueryClient) {
+  void qc.prefetchQuery({ queryKey: ["team-feed"], staleTime: 60_000, queryFn: () => api<{ events: Ev[] }>("getTeamActivityFeed", { limit: 25 }) });
+}
+
 export default function ActivityFeed() {
   const [all, setAll] = useState(false);
   const q = useQuery({ queryKey: ["team-feed"], queryFn: () => api<{ events: Ev[] }>("getTeamActivityFeed", { limit: 25 }), staleTime: 60_000, refetchInterval: 5 * 60_000, refetchOnWindowFocus: true });
   const events = q.data?.events ?? [];
-  const shown = events.slice(0, 6);
+  const shown = events;
   const list = (rows: Ev[], onNav?: () => void) => (
     <ul className="divide-y divide-ink-100">
       {rows.map((e, i) => {
@@ -50,7 +55,7 @@ export default function ActivityFeed() {
         const s = sentence(e);
         const line = (<><b className="font-semibold text-ink-900">{s.who}</b> <span className="text-ink-600">{s.text}</span> <span className="font-medium text-ink-800">{s.what}</span></>);
         return (
-          <li key={`${e.type}-${e.at}-${i}`} className="flex items-center gap-3 py-2">
+          <li key={`${e.type}-${e.at}-${i}`} className="flex items-center gap-3 py-1.5">
             <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tone}`}><Icon className="h-3.5 w-3.5" /></span>
             <span className={onNav ? "min-w-0 flex-1 text-[13px]" : "min-w-0 flex-1 truncate text-[13px]"}>{e.lead_id ? <Link to={`/leads?lead=${encodeURIComponent(e.lead_id)}`} onClick={onNav} className="hover:underline">{line}</Link> : line}</span>
             <time dateTime={e.at} title={new Date(e.at).toLocaleString("en-IN")} className="shrink-0 text-[11px] text-ink-400">{ago(e.at)}</time>
@@ -61,14 +66,14 @@ export default function ActivityFeed() {
   );
   return (
     <>
-    <Card dark title="Recent activity" compact className="mb-4" action={events.length > 6 ? <button type="button" onClick={() => setAll(true)} className="text-xs font-medium text-brand-600 hover:underline">{`Show all ${events.length}`}</button> : undefined}>
+    <Card dark title="Recent Activity" compact className="mb-4" action={events.length > 6 ? <button type="button" onClick={() => setAll(true)} className="text-xs font-medium text-brand-600 hover:underline">{`Show all ${events.length}`}</button> : undefined}>
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <Skeleton className="h-28 w-full" /> : !events.length ? (
-        <EmptyState title="No activity yet" message="Finds and follow-up changes appear here as your team works." />
+        <EmptyState title="No Activity Yet" message="Finds and follow-up changes appear here as your team works." />
       ) : (
         list(shown)
       )}
     </Card>
-    <Dialog open={all} onClose={() => setAll(false)} title="Recent activity" description={`${events.length} latest events across the team`} size="lg"><div className="card-dark relative min-h-full rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 p-4 text-white">{list(events, () => setAll(false))}</div></Dialog>
+    <Dialog open={all} onClose={() => setAll(false)} title="Recent Activity" description={`${events.length} latest events across the team`} size="lg"><div className="card-dark relative min-h-full rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 p-4 text-white">{list(events, () => setAll(false))}</div></Dialog>
     </>
   );
 }

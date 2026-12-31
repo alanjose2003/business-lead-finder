@@ -164,21 +164,29 @@ const BusinessDataProcessor = {
 const DuplicateChecker = {
   index_: null,
 
-  /** Loads existing businesses from both sheets (once per run). */
-  load(extraIds) {
+  /** A saved id without the suffix that keeps each user's copy of a business apart. */
+  baseId_(id) { return Util.str(id).split('~')[0]; },
+
+  /**
+   * Loads existing businesses from both sheets (once per run). With an owner (an email, or '' for searches that
+   * belong to nobody) only that owner's rows count: colleagues may each get the same business, nobody gets it twice.
+   */
+  load(extraIds, owner) {
+    const mine = function (row) { return owner === undefined || Util.str(row.owner_email).toLowerCase() === owner; };
     const index = { ids: {}, phones: {}, nameAddress: {}, points: [] };
     [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW].forEach(function (sheetName) {
-      SheetsManager.readObjects(sheetName).forEach(function (row) {
+      SheetsManager.readObjects(sheetName).filter(mine).forEach(function (row) {
         DuplicateChecker.addKeys_(index, row);
       });
     });
     // extra: business_id strings, or Processed Index rows (with lat / lon)
     (extraIds || []).forEach(function (x) {
       if (x && typeof x === 'object') {
-        if (x.business_id) index.ids[Util.str(x.business_id)] = true;
+        if (!mine(x)) return;
+        if (x.business_id) index.ids[DuplicateChecker.baseId_(x.business_id)] = true;
         DuplicateChecker.addPoint_(index, x);
       } else if (x) {
-        index.ids[x] = true;
+        index.ids[DuplicateChecker.baseId_(x)] = true;
       }
     });
     DuplicateChecker.index_ = index;
@@ -215,13 +223,13 @@ const DuplicateChecker = {
     const lat = Number(b.lat), lon = Number(b.lon);
     if (b.lat === '' || b.lat === undefined || b.lat === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
     index.points = index.points || [];
-    index.points.push({ id: Util.str(b.business_id), name: Util.str(b.business_name), lat: lat, lon: lon });
+    index.points.push({ id: DuplicateChecker.baseId_(b.business_id), name: Util.str(b.business_name), lat: lat, lon: lon });
   },
 
   nearby_(index, b) {
     const lat = Number(b.lat), lon = Number(b.lon);
     if (b.lat === '' || b.lat === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
-    const id = Util.str(b.business_id);
+    const id = DuplicateChecker.baseId_(b.business_id);
     return (index.points || []).some(function (p) {
       return p.id !== id && Math.abs(p.lat - lat) < 0.001 && Math.abs(p.lon - lon) < 0.0015 &&
         Overture.meters_(lat, lon, p.lat, p.lon) <= 100 &&
@@ -242,7 +250,7 @@ const DuplicateChecker = {
       .slice(0, 2)
       .join(' ');
     return {
-      id: Util.str(b.business_id),
+      id: DuplicateChecker.baseId_(b.business_id),
       phone: digits.length >= 10 ? digits.slice(-10) : '',
       nameAddress: name && addressParts ? name + '|' + addressParts : '',
     };

@@ -20,8 +20,10 @@ const SHEET_NAMES = Object.freeze({
   SAVED_FILTERS: 'Saved Filters',
   USERS: 'Users',
   FOLLOW_UPS: 'Follow-up Activity',
-  SOCIAL_PROFILES: 'Social_Media_Profiles',
-  SOCIAL_TASKS: 'Social_Discovery_Tasks',
+  COMPANIES: 'Companies',
+  MEMBERSHIPS: 'Company Memberships',
+  ACTIVITY_LOGS: 'Activity Logs',
+  SUPPORT: 'Support Messages',
   // WhatsApp storage (WhatsApp.js): listed so the unused-tab cleanup never deletes them.
   WA_CONVERSATIONS: 'WA Conversations',
   WA_MESSAGES: 'WA Messages',
@@ -39,6 +41,7 @@ const CONFIG = Object.freeze({
   DEFAULT_COUNTRY: 'India',
   DEFAULT_MAX_RESULTS: 100,
   MAX_RESULTS_LIMIT: 500,
+  ALL_RESULTS: 100000, // the "All results" choice: the search runs until the sources have no more
   MIN_RADIUS_METERS: 500,
   MAX_RADIUS_METERS: 50000,
 
@@ -89,9 +92,6 @@ const CONFIG = Object.freeze({
     OVERTURE_DISCOVERY: 'OVERTURE_DISCOVERY', // 'false': use Overture only to fill gaps, not to find businesses
     OVERTURE_MAX_GB_PER_QUERY: 'OVERTURE_MAX_GB_PER_QUERY',
     OVERTURE_MONTHLY_GB: 'OVERTURE_MONTHLY_GB',
-    AUTO_SOCIAL_DISCOVERY: 'AUTO_SOCIAL_DISCOVERY',
-    SOCIAL_WORKER_URL: 'SOCIAL_WORKER_URL',
-    SOCIAL_WORKER_SECRET: 'SOCIAL_WORKER_SECRET',
   }),
 
   // Defaults written to Script Properties by setup() if missing
@@ -105,7 +105,6 @@ const CONFIG = Object.freeze({
     USER_AGENT: 'BusinessLeadFinder/1.0 (Google Apps Script)',
     OVERTURE_MAX_GB_PER_QUERY: '100', // compared with BigQuery's worst-case estimate; real use is far lower
     OVERTURE_MONTHLY_GB: '900', // BigQuery's free sandbox allows 1,024 GB a month
-    AUTO_SOCIAL_DISCOVERY: 'false',
   }),
 
   // Sheet layouts. Columns are matched by header name, so order is flexible.
@@ -126,6 +125,8 @@ const CONFIG = Object.freeze({
         'owner_email',
         // Added with team activity (appended): who started the search that found this business. Never changed afterwards.
         'discovered_by_user_id', 'discovered_by_name', 'discovered_by_email', 'discovery_execution_id', 'discovery_config_id',
+        // Added with multi-company (appended): the company that owns the row. Blank = not assigned to a company yet (Creztio only).
+        'company_id',
       ],
       dateColumns: ['discovered_at', 'last_updated', 'last_verified', 'reminder_sent_at'],
       numberColumns: [],
@@ -147,6 +148,8 @@ const CONFIG = Object.freeze({
         'owner_email',
         // Added with team activity (appended): who started the search that found this business. Never changed afterwards.
         'discovered_by_user_id', 'discovered_by_name', 'discovered_by_email', 'discovery_execution_id', 'discovery_config_id',
+        // Added with multi-company (appended): the company that owns the row. Blank = not assigned to a company yet (Creztio only).
+        'company_id',
       ],
       dateColumns: ['discovered_at', 'last_updated', 'last_verified'],
       numberColumns: [],
@@ -161,6 +164,8 @@ const CONFIG = Object.freeze({
         // Added with the category list (names from Categories.js, comma-separated):
         'main_categories', 'subcategories', 'radius_meters',
         'owner_email',
+        // Added with multi-company (appended): the company that owns the row. Blank = not assigned to a company yet (Creztio only).
+        'company_id',
       ],
       dateColumns: ['last_executed', 'next_execution'],
       numberColumns: ['max_results', 'radius_meters'],
@@ -174,6 +179,8 @@ const CONFIG = Object.freeze({
         'execution_status', 'config_id', 'error_message',
         'category_breakdown', // added with the category list: results per subcategory and source
         'owner_email',        // added with user roles: the owner of the search that made this run
+        // Added with multi-company (appended): the company that owns the row. Blank = not assigned to a company yet (Creztio only).
+        'company_id',
       ],
       dateColumns: ['execution_start', 'execution_end'],
       numberColumns: [
@@ -184,7 +191,9 @@ const CONFIG = Object.freeze({
     },
     [SHEET_NAMES.INDEX]: {
       // lat / lon added with Overture (appended): finds the same shop listed by both sources
-      columns: ['business_id', 'business_name', 'website_status', 'website_url', 'config_id', 'checked_at', 'lat', 'lon'],
+      columns: ['business_id', 'business_name', 'website_status', 'website_url', 'config_id', 'checked_at', 'lat', 'lon', 'company_id', 'owner_email',
+        // contact and category details, filled for businesses that have a website (appended)
+        'phone', 'email', 'address', 'city', 'state', 'main_category', 'subcategory', 'category'],
       dateColumns: ['checked_at'],
       numberColumns: [],
       listColumns: {},
@@ -205,7 +214,32 @@ const CONFIG = Object.freeze({
       columns: ['user_id', 'full_name', 'email', 'role', 'account_status', 'permissions', 'created_at', 'updated_at', 'last_login', 'google_sub'],
       dateColumns: ['created_at', 'updated_at', 'last_login'],
       numberColumns: [],
-      listColumns: { role: ['ADMIN', 'USER'], account_status: ['ACTIVE', 'INACTIVE'] },
+      listColumns: { role: ['SUPER_ADMIN', 'ADMIN', 'USER'], account_status: ['ACTIVE', 'INACTIVE'] },
+    },
+    // Multi-company (Companies.js). The company id is stable (COMP_001...); the name can change.
+    [SHEET_NAMES.COMPANIES]: {
+      columns: ['company_id', 'company_name', 'display_name', 'logo_url', 'status', 'primary_admin_user_id', 'created_at', 'updated_at', 'created_by', 'notes', 'phone', 'address', 'company_code'],
+      dateColumns: ['created_at', 'updated_at'],
+      numberColumns: [],
+      listColumns: { status: ['PROVISIONING', 'ACTIVE', 'INACTIVE'] },
+    },
+    [SHEET_NAMES.MEMBERSHIPS]: {
+      columns: ['membership_id', 'company_id', 'user_id', 'user_email', 'company_role', 'permissions', 'membership_status', 'created_at', 'updated_at', 'user_code', 'spreadsheet_id'],
+      dateColumns: ['created_at', 'updated_at'],
+      numberColumns: [],
+      listColumns: { company_role: ['ADMIN', 'USER'], membership_status: ['ACTIVE', 'INACTIVE'] },
+    },
+    [SHEET_NAMES.SUPPORT]: {
+      columns: ['message_id', 'thread_id', 'company_id', 'user_email', 'sender_email', 'sender_name', 'from_support', 'body', 'created_at', 'read_at'],
+      dateColumns: ['created_at', 'read_at'],
+      numberColumns: [],
+      listColumns: {},
+    },
+    [SHEET_NAMES.ACTIVITY_LOGS]: {
+      columns: ['activity_id', 'company_id', 'user_id', 'user_email', 'user_name', 'activity_type', 'description', 'related_entity_id', 'timestamp', 'metadata'],
+      dateColumns: ['timestamp'],
+      numberColumns: [],
+      listColumns: {},
     },
     // One row per follow-up (FollowUpLog in TeamActivity.js): kept after it is completed, cancelled or moved, so the history stays.
     [SHEET_NAMES.FOLLOW_UPS]: {
@@ -217,6 +251,7 @@ const CONFIG = Object.freeze({
         'follow_up_date', 'follow_up_time', 'remark', 'state',
         'created_at', 'updated_at', 'completed_at', 'completed_by_user_id', 'completed_by_name', 'completed_by_email',
         'rescheduled_at', 'previous_follow_up_date', 'reschedule_count', 'cancelled_at',
+        'company_id',
       ],
       dateColumns: ['created_at', 'updated_at', 'completed_at', 'rescheduled_at', 'cancelled_at'],
       numberColumns: ['reschedule_count'],
@@ -229,30 +264,6 @@ const CONFIG = Object.freeze({
       numberColumns: [],
       listColumns: {},
     },
-    [SHEET_NAMES.SOCIAL_PROFILES]: {
-      columns: [
-        'profile_id', 'business_id', 'business_name', 'platform', 'profile_url',
-        'username', 'confidence_score', 'verification_status', 'discovery_method',
-        'discovered_at', 'last_checked_at',
-      ],
-      dateColumns: ['discovered_at', 'last_checked_at'],
-      numberColumns: ['confidence_score'],
-      listColumns: {
-        verification_status: ['Verified', 'Needs Review', 'Not Found', 'Discovery Failed'],
-      },
-    },
-    [SHEET_NAMES.SOCIAL_TASKS]: {
-      columns: [
-        'task_id', 'business_id', 'task_status', 'attempt_count',
-        'created_at', 'started_at', 'completed_at', 'error_message',
-      ],
-      dateColumns: ['created_at', 'started_at', 'completed_at'],
-      numberColumns: ['attempt_count'],
-      listColumns: {
-        task_status: ['Queued', 'Processing', 'Completed', 'Failed', 'Cancelled'],
-      },
-    },
-
   }),
 });
 
@@ -315,8 +326,13 @@ const Util = {
 /* Settings: Script Properties (never stored in code or GitHub)        */
 /* ------------------------------------------------------------------ */
 const Settings = {
+  /** Set only while a dashboard request runs (DashboardAPI.handle): each property is then fetched once. Long runs always read the live value. */
+  memo_: null,
+
   get(key) {
-    const value = PropertiesService.getScriptProperties().getProperty(key);
+    const memo = Settings.memo_;
+    const value = memo && key in memo ? memo[key] : PropertiesService.getScriptProperties().getProperty(key);
+    if (memo) memo[key] = value;
     if (value !== null && value !== '') return value;
     return Object.prototype.hasOwnProperty.call(CONFIG.DEFAULT_PROPS, key)
       ? CONFIG.DEFAULT_PROPS[key]
@@ -349,6 +365,7 @@ const Settings = {
   },
 
   set(key, value) {
+    if (Settings.memo_) delete Settings.memo_[key];
     PropertiesService.getScriptProperties().setProperty(key, String(value));
   },
 
@@ -386,6 +403,9 @@ const ConfigurationManager = {
       }
       configs.push(ConfigurationManager.normalize_(row));
     });
+    // Background runs (no company selected) only ever work on searches of an ACTIVE company; a search with no company
+    // waits for the parent to assign it, and an inactive company's searches stop generating leads.
+    if (Tenant.current_ === null && Companies.enabled()) return configs.filter(function (c) { return c.companyId && Companies.mayRun(c.companyId); });
     return configs;
   },
 
@@ -478,12 +498,13 @@ const ConfigurationManager = {
       keywords: Util.str(row.search_keywords).split(',')
         .map(function (s) { return s.trim(); })
         .filter(Boolean),
-      maxResults: Math.min(Math.max(maxResults, 1), CONFIG.MAX_RESULTS_LIMIT),
+      maxResults: maxResults >= CONFIG.ALL_RESULTS ? CONFIG.ALL_RESULTS : Math.min(Math.max(maxResults, 1), CONFIG.MAX_RESULTS_LIMIT),
       enabled: Util.bool(row.enabled),
       lastExecuted: Util.date(row.last_executed),
       nextExecution: Util.date(row.next_execution),
       radiusMeters: Math.max(Util.int(row.radius_meters, 0), 0),
       ownerEmail: Util.str(row.owner_email).toLowerCase(),
+      companyId: Util.str(row.company_id),
     };
     // Category list (main_categories / subcategories columns). Empty: the
     // free-text business_category is searched, as before.

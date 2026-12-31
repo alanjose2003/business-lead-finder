@@ -7,7 +7,7 @@ import {
   AlertCircle, ArrowLeft, Ban, Building2, Check, CheckCheck, Clock, ExternalLink, FileText, MessageCircle, MessageCirclePlus, MessageSquare,
   Link2, Search, SendHorizonal, Settings2, ShieldCheck, ShieldQuestion,
 } from "lucide-react";
-import { ApiError, api, getValidToken } from "../../lib/api";
+import { ApiError, api, getCompanyId, getValidToken } from "../../lib/api";
 import { useDebounced } from "../../lib/hooks";
 import { useAuth } from "../../lib/auth";
 import { splitPhones } from "../../lib/format";
@@ -106,7 +106,7 @@ export function Inbox({ compact = false, startLead, defaultTab = "chats" }: { co
     ? <ChatThread key={selected.key} convKey={selected.key} onBack={back} showBack={compact} />
     : selected?.kind === "lead"
       ? <LeadPanel key={selected.lead.business_id} lead={selected.lead} onBack={back} showBack={compact} onChatStarted={key => setSelected({ kind: "chat", key })} />
-      : <EmptyState icon={<MessageSquare className="h-6 w-6" />} title="Select a chat or a lead" message="Messages that people send to your WhatsApp Business number appear under Chats. Your leads from Google Sheets are under Leads." />;
+      : <EmptyState icon={<MessageSquare className="h-6 w-6" />} title="Select a Chat or a Lead" message="Messages that people send to your WhatsApp Business number appear under Chats. Your leads from Google Sheets are under Leads." />;
 
   return (
     <>
@@ -145,7 +145,7 @@ function OwnWhatsAppMessage({ lead, waId }: { lead: Lead; waId: string }) {
   const text = template.replace(/\{name\}/gi, lead.business_name).trim();
   return (
     <div className="space-y-3 rounded-control bg-white p-4 shadow-card">
-      <p className="font-medium text-ink-900">Message from your own WhatsApp</p>
+      <p className="font-medium text-ink-900">Message from Your Own WhatsApp</p>
       <p className="text-ink-600">Opens the chat on your phone or WhatsApp Web with this message typed in. Edit it, then press send there. Use <code className="text-xs">{"{name}"}</code> for the business name. No template or approval needed.</p>
       <textarea value={template} maxLength={1000} rows={4} onChange={e => change(e.target.value)} className={clsx(fieldClass, "py-2")} aria-label="Default message" />
       <div className="whitespace-pre-wrap rounded-control bg-[#d9fdd3] p-3 text-sm text-ink-800">{text || "…"}</div>
@@ -154,7 +154,7 @@ function OwnWhatsAppMessage({ lead, waId }: { lead: Lead; waId: string }) {
           className="inline-flex h-9 items-center gap-1.5 rounded-control bg-[#25D366] px-4 text-sm font-medium text-white hover:bg-[#1ebe5b]">
           <MessageCircle className="h-4 w-4" />Open in WhatsApp
         </a>
-        <button type="button" onClick={() => change(DEFAULT_MESSAGE)} className="text-xs text-ink-500 hover:underline">Reset message</button>
+        <button type="button" onClick={() => change(DEFAULT_MESSAGE)} className="text-xs text-ink-500 hover:underline">Reset Message</button>
       </div>
     </div>
   );
@@ -222,7 +222,7 @@ function ImportBanner() {
     if (!token) { toast.error("Please sign in again."); return; }
     setBusy(true);
     try {
-      const res = await fetch("/api/whatsapp/migrate", { method: "POST", headers: { Authorization: "Bearer " + token } });
+      const res = await fetch("/api/whatsapp/migrate", { method: "POST", headers: { Authorization: "Bearer " + token, ...(getCompanyId() ? { "X-Company-Id": getCompanyId() } : {}) } });
       const body = await res.json().catch(() => null) as { ok?: boolean; data?: { conversations: number; messages: number; consent: number }; error?: { message?: string } } | null;
       if (!body?.ok || !body.data) throw new Error(body?.error?.message || "Could not import. Is the Netlify site deployed with the import function?");
       toast.success(`Imported ${body.data.conversations} chats, ${body.data.messages} messages, ${body.data.consent} opt-in records.`);
@@ -234,7 +234,7 @@ function ImportBanner() {
   return (
     <div className="flex items-center justify-between gap-2 border-b border-ink-100 bg-warning-50 px-3 py-2 text-xs text-warning-700">
       <span>Had chats before? Copy them over once.</span>
-      <Button size="sm" onClick={run} loading={busy}>Import old chats</Button>
+      <Button size="sm" onClick={run} loading={busy}>Import Old Chats</Button>
     </div>
   );
 }
@@ -262,9 +262,9 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title="WhatsApp templates" size="lg"
+    <Dialog open={open} onClose={onClose} title="WhatsApp Templates" size="lg"
       description="A new template is reviewed by Meta first (minutes to a day). Only approved templates can be sent."
-      footer={<><Button onClick={onClose}>Close</Button><Button variant="success" onClick={submit} loading={create.isPending} disabled={!valid}>Send for approval</Button></>}>
+      footer={<><Button onClick={onClose}>Close</Button><Button variant="success" onClick={submit} loading={create.isPending} disabled={!valid}>Send for Approval</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Name" hint="lowercase_with_underscores">
@@ -286,7 +286,7 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
           </Field>
         ))}
         <div>
-          <div className="mb-1.5 text-sm font-medium text-ink-900">Your templates</div>
+          <div className="mb-1.5 text-sm font-medium text-ink-900">Your Templates</div>
           {statuses.isLoading ? <Skeleton className="h-10 w-full" /> : statuses.error
             ? <p className="text-sm text-danger-600">{statuses.error instanceof Error ? statuses.error.message : "Could not load templates."}</p>
             : !(statuses.data ?? []).length ? <p className="text-sm text-ink-500">No templates yet.</p>
@@ -306,7 +306,7 @@ export function NewTemplateDialog({ open, onClose }: { open: boolean; onClose: (
 
 function SetupError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   if (error instanceof ApiError && error.code === "NOT_DEPLOYED") {
-    return <EmptyState icon={<Settings2 className="h-6 w-6" />} title="WhatsApp is not available here" message={error.message} />;
+    return <EmptyState icon={<Settings2 className="h-6 w-6" />} title="WhatsApp Is Not Available Here" message={error.message} />;
   }
   return <ErrorState error={error} onRetry={onRetry} />;
 }
@@ -314,7 +314,7 @@ function SetupError({ error, onRetry }: { error: unknown; onRetry: () => void })
 function SetupNotice({ missing }: { missing: string[] }) {
   return (
     <div className="p-5 text-sm text-ink-600">
-      <div className="mb-3 flex items-center gap-2 font-semibold text-ink-900"><Settings2 className="h-4 w-4" /> WhatsApp is not set up yet</div>
+      <div className="mb-3 flex items-center gap-2 font-semibold text-ink-900"><Settings2 className="h-4 w-4" /> WhatsApp Is Not Set Up Yet</div>
       <p>Add these Script Properties in Apps Script (Project Settings → Script Properties), then run <code className="text-xs">checkWhatsAppSetup</code> to confirm:</p>
       <ul className="mt-2 space-y-1">
         {missing.map(m => <li key={m}><code className="rounded bg-ink-100 px-1.5 py-0.5 text-xs">{m}</code></li>)}
@@ -361,7 +361,7 @@ function ConversationList({ selected, onSelect, onNew }: { selected: string | nu
   return (
     <div className="flex h-full min-h-0 flex-col">
       <SearchBox value={q} onChange={setQ} placeholder="Search name or phone"
-        action={<Button variant="ghost" onClick={onNew} aria-label="New chat with a template" title="New chat (approved template)" icon={<MessageCirclePlus className="h-5 w-5 text-success-600" />} />} />
+        action={<Button variant="ghost" onClick={onNew} aria-label="New chat with a template" title="New Chat (Approved Template)" icon={<MessageCirclePlus className="h-5 w-5 text-success-600" />} />} />
       <div className="flex gap-1 overflow-x-auto border-b border-ink-100 px-2 pb-2" role="tablist" aria-label="Filter chats">
         {CHAT_FILTERS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}
@@ -374,7 +374,7 @@ function ConversationList({ selected, onSelect, onNew }: { selected: string | nu
         {isLoading && <div className="space-y-3 p-3">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>}
         {error ? <ErrorState error={error} onRetry={() => refetch()} /> : null}
         {data && !filtered.length && (
-          <EmptyState title={q || filter !== "all" ? "No chats match" : "No conversations yet"} message={q || filter !== "all" ? undefined : "When someone messages your WhatsApp Business number, or you start a chat from a lead, it appears here."} />
+          <EmptyState title={q || filter !== "all" ? "No Chats Match" : "No Conversations Yet"} message={q || filter !== "all" ? undefined : "When someone messages your WhatsApp Business number, or you start a chat from a lead, it appears here."} />
         )}
         <ul>
           {filtered.map(c => (
@@ -390,13 +390,13 @@ function ConversationList({ selected, onSelect, onNew }: { selected: string | nu
                     <span className={clsx("shrink-0 text-xs", c.unread ? "font-semibold text-success-600" : "text-ink-400")}>{shortTime(c.lastMessageAt)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs text-ink-500">{c.hasFailed ? <span className="font-medium text-danger-600">Not delivered · </span> : null}{c.lastDirection === "out" ? "You: " : ""}{c.lastText}</span>
+                    <span className="truncate text-xs text-ink-500">{c.hasFailed ? <span className="font-medium text-danger-600">Not Delivered · </span> : null}{c.lastDirection === "out" ? "You: " : ""}{c.lastText}</span>
                     {c.unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-success-500 px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
                   </div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-400">
                     {c.waId && <span>+{c.waId}</span>}
                     {c.leadId ? <>{c.leadCategory && <span className="truncate">· {c.leadCategory}</span>}{c.leadStatus && <span className="shrink-0 rounded bg-ink-100 px-1 text-ink-600">{humanize(c.leadStatus)}</span>}</>
-                      : <span className="rounded bg-warning-50 px-1 text-warning-700">Not linked to a lead</span>}
+                      : <span className="rounded bg-warning-50 px-1 text-warning-700">Not Linked to a Lead</span>}
                   </div>
                 </div>
               </button>
@@ -431,7 +431,7 @@ function LeadList({ selectedId, conversations, onSelect }: { selectedId: string 
       <div className={clsx("min-h-0 flex-1 overflow-y-auto", isFetching && "opacity-70")}>
         {isLoading && <div className="space-y-3 p-3">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>}
         {error ? <ErrorState error={error} onRetry={() => refetch()} /> : null}
-        {data && !data.items.length && <EmptyState title={search ? "No leads match" : "No leads yet"} />}
+        {data && !data.items.length && <EmptyState title={search ? "No Leads Match" : "No Leads Yet"} />}
         <ul>
           {data?.items.map(lead => {
             const ids = leadWaIds(lead);
@@ -447,9 +447,9 @@ function LeadList({ selectedId, conversations, onSelect }: { selectedId: string 
                       {hasChat && <Badge tone="green">Chat</Badge>}
                     </div>
                     <div className="truncate text-xs text-ink-500">
-                      {lead.phone ? splitPhones(lead.phone).join(", ") : "No phone number"}{lead.city ? " · " + lead.city : ""}
+                      {lead.phone ? splitPhones(lead.phone).join(", ") : "No Phone Number"}{lead.city ? " · " + lead.city : ""}
                     </div>
-                    {lead.phone && !ids.length && <div className="text-[11px] text-warning-600">No WhatsApp-capable number (landline?)</div>}
+                    {lead.phone && !ids.length && <div className="text-[11px] text-warning-600">No WhatsApp-capable Number (Landline?)</div>}
                   </div>
                 </button>
               </li>
@@ -491,14 +491,14 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[#efeae2] p-4 text-sm">
         {!ids.length ? (
           <div className="rounded-control bg-white p-4 shadow-card">
-            <p className="font-medium text-ink-900">No WhatsApp number for this lead</p>
+            <p className="font-medium text-ink-900">No WhatsApp Number for This Lead</p>
             <p className="mt-1 text-ink-600">{lead.phone ? `${lead.phone} looks like a landline or local number.` : "The lead has no phone number."} Add a mobile number on the Qualified Leads page.</p>
-            {lead.find_contact_url && <a href={lead.find_contact_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-brand-600 hover:underline"><ExternalLink className="h-3.5 w-3.5" />Find contact</a>}
+            {lead.find_contact_url && <a href={lead.find_contact_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-brand-600 hover:underline"><ExternalLink className="h-3.5 w-3.5" />Find Contact</a>}
           </div>
         ) : (
           <>
             <div className="rounded-control bg-white p-4 shadow-card">
-              <Field label="WhatsApp number">
+              <Field label="WhatsApp Number">
                 {id => (
                   <Select id={id} value={waId} onChange={e => setWaId(e.target.value)} disabled={ids.length < 2}>
                     {ids.map(n => <option key={n} value={n}>+{n}</option>)}
@@ -511,15 +511,15 @@ function LeadPanel({ lead, onBack, showBack, onChatStarted }: { lead: Lead; onBa
             {waId && <OwnWhatsAppMessage lead={lead} waId={waId} />}
 
             {record?.status === "opted_out" ? (
-              <Notice tone="red" title="Opted out">This person asked not to receive WhatsApp messages. Nothing can be sent until they write to you or opt in again.</Notice>
+              <Notice tone="red" title="Opted Out">This person asked not to receive WhatsApp messages. Nothing can be sent until they write to you or opt in again.</Notice>
             ) : record?.status === "opted_in" ? (
               <div className="rounded-control bg-white p-4 shadow-card">
-                <p className="text-ink-700">No chat yet. WhatsApp only allows an approved <strong>template</strong> as the first message from a business.</p>
-                <Button className="mt-3" variant="success" icon={<FileText className="h-4 w-4" />} onClick={() => setTemplateOpen(true)}>Start chat with a template</Button>
+                <p className="text-ink-700">No chat yet. WhatsApp only allows an approved <strong>Template</strong> as the first message from a business.</p>
+                <Button className="mt-3" variant="success" icon={<FileText className="h-4 w-4" />} onClick={() => setTemplateOpen(true)}>Start Chat with a Template</Button>
               </div>
             ) : (
               <>
-                <Notice tone="amber" title="No opt-in recorded">
+                <Notice tone="amber" title="No Opt-In Recorded">
                   WhatsApp's Business Messaging Policy only allows messages to people who agreed to receive them. Leads found by this
                   tool have <strong>not</strong> agreed. Record an opt-in only if this business really gave you permission.
                 </Notice>
@@ -548,16 +548,16 @@ function Notice({ tone, title, children }: { tone: "amber" | "red" | "green"; ti
 
 function ConsentStatus({ record, loading }: { record?: ConsentRecord; loading?: boolean }) {
   if (loading) return <Skeleton className="h-5 w-40" />;
-  if (!record) return <span className="inline-flex items-center gap-1.5 text-xs text-ink-500"><ShieldQuestion className="h-4 w-4" />No opt-in recorded</span>;
+  if (!record) return <span className="inline-flex items-center gap-1.5 text-xs text-ink-500"><ShieldQuestion className="h-4 w-4" />No Opt-In Recorded</span>;
   const when = dayFmt.format(new Date(record.at));
   return (
     <div className="text-xs text-ink-600">
       <span className={clsx("inline-flex items-center gap-1.5 font-medium", record.status === "opted_in" ? "text-success-700" : "text-danger-700")}>
         {record.status === "opted_in" ? <ShieldCheck className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
-        {record.status === "opted_in" ? "Opted in" : "Opted out"} · {when}
+        {record.status === "opted_in" ? "Opted In" : "Opted Out"} · {when}
       </span>
       <div className="mt-0.5">{record.method}{record.note ? ` — ${record.note}` : ""}</div>
-      <div className="text-ink-400">Recorded by {record.by === "customer" ? "the customer (WhatsApp message)" : record.by}</div>
+      <div className="text-ink-400">Recorded by {record.by === "customer" ? "The Customer (WhatsApp Message)" : record.by}</div>
     </div>
   );
 }
@@ -585,7 +585,7 @@ function ConsentForm({ waId, onDone }: { waId: string; onDone?: () => void }) {
           </Select>
         )}
       </Field>
-      <Field label="Note (optional)" hint="When and where, e.g. “Agreed on a call with Ravi, 16 Dec”.">
+      <Field label="Note (Optional)" hint="When and where, e.g. “Agreed on a call with Ravi, 16 Dec”.">
         {id => <Input id={id} value={note} maxLength={500} onChange={e => setNote(e.target.value)} />}
       </Field>
       <label className="flex items-start gap-2 text-sm text-ink-700">
@@ -594,7 +594,7 @@ function ConsentForm({ waId, onDone }: { waId: string; onDone?: () => void }) {
       </label>
       <Button variant="success" disabled={!valid} loading={save.isPending}
         onClick={() => save.mutate({ waId, status: "opted_in", method, note, confirm: true }, { onSuccess: () => onDone?.(), onError: showError })}>
-        Confirm and save
+        Confirm and Save
       </Button>
     </div>
   );
@@ -662,14 +662,14 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
           <div className="truncate text-xs text-white/75">
             {conversation?.waId ? "+" + conversation.waId : ""}
             {conversation?.leadName && conversation.name ? ` · ${conversation.name}` : ""}
-            {conversation && (conversation.windowOpen ? ` · can reply for ${hoursLeft(conversation.windowEndsAt)}` : " · template only")}
+            {conversation && (conversation.windowOpen ? ` · can reply for ${hoursLeft(conversation.windowEndsAt)}` : " · Template Only")}
           </div>
         </div>
         {conversation?.waId && (
           <span className={clsx("hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] sm:inline-flex",
             consent?.status === "opted_in" ? "bg-white/20" : optedOut ? "bg-danger-500/80" : "bg-white/10 text-white/80")}>
-            {consent?.status === "opted_in" ? <><ShieldCheck className="h-3.5 w-3.5" />Opted in</>
-              : optedOut ? <><Ban className="h-3.5 w-3.5" />Opted out</> : <><ShieldQuestion className="h-3.5 w-3.5" />No opt-in</>}
+            {consent?.status === "opted_in" ? <><ShieldCheck className="h-3.5 w-3.5" />Opted In</>
+              : optedOut ? <><Ban className="h-3.5 w-3.5" />Opted Out</> : <><ShieldQuestion className="h-3.5 w-3.5" />No Opt-In</>}
           </span>
         )}
       </header>
@@ -681,9 +681,9 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
               Lead: <Link to={`/leads?lead=${encodeURIComponent(conversation.leadId)}`} className="font-medium text-brand-700 hover:underline">{conversation.leadName}</Link>
               {conversation.leadCategory ? ` · ${conversation.leadCategory}` : ""}{conversation.leadStatus ? ` · ${humanize(conversation.leadStatus)}` : ""}
             </span>
-          ) : <span className="text-warning-700">Not linked to a lead</span>}
+          ) : <span className="text-warning-700">Not Linked to a Lead</span>}
           <button className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline" onClick={() => setLinkOpen(true)}>
-            <Link2 className="h-3.5 w-3.5" />{conversation.leadId ? "Change" : "Link to lead"}
+            <Link2 className="h-3.5 w-3.5" />{conversation.leadId ? "Change" : "Link to Lead"}
           </button>
         </div>
       )}
@@ -706,13 +706,13 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
           </span>
           {conversation.waId && !optedOut && (
             consent?.status === "opted_in" || conversation.consentAt
-              ? <Button size="sm" variant="success" icon={<FileText className="h-4 w-4" />} onClick={() => setTemplateOpen(true)}>Send template</Button>
-              : <Button size="sm" variant="secondary" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setConsentOpen(true)}>Record opt-in</Button>
+              ? <Button size="sm" variant="success" icon={<FileText className="h-4 w-4" />} onClick={() => setTemplateOpen(true)}>Send Template</Button>
+              : <Button size="sm" variant="secondary" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setConsentOpen(true)}>Record Opt-In</Button>
           )}
         </div>
       ) : (
         <form onSubmit={submit} className="flex items-end gap-2 border-t border-ink-200 bg-[#f0f2f5] px-3 py-2.5">
-          <button type="button" onClick={() => setDraftsOpen(true)} aria-label="Insert a saved message" title="Saved messages"
+          <button type="button" onClick={() => setDraftsOpen(true)} aria-label="Insert a saved message" title="Saved Messages"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-500 hover:bg-white hover:text-success-700"><FileText className="h-5 w-5" /></button>
           <textarea
             value={text}
@@ -737,12 +737,12 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
       )}
       {conversation?.waId && !optedOut && (
         <div className="flex justify-end gap-3 bg-[#f0f2f5] px-3 pb-2 text-[11px] text-ink-500">
-          {consent?.status !== "opted_in" && <button className="hover:text-ink-800 hover:underline" onClick={() => setConsentOpen(true)}>Record opt-in</button>}
-          <button className="hover:text-danger-700 hover:underline" onClick={markOptOut}>Customer asked to stop</button>
+          {consent?.status !== "opted_in" && <button className="hover:text-ink-800 hover:underline" onClick={() => setConsentOpen(true)}>Record Opt-In</button>}
+          <button className="hover:text-danger-700 hover:underline" onClick={markOptOut}>Customer Asked to Stop</button>
         </div>
       )}
       {conversation && <LinkLeadDialog open={linkOpen} onClose={() => setLinkOpen(false)} conversation={conversation} />}
-      <Dialog open={draftsOpen} onClose={() => setDraftsOpen(false)} title="Saved messages" description="Pick one to put in the message box. Placeholders are filled from this lead.">
+      <Dialog open={draftsOpen} onClose={() => setDraftsOpen(false)} title="Saved Messages" description="Pick one to put in the message box. Placeholders are filled from this lead.">
         {!drafts.data?.length
           ? <p className="py-4 text-center text-sm text-ink-500">No saved messages yet. Add them on the WhatsApp Templates page.</p>
           : <ul className="divide-y divide-ink-100">{drafts.data.map(t => (
@@ -759,7 +759,7 @@ function ChatThread({ convKey, onBack, showBack }: { convKey: string; onBack: ()
         <TemplateDialog open={templateOpen} onClose={() => setTemplateOpen(false)} conversation={conversation} onSent={() => setTemplateOpen(false)} />
       )}
       {conversation?.waId && (
-        <Dialog open={consentOpen} onClose={() => setConsentOpen(false)} title="Record WhatsApp opt-in">
+        <Dialog open={consentOpen} onClose={() => setConsentOpen(false)} title="Record WhatsApp Opt-In">
           <ConsentForm waId={conversation.waId} onDone={() => setConsentOpen(false)} />
         </Dialog>
       )}
@@ -786,13 +786,13 @@ function MessageList({ messages }: { messages: WaMessage[] }) {
             )}
             <div className={clsx("flex", out ? "justify-end" : "justify-start")}>
               <div className={clsx("max-w-[80%] rounded-control px-2.5 py-1.5 text-sm shadow-card", out ? "rounded-tr-none bg-[#d9fdd3]" : "rounded-tl-none bg-white")}>
-                {m.type === "template" && <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-success-700">Template</div>}
+                {m.type === "template" && <div className="mb-0.5 text-[11.5px] font-medium text-success-700">Template</div>}
                 <p className="whitespace-pre-wrap break-words text-ink-900">{m.text}</p>
                 <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-ink-500">
                   <time dateTime={new Date(m.timestamp).toISOString()}>{timeFmt.format(new Date(m.timestamp))}</time>
                   {out && <Ticks status={m.status} />}
                 </div>
-                {out && m.status === "failed" && <p className="mt-1 text-[11px] text-danger-600">{m.error || "Not delivered"}</p>}
+                {out && m.status === "failed" && <p className="mt-1 text-[11px] text-danger-600">{m.error || "Not Delivered"}</p>}
               </div>
             </div>
           </li>
@@ -859,31 +859,31 @@ function TemplateDialog({ open, onClose, onSent, conversation, presetTo, lead }:
     <Dialog
       open={open}
       onClose={onClose}
-      title={conversation ? "Send a template" : lead ? `Start chat with ${lead.name}` : "New WhatsApp chat"}
+      title={conversation ? "Send a Template" : lead ? `Start chat with ${lead.name}` : "New WhatsApp Chat"}
       footer={<>
-        <Button className="mr-auto" icon={<FileText className="h-4 w-4" />} onClick={() => setNewTemplate(true)}>New template</Button>
+        <Button className="mr-auto" icon={<FileText className="h-4 w-4" />} onClick={() => setNewTemplate(true)}>New Template</Button>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="success" onClick={submit} loading={send.isPending} disabled={!valid}>Send</Button>
       </>}
     >
       <div className="space-y-4">
         {typedNumber && (
-          <Field label="WhatsApp number" hint="With country code, e.g. 919847012345 for India.">
+          <Field label="WhatsApp Number" hint="With country code, e.g. 919847012345 for India.">
             {id => <Input id={id} value={number} onChange={e => setNumber(e.target.value)} inputMode="tel" placeholder="919847012345" />}
           </Field>
         )}
         {debouncedWaId && consents.isLoading && <Skeleton className="h-5 w-48" />}
         {debouncedWaId && consents.data && (consent?.status === "opted_out"
-          ? <Notice tone="red" title="Opted out">This person asked not to receive WhatsApp messages. Templates cannot be sent.</Notice>
+          ? <Notice tone="red" title="Opted Out">This person asked not to receive WhatsApp messages. Templates cannot be sent.</Notice>
           : !allowed
             ? <ConsentForm waId={debouncedWaId} />
             : <ConsentStatus record={consent} />)}
         {allowed && (
           <>
-            <Field label="Approved template" hint="Templates are created and approved in Meta's WhatsApp Manager.">
+            <Field label="Approved Template" hint="Templates are created and approved in Meta's WhatsApp Manager.">
               {id => (
                 <Select id={id} value={choice} onChange={e => setChoice(e.target.value)} disabled={templates.isLoading}>
-                  <option value="">{templates.isLoading ? "Loading…" : list.length ? "Choose a template" : "No approved templates"}</option>
+                  <option value="">{templates.isLoading ? "Loading…" : list.length ? "Choose a Template" : "No Approved Templates"}</option>
                   {list.map(t => <option key={t.name + "|" + t.language} value={t.name + "|" + t.language}>{t.name} ({t.language}, {t.category.toLowerCase()})</option>)}
                 </Select>
               )}

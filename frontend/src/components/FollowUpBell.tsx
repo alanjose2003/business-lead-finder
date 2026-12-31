@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { AlertTriangle, Bell, CheckCircle2, ChevronRight, Clock } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { openSupport, useSupport } from "../lib/support";
 import { formatDay } from "../lib/format";
 import type { FollowUpItem, FollowUpList } from "../lib/types";
 import type { AdminFollowAlerts } from "../lib/team";
@@ -28,6 +29,8 @@ export default function FollowUpBell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, isAdmin } = useAuth();
+  const support = useSupport();
+  const complaints = support.data?.desk ? support.data.threads.filter((t) => t.unread > 0) : [];
 
   const q = useQuery({
     queryKey: ["follow-ups"],
@@ -74,7 +77,7 @@ export default function FollowUpBell() {
   const teamIds = (team.data?.missed ?? []).map((m) => m.follow_up_id);
   const teamNew = teamMissed > teamIds.length ? teamMissed - teamIds.length + teamIds.filter((id) => !seen.includes(id)).length : teamIds.filter((id) => !seen.includes(id)).length;
   const unreadItems = all.filter((e) => !e.done && !e.i.read);
-  const unread = unreadItems.length + teamNew;
+  const unread = unreadItems.length + teamNew + complaints.length;
   const counts: Record<Tab, number> = {
     all: all.length,
     missed: all.filter((e) => !e.done && e.i.overdue).length,
@@ -106,7 +109,9 @@ export default function FollowUpBell() {
     setOpen(false);
     if (!item.read) mark.mutate({ id: item.business_id, status: "READ" });
     prefetchLead(queryClient, item.business_id);
-    navigate(`/leads?lead=${encodeURIComponent(item.business_id)}`);
+    // Admins see it on the Overview (the Qualified Leads popup, lead panel on top); everyone else on the Leads page.
+    if (isAdmin) navigate("/", { state: { openLead: item.business_id } });
+    else navigate(`/leads?lead=${encodeURIComponent(item.business_id)}`);
   }
 
   return (
@@ -136,7 +141,7 @@ export default function FollowUpBell() {
           <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-forest-950 to-forest-800 px-4 py-3">
             <p className="text-[13px] font-semibold text-white">Follow-up reminders{unread > 0 && <span className="ml-2 rounded-full bg-gold-400 px-2 py-0.5 text-[11px] font-semibold text-forest-950">{unread} new</span>}</p>
             {(unreadItems.length > 0 || teamNew > 0) && (
-              <button type="button" onClick={markAllRead} disabled={marking} className="text-[11px] font-medium text-gold-200 hover:text-white disabled:opacity-50">{marking ? "Marking…" : "Mark all as read"}</button>
+              <button type="button" onClick={markAllRead} disabled={marking} className="text-[11px] font-medium text-gold-200 hover:text-white disabled:opacity-50">{marking ? "Marking…" : "Mark All as Read"}</button>
             )}
           </div>
 
@@ -152,6 +157,12 @@ export default function FollowUpBell() {
           )}
 
           <div className="max-h-[26rem] min-h-40 overflow-y-auto">
+            {complaints.map((t) => (
+              <button key={t.thread_id} type="button" onClick={() => { setOpen(false); openSupport(t.thread_id); }} className="flex w-full items-center justify-between gap-2 border-b border-ink-100 bg-gold-200/20 px-4 py-2.5 text-left text-xs hover:bg-ink-50">
+                <span className="min-w-0 truncate text-ink-800"><b className="font-semibold">Feedback:</b> {t.user_name || t.user_email}{t.company_name && ` · ${t.company_name}`}</span>
+                <span className="shrink-0 rounded-full bg-danger-600 px-2 py-0.5 text-[10.5px] font-semibold text-white">{t.unread} new</span>
+              </button>
+            ))}
             {isAdmin && team.data && (teamMissed > 0 || team.data.due_today_count > 0) && (
               <button type="button" onClick={openTeam} className="flex w-full items-center justify-between gap-2 border-b border-danger-100 bg-danger-50/60 px-4 py-2.5 text-xs hover:bg-danger-50">
                 <span className="text-ink-800"><b className="font-semibold">Team:</b> {teamMissed} missed · {team.data.due_today_count} due today</span>
@@ -172,7 +183,7 @@ export default function FollowUpBell() {
             ) : shownRows.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <CheckCircle2 className="mx-auto h-8 w-8 text-success-500" />
-                <p className="mt-2 text-sm font-medium text-ink-800">You're all caught up</p>
+                <p className="mt-2 text-sm font-medium text-ink-800">You're All Caught Up</p>
                 <p className="text-xs text-ink-500">{all.length ? "Nothing here in this view." : "New follow-ups will appear here."}</p>
               </div>
             ) : (

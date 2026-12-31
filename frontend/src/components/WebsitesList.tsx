@@ -3,17 +3,17 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Globe, Search } from "lucide-react";
 import { api } from "../lib/api";
 import type { ListParams, Paged, WebsiteItem } from "../lib/types";
-import { formatDate, safeUrl } from "../lib/format";
+import { formatDate, safeUrl, googleSearchUrl } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { EmptyState, ErrorState, ExtLink, Input, Pagination, StatusBadge, TableSkeleton } from "./ui";
+import ExportButton from "./ExportButton";
 
 const PAGE_SIZE = 25;
 
 /**
- * Businesses found to have a website (the With Websites popup).
- * The backend keeps only name and website for most of them: category and
- * location come from the search that found them, phone and email only when
- * the business also went through review.
+ * Businesses found to have a website (the With Websites popup). Those saved by
+ * older searches have only name and website: category and location then come
+ * from the search that found them.
  */
 export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_category" | "subcategory" | "city" | "website"> }) {
   const [search, setSearch] = useState("");
@@ -35,8 +35,11 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
   const location = (w: WebsiteItem) =>
     [w.city, w.state].filter(Boolean).join(", ") || w.search_location || "—";
   const status = (w: WebsiteItem) =>
-    w.review_status ? <StatusBadge value={w.review_status} /> : <span className="text-xs text-ink-500">Found automatically</span>;
+    w.review_status ? <StatusBadge value={w.review_status} /> : <span className="text-xs text-ink-500">Found Automatically</span>;
   const dash = <span className="text-ink-400">—</span>;
+  const google = (w: WebsiteItem) => (
+    <ExtLink href={googleSearchUrl(w.business_name, w.city || w.search_location, w.state)}>Search on Google</ExtLink>
+  );
 
   return (
     <>
@@ -53,24 +56,29 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
         </div>
       </div>
 
+      <div className="mb-3 flex justify-end">
+        <ExportButton<WebsiteItem> action="listWebsites" params={params} name="with-websites" disabled={!q.data?.total}
+          columns={["business_name", "website_url", "phone", "email", "main_category", "subcategory", "category", "city", "state", "search_location", "review_status", "discovered_at"]} />
+      </div>
+
       <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : q.data.items.length === 0 ? (
           <EmptyState
             icon={<Globe className="h-6 w-6" />}
-            title={search ? "No matches" : "No businesses with a website"}
+            title={search ? "No Matches" : "No Businesses with a Website"}
             message={search ? "Try a different search." : "None match the current Overview filters."}
           />
         ) : (
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Business</th>
                     <th className="px-4 py-3 font-medium">Website</th>
-                    <th className="px-4 py-3 font-medium">Phone / email</th>
+                    <th className="px-4 py-3 font-medium">Phone / Email</th>
                     <th className="px-4 py-3 font-medium">Location</th>
                     <th className="px-4 py-3 font-medium">Status</th>
                   </tr>
@@ -81,6 +89,7 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink-900">{w.business_name || "—"}</div>
                         <div className="text-xs text-ink-500">{category(w)}</div>
+                        <div className="mt-1 text-xs">{google(w)}</div>
                       </td>
                       <td className="max-w-64 break-all px-4 py-3">
                         {w.website_url ? <ExtLink href={safeUrl(w.website_url)}>{w.website_url}</ExtLink> : dash}
@@ -116,6 +125,7 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
                   {(w.phone || w.email) && (
                     <div className="break-all text-xs text-ink-600">{[w.phone, w.email].filter(Boolean).join(" · ")}</div>
                   )}
+                  <div className="text-xs">{google(w)}</div>
                 </li>
               ))}
             </ul>
@@ -125,8 +135,8 @@ export default function WebsitesList({ scope }: { scope: Pick<ListParams, "main_
         )}
       </section>
       <p className="mt-3 text-xs text-ink-500">
-        Phone and email are only known for businesses that also went through review. Category and location
-        otherwise come from the search that found the business.
+        Phone and email show when the source lists them. Businesses saved by earlier searches may have only a
+        name and website.
       </p>
     </>
   );

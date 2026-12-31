@@ -23,7 +23,7 @@ export default async (req: Request) => {
 
   const total = { conversations: 0, messages: 0, consent: 0 };
   const send = async (payload: Record<string, unknown>) => {
-    const reply = await callAppsScript<typeof total>("waImport", payload, token);
+    const reply = await callAppsScript<typeof total>("waImport", { ...payload, company_id: req.headers.get("x-company-id") || undefined }, token);
     if (!reply.ok || !reply.data) throw new Error(reply.error?.message || "Import failed.");
     total.conversations += reply.data.conversations; total.messages += reply.data.messages; total.consent += reply.data.consent;
   };

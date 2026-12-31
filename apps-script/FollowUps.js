@@ -26,6 +26,7 @@
  */
 
 const FOLLOW_UP_HANDLER = 'runFollowUpReminders';
+const FOLLOW_UP_LAST_RUN = 'FOLLOW_UP_LAST_RUN'; // script property: when the hourly trigger last finished
 const MAX_REMARKS_LENGTH = 2000;
 const DATE_ONLY_FIELDS = ['follow_up_date', 'reminder_sent_for'];
 const FOLLOW_UP_PREFS_PREFIX = 'FOLLOWUP_PREFS:';
@@ -85,19 +86,23 @@ function diagnoseFollowUps() {
 /** Time-driven trigger (hourly): sends due reminder emails. */
 function runFollowUpReminders() {
   const result = FollowUps.run();
+  PropertiesService.getScriptProperties().setProperty(FOLLOW_UP_LAST_RUN, String(Date.now()));
   console.log('Follow-up reminders: ' + JSON.stringify(result));
 }
 
 const FollowUps = {
+  /** The day of a moment in CONFIG.TIMEZONE (India: always UTC+5:30). Worked out here because Utilities.formatDate is slow when called for every lead. */
+  dayOf_(date) { return new Date(date.getTime() + 19800000).toISOString().slice(0, 10); },
+
   /** Today in the app's time zone, as yyyy-MM-dd. */
   today_() {
-    return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    return FollowUps.dayOf_(new Date());
   },
 
   /** A sheet value as yyyy-MM-dd ('' if empty or not a date). Sheets may turn the text into a Date. */
   dateOnly(value) {
     if (value instanceof Date) {
-      return isNaN(value.getTime()) ? '' : Utilities.formatDate(value, CONFIG.TIMEZONE, 'yyyy-MM-dd');
+      return isNaN(value.getTime()) ? '' : FollowUps.dayOf_(value);
     }
     const m = /^(\d{4}-\d{2}-\d{2})/.exec(Util.str(value).trim());
     return m ? m[1] : '';
@@ -298,37 +303,49 @@ const FollowUps = {
    */
   run(waitMs) {
     const result = { checked: 0, due: 0, sent: 0, failed: 0, skipped: 0 };
-    const lock = LockService.getDocumentLock() || LockService.getScriptLock();
-    if (!lock.tryLock(waitMs || 30000)) { result.skipped = -1; return result; } // busy: next hour tries again
-    try {
-      const name = CONFIG.SHEETS.LEADS;
-      const headers = SheetsManager.getHeaders(name);
-      if (headers.indexOf('follow_up_date') === -1) return result; // setupFollowUpReminders() not run yet
-      SheetsManager.addMissingColumns(name);
+    const name = CONFIG.SHEETS.LEADS;
+    const headers = SheetsManager.getHeaders(name);
+    if (headers.indexOf('follow_up_date') === -1) return result; // setupFollowUpReminders() not run yet
+    SheetsManager.addMissingColumns(name);
 
-      const today = FollowUps.today_();
-      const allowed = Users.allowedEmails();
-      const rows = SheetsManager.readObjects(name);
-      result.checked = rows.length;
-      const prefsFor = {};
-      const emailOn = function (owner) {
-        if (!(owner in prefsFor)) prefsFor[owner] = FollowUps.prefs_(owner);
-        return prefsFor[owner].enabled && prefsFor[owner].email;
-      };
+    const today = FollowUps.today_();
+    const allowed = Users.allowedEmails();
+    const rows = SheetsManager.readObjects(name);
+    result.checked = rows.length;
+    const prefsFor = {};
+    const emailOn = function (owner) {
+      if (!(owner in prefsFor)) prefsFor[owner] = FollowUps.prefs_(owner);
+      return prefsFor[owner].enabled && prefsFor[owner].email;
+    };
+    const due = function (r) {
+      const date = FollowUps.dateOnly(r.follow_up_date);
+      if (!FollowUps.alertOn(r.alert_enabled) || !date || date > today) return '';
+      return FollowUps.dateOnly(r.reminder_sent_for) === date ? '' : date; // already sent for this date
+    };
 
-      rows.forEach(function (r) {
-        const date = FollowUps.dateOnly(r.follow_up_date);
-        if (!FollowUps.alertOn(r.alert_enabled) || !date || date > today) return;
-        if (FollowUps.dateOnly(r.reminder_sent_for) === date) return; // already sent for this date
-        const to = Util.str(r.alert_email).toLowerCase();
-        if (!to || !emailOn(to)) return; // no owner, or the owner turned email reminders off in Settings
-        result.due++;
-        FollowUps.deliver_(r, date, to, allowed, result);
-      });
-      return result;
-    } finally {
-      lock.releaseLock();
-    }
+    rows.forEach(function (r) {
+      if (result.skipped === -1 || !due(r)) return;
+      const to = Util.str(r.alert_email).toLowerCase();
+      if (!to || !emailOn(to)) return; // no owner, or the owner turned email reminders off in Settings
+      // One lock per reminder, so searches and dashboard changes get their turn between two emails.
+      try {
+        WriteLock.run(function () {
+          // Only the file that holds this lead: reading every user's file here would keep their saves waiting.
+          const file = UserFiles.decode_(r._row).id;
+          const fresh = SheetsManager.readOne_(name, file).filter(function (x) {
+            return Util.str(x.business_id) === Util.str(r.business_id) && Util.str(x.company_id) === Util.str(r.company_id);
+          })[0];
+          if (fresh && file) fresh._row = UserFiles.encode_(file, fresh._row);
+          if (!fresh || !due(fresh) || Util.str(fresh.alert_email).toLowerCase() !== to) return; // changed meanwhile
+          result.due++;
+          FollowUps.deliver_(fresh, due(fresh), to, allowed, result);
+        }, waitMs || 30000);
+      } catch (err) {
+        if (err.code !== 'BUSY') throw err;
+        result.skipped = -1;   // next hour tries again
+      }
+    });
+    return result;
   },
 
   /** Plain-words verdict for one lead: would the hourly job email it now, and if not, why. */
@@ -344,13 +361,15 @@ const FollowUps = {
     if (!prefs.enabled) return 'NOT SENT: Follow-up alerts are OFF for ' + to + ' (Scheduler page)';
     if (!prefs.email) return 'NOT SENT: Email notifications are OFF for ' + to + ' (Scheduler page)';
     if (allowed.indexOf(to) === -1) return 'NOT SENT: ' + to + ' is not in the ALLOWED_EMAILS script property';
+    if (!Companies.mayReceive_(to, r.company_id)) return 'NOT SENT: ' + to + ' is not an active member of this lead\'s company';
     return 'DUE: will be emailed by the next hourly run' + (Util.str(r.reminder_status) ? ' (last try: ' + Util.str(r.reminder_status) + ')' : '');
   },
 
   /**
    * Keeps reminders working without anyone running setup by hand: while the dashboard is open it
-   * re-installs the hourly trigger if it is missing (at most every 6 hours) and sends any due reminder
-   * that has not gone out yet (at most every 10 minutes). Never throws.
+   * re-installs the hourly trigger if it is missing (at most every 6 hours). Only when that trigger has
+   * not finished a run for two hours does the dashboard request send the due reminders itself (checked
+   * at most every 10 minutes per company), so nobody waits for it in normal use. Never throws.
    */
   keepAlive_() {
     const cache = CacheService.getScriptCache();
@@ -361,9 +380,11 @@ const FollowUps = {
       }
     } catch (err) { console.error('Reminder trigger not installed: ' + err.message); }
     try {
-      if (!cache.get('fu_sweep')) {
-        cache.put('fu_sweep', '1', 600);
-        FollowUps.run(2000);
+      const key = 'fu_sweep|' + String(Tenant.current_);
+      if (!cache.get(key)) {
+        cache.put(key, '1', 600);
+        const last = Number(PropertiesService.getScriptProperties().getProperty(FOLLOW_UP_LAST_RUN)) || 0;
+        if (Date.now() - last > 2 * 3600 * 1000) UserFiles.wholeCompany(function () { FollowUps.run(2000); }); // colleagues' reminders too
       }
     } catch (err) { console.error('Reminder sweep failed: ' + err.message); }
   },
@@ -378,6 +399,12 @@ const FollowUps = {
         reminder_status: 'FAILED: ' + (to ? to + ' is not an allowed dashboard user' : 'no recipient'),
         reminder_sent_at: new Date(),
       });
+      return;
+    }
+    // With companies on, the recipient must still be an active member of the lead's own (active) company.
+    if (!Companies.mayReceive_(to, r.company_id)) {
+      result.skipped++;
+      SheetsManager.updateRow(name, r._row, { reminder_status: 'FAILED: ' + to + ' is not an active member of this lead\'s company', reminder_sent_at: new Date() });
       return;
     }
     // Reminders are for the dashboard user only: never to the lead's own address (it is only shown as a detail).

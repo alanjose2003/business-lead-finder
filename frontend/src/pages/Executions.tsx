@@ -10,7 +10,7 @@ import { Button, ConfirmDialog, EmptyState, ErrorState, ExecutionBadge, PageHead
 
 const NUMBER_COLUMNS: [keyof ExecutionLog, string][] = [
   ["total_processed", "Processed"],
-  ["new_leads_inserted", "New leads"],
+  ["new_leads_inserted", "New Leads"],
   ["review_required", "Review"],
   ["websites_found", "Websites"],
   ["duplicates_skipped", "Duplicates"],
@@ -18,7 +18,16 @@ const NUMBER_COLUMNS: [keyof ExecutionLog, string][] = [
 ];
 
 export default function Executions() {
-  const { can } = useAuth();
+  const { can, isAdmin, user } = useAuth();
+  // Who ran a search: the name from the server, else from the users list (admin) or the signed-in person, else the email.
+  const people = useQuery({ queryKey: ["users"], queryFn: () => api<{ email: string; full_name: string }[]>("listUsers", {}), enabled: isAdmin, staleTime: 60_000 });
+  const runBy = (e: ExecutionLog) => {
+    const mail = (e.owner_email ?? "").toLowerCase();
+    return e.run_by_name
+      || people.data?.find((p) => p.email.toLowerCase() === mail)?.full_name
+      || (user && mail === user.email.toLowerCase() ? user.name : "")
+      || e.owner_email || "—";
+  };
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
@@ -69,7 +78,7 @@ export default function Executions() {
         loading={clear.isPending}
         danger
         title="Clear execution history?"
-        confirmLabel="Clear history"
+        confirmLabel="Clear History"
         message={<>
           All run records in the Execution Logs sheet will be deleted, and the Overview run statistics start again from zero.
           Leads, review items, searches and settings are <b>not</b> changed. This cannot be undone.
@@ -77,21 +86,21 @@ export default function Executions() {
       />
       <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
-          <EmptyState title="No runs yet" message="Runs appear here once automation is on or you press Run now." />
+          <EmptyState title="No Runs Yet" message="Runs appear here once automation is on or you press Run now." />
         ) : (
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
                     <th className="w-8 px-2 py-3" />
-                    <th className="px-3 py-3 font-medium">Started</th>
-                    <th className="px-3 py-3 font-medium">Ended</th>
-                    <th className="px-3 py-3 font-medium">Run by</th>
-                    <th className="px-3 py-3 font-medium">Category</th>
-                    <th className="px-3 py-3 font-medium">Location</th>
-                    {NUMBER_COLUMNS.map(([, label]) => <th key={label} className="px-3 py-3 text-right font-medium">{label}</th>)}
-                    <th className="px-3 py-3 font-medium">Status</th>
+                    <th className="px-2 py-2.5 font-medium">Started</th>
+                    <th className="px-2 py-2.5 font-medium">Ended</th>
+                    <th className="px-2 py-2.5 font-medium">Run By</th>
+                    <th className="px-2 py-2.5 font-medium">Category</th>
+                    <th className="px-2 py-2.5 font-medium">Location</th>
+                    {NUMBER_COLUMNS.map(([, label]) => <th key={label} className="px-2 py-2.5 text-right font-medium">{label}</th>)}
+                    <th className="px-2 py-2.5 font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
@@ -101,22 +110,22 @@ export default function Executions() {
                       <Fragment key={e.execution_id}>
                         <tr onClick={() => setOpen(isOpen ? null : e.execution_id)} className="cursor-pointer hover:bg-ink-50">
                           <td className="px-2 py-3 text-ink-400">{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
-                          <td className="whitespace-nowrap px-3 py-3 text-ink-700">{formatDate(e.execution_start)}</td>
-                          <td className="whitespace-nowrap px-3 py-3 text-ink-500">{formatDate(e.execution_end)}</td>
-                          <td className="max-w-40 truncate px-3 py-3 font-medium text-gold-200" title={e.owner_email}>{e.run_by_name || "—"}</td>
-                          <td className="max-w-40 truncate px-3 py-3 text-ink-800">{e.category || "—"}</td>
-                          <td className="max-w-48 truncate px-3 py-3 text-ink-600">{e.location || "—"}</td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-ink-700">{formatDate(e.execution_start)}</td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-ink-500">{formatDate(e.execution_end)}</td>
+                          <td className="max-w-40 truncate px-2 py-2.5 font-medium text-gold-200" title={e.owner_email}>{runBy(e)}</td>
+                          <td className="max-w-40 truncate px-2 py-2.5 text-ink-800">{e.category || "—"}</td>
+                          <td className="max-w-48 truncate px-2 py-2.5 text-ink-600">{e.location || "—"}</td>
                           {NUMBER_COLUMNS.map(([key]) => (
-                            <td key={key} className={"px-3 py-3 text-right " + (key === "failed_records" && Number(e[key]) > 0 ? "text-danger-600" : "text-ink-700")}>
+                            <td key={key} className={"px-2 py-2.5 text-right " + (key === "failed_records" && Number(e[key]) > 0 ? "text-danger-600" : "text-ink-700")}>
                               {formatNumber(Number(e[key]))}
                             </td>
                           ))}
-                          <td className="px-3 py-3"><ExecutionBadge value={e.execution_status} /></td>
+                          <td className="px-2 py-2.5"><ExecutionBadge value={e.execution_status} /></td>
                         </tr>
                         {isOpen && (
                           <tr className="bg-ink-50/70">
                             <td />
-                            <td colSpan={NUMBER_COLUMNS.length + 6} className="px-3 py-3"><RunDetails e={e} /></td>
+                            <td colSpan={NUMBER_COLUMNS.length + 6} className="px-2 py-2.5"><RunDetails e={e} /></td>
                           </tr>
                         )}
                       </Fragment>
@@ -160,7 +169,7 @@ function RunDetails({ e }: { e: ExecutionLog }) {
     <div className="space-y-2 text-sm">
       <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
         <span className="text-ink-500">Discovered</span><span>{formatNumber(e.total_discovered)}</span>
-        <span className="text-ink-500">No website</span><span>{formatNumber(e.no_website_found)}</span>
+        <span className="text-ink-500">No Website</span><span>{formatNumber(e.no_website_found)}</span>
         {NUMBER_COLUMNS.map(([key, label]) => (
           <Fragment key={key}><span className="text-ink-500">{label}</span><span>{formatNumber(Number(e[key]))}</span></Fragment>
         ))}
@@ -169,7 +178,7 @@ function RunDetails({ e }: { e: ExecutionLog }) {
       </div>
       {e.category_breakdown && (
         <div>
-          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">Results per business type</div>
+          <div className="mb-1 text-xs font-medium text-ink-400">Results per Business Type</div>
           <pre className="whitespace-pre-wrap rounded-control bg-ink-50 px-3 py-2 font-sans text-xs leading-5 text-ink-700">{e.category_breakdown}</pre>
         </div>
       )}

@@ -30,30 +30,30 @@ export function LinkLeadDialog({ open, onClose, conversation }: { open: boolean;
     ))}</ul>;
 
   return (
-    <Dialog open={open} onClose={close} title="Link to lead" description={`Chat with ${conversation.name || "+" + conversation.waId}`}
+    <Dialog open={open} onClose={close} title="Link to Lead" description={`Chat with ${conversation.name || "+" + conversation.waId}`}
       footer={<>
         {conversation.leadId && <Button className="mr-auto" icon={<Link2Off className="h-4 w-4" />} loading={link.isPending} onClick={() => save("")}>Unlink</Button>}
         <Button onClick={close}>Cancel</Button>
         <Button variant="success" icon={<Link2 className="h-4 w-4" />} disabled={!picked} loading={link.isPending} onClick={() => picked && save(picked.id)}>
-          {conversation.leadId ? "Change link" : "Link"}
+          {conversation.leadId ? "Change Link" : "Link"}
         </Button>
       </>}>
       <div className="space-y-4">
         {conversation.leadId && (
-          <p className="rounded-control bg-success-50 px-3 py-2 text-sm text-success-700">Now linked to <strong>{conversation.leadName}</strong>.</p>
+          <p className="rounded-control bg-success-50 px-3 py-2 text-sm text-success-700">Now Linked To <strong>{conversation.leadName}</strong>.</p>
         )}
         {picked ? (
           <div className="space-y-2 rounded-control border border-ink-200 p-3 text-sm">
             <div className="font-medium text-ink-900">Link this chat to {picked.name}?</div>
             <div className="text-ink-600">{[picked.phone, picked.category, picked.city].filter(Boolean).join(" · ")}</div>
             <div className="text-xs text-ink-500">Messages stay in this chat. The lead's own details are not changed.</div>
-            <button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setPicked(null)}>Choose a different lead</button>
+            <button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setPicked(null)}>Choose a Different Lead</button>
           </div>
         ) : (
           <>
             {conversation.waId && (
               <div>
-                <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-500">Leads with +{conversation.waId}</div>
+                <div className="mb-1 text-xs font-medium text-ink-500">Leads with +{conversation.waId}</div>
                 <div className="rounded-control border border-ink-200">{sameNumber.isLoading ? <Skeleton className="m-3 h-8" /> : rows(sameNumber.data, "No lead has this number.")}</div>
               </div>
             )}
@@ -64,7 +64,7 @@ export function LinkLeadDialog({ open, onClose, conversation }: { open: boolean;
             </div>
           </>
         )}
-        {conversation.leadId && <Link to={`/leads?lead=${encodeURIComponent(conversation.leadId)}`} className="text-xs text-brand-600 hover:underline">Open the linked lead</Link>}
+        {conversation.leadId && <Link to={`/leads?lead=${encodeURIComponent(conversation.leadId)}`} className="text-xs text-brand-600 hover:underline">Open the Linked Lead</Link>}
       </div>
     </Dialog>
   );

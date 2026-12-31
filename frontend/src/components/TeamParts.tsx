@@ -44,7 +44,7 @@ export function PersonFilter({ kind, value, onChange }: { kind: "qualified" | "r
   );
   return (
     <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Found by">
-      <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-ink-500">Found by</span>
+      <span className="mr-1 text-[12px] font-semibold text-ink-500">Found By</span>
       {chip("", "Everyone", total)}
       {users.map((u) => chip(u.email || "__none__", u.name || "Unattributed", count(u)))}
     </div>
@@ -80,7 +80,7 @@ export function TeamFollowList({ status, onNavigate }: { status: string; onNavig
         </Select>
       </div>
       {!q.data ? <TableSkeleton rows={5} /> : !q.data.items.length ? (
-        <EmptyState title={status === "MISSED" ? "No missed follow-ups" : status === "DUE_TODAY" ? "Nothing due today" : "No follow-ups"} />
+        <EmptyState title={status === "MISSED" ? "No Missed Follow-Ups" : status === "DUE_TODAY" ? "Nothing Due Today" : "No Follow-Ups"} />
       ) : (
         <ul className="divide-y divide-ink-100">
           {q.data.items.map((f) => (

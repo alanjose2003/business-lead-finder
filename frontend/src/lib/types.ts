@@ -92,11 +92,15 @@ export type Automation = {
   job_in_progress: { execution_id: string; config_id: string; processed_so_far: number; note: string } | null;
 };
 
+export type OpenFollowUp = { business_id: string; business_name: string; category: string; phone: string; follow_up_date: string; remarks: string };
+
 export type Overview = {
   totals: {
     businesses_checked: number; total_discovered: number; qualified_leads: number; with_website: number;
     without_website: number; review_pending: number; review_total: number;
   };
+  /** Open follow-ups of the filtered leads, oldest first. Missing on an older backend. */
+  follow_ups?: { today: string; items: OpenFollowUp[] };
   /** Values for the Overview filter (from all records). */
   filter_options?: { cities: string[]; lead_statuses: string[]; priorities?: string[] };
   leads_by_priority: Partial<Record<"HIGH" | "MEDIUM" | "LOW" | "(blank)", number>>;
@@ -130,68 +134,7 @@ export type ListParams = {
 
 export type Settings = {
   schedule: string; schedules: string[]; daily_credit_budget: number; batch_size: number;
-  search_radius_meters: number; auto_social_discovery?: boolean; automation: Automation;
-};
-
-export type SocialPlatform = "instagram" | "facebook" | "linkedin" | "youtube" | "tiktok" | "twitter" | "pinterest";
-export type SocialVerificationStatus = "Verified" | "Needs Review" | "Not Found" | "Discovery Failed";
-export type SocialTaskStatus = "Queued" | "Processing" | "Completed" | "Failed" | "Cancelled";
-
-export type SocialProfile = {
-  profile_id: string;
-  business_id: string;
-  business_name: string;
-  platform: SocialPlatform;
-  profile_url: string;
-  username: string;
-  confidence_score: number;
-  verification_status: SocialVerificationStatus;
-  discovery_method: string;
-  discovered_at: string;
-  last_checked_at: string;
-};
-
-export type SocialTask = {
-  task_id: string;
-  business_id: string;
-  business_name?: string;
-  task_status: SocialTaskStatus;
-  attempt_count: number;
-  created_at: string;
-  started_at: string;
-  completed_at: string;
-  error_message: string;
-};
-
-export type SocialSummary = {
-  total_businesses_processed: number;
-  profiles_discovered: number;
-  verified_profiles: number;
-  needs_review: number;
-  businesses_not_found: number;
-  not_found_records: number;
-  failed_tasks: number;
-  active_tasks: number;
-  /** Added with automatic discovery; absent on an older backend. */
-  auto_enabled?: boolean;
-  queued_tasks?: number;
-  processing_tasks?: number;
-  completed_tasks?: number;
-};
-
-export type SocialBusiness = {
-  business_id: string;
-  business_name: string;
-  category: string;
-  city: string;
-  location: string;
-  address: string;
-  website_url: string;
-  phone: string;
-  record_source: string;
-  social_status: string;
-  profiles: SocialProfile[];
-  latest_task: SocialTask | null;
+  search_radius_meters: number; automation: Automation;
 };
 
 export type UpdateReviewResult = { moved_to: "Qualified Leads" | ""; lead?: Lead; review?: ReviewItem };

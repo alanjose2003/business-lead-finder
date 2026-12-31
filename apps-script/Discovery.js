@@ -109,7 +109,8 @@ const BusinessDiscovery = {
         main: f.main.name, sub: f.sub.name, label: f.sub.name, fromList: true,
         osm: { keys: f.sub.osm.keys, exact: f.sub.osm.exact || [], names: f.sub.osm.names || '', broad: false },
         overture: { ids: ov.ids, idPattern: ov.idPattern || '', names: ov.names || '',
-          scope: ov.scope || [], anyScope: !(ov.scope && ov.scope.length) },
+          scope: ov.scope || [], anyScope: !(ov.scope && ov.scope.length),
+          exclude: ov.exclude || '', minConfidence: ov.minConfidence || 0 },
       };
     }
     // Free-text category (rows made before the category list existed)
@@ -431,9 +432,11 @@ const CreditTracker = {
   },
 
   add(credits) {
-    const data = CreditTracker.read_();
-    data.used += credits;
-    PropertiesService.getScriptProperties().setProperty(CreditTracker.KEY, JSON.stringify(data));
+    WriteLock.run(function () {   // runs of several users count into one total
+      const data = CreditTracker.read_();
+      data.used += credits;
+      PropertiesService.getScriptProperties().setProperty(CreditTracker.KEY, JSON.stringify(data));
+    });
   },
 
   assertAvailable(credits) {

@@ -31,7 +31,7 @@ export function DiscoveredLeads({ base, statuses }: { base: Record<string, unkno
   const q = useQuery({ queryKey: ["ua-leads", params], queryFn: () => api<Paged<DiscoveryItem>>("getUserDiscoveryDetails", params), placeholderData: keepPreviousData });
   const sort = (k: string) => { setPage(1); if (sortBy === k) setSortDir(sortDir === "asc" ? "desc" : "asc"); else { setSortBy(k); setSortDir(k === "discovered_at" ? "desc" : "asc"); } };
   const th = (k: string, label: string) => (
-    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-[12px] font-semibold text-ink-500">
       <button type="button" onClick={() => sort(k)} className="inline-flex items-center gap-1 hover:text-ink-800">{label}{sortBy === k && (sortDir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}</button>
     </th>
   );
@@ -40,18 +40,18 @@ export function DiscoveredLeads({ base, statuses }: { base: Record<string, unkno
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <Input aria-label="Search leads" placeholder="Search name, phone, category…" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} className="w-56" />
         <Select aria-label="Lead status" value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }} className="w-40">
-          <option value="">All statuses</option>{statuses.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}
+          <option value="">All Statuses</option>{statuses.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}
         </Select>
         <label className="text-[11px] text-ink-500">From<Input type="date" value={from} onChange={(e) => { setPage(1); setFrom(e.target.value); }} className="w-36" /></label>
         <label className="text-[11px] text-ink-500">To<Input type="date" value={to} onChange={(e) => { setPage(1); setTo(e.target.value); }} className="w-36" /></label>
       </div>
       {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <TableSkeleton rows={6} /> : !q.data.items.length ? (
-        <EmptyState title="No leads match" message="Try other filters." />
+        <EmptyState title="No Leads Match" message="Try other filters." />
       ) : (
         <>
           <div className="overflow-x-auto rounded-control border border-ink-100">
             <table className="w-full min-w-[860px] text-[13px]">
-              <thead className="bg-ink-50"><tr>{th("name", "Business")}{th("category", "Category")}{th("location", "Location")}<th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">Contact</th><th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">Website</th>{th("priority", "Priority")}{th("status", "Status")}{th("discovered_at", "Discovered")}<th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">Source</th></tr></thead>
+              <thead className="bg-ink-50"><tr>{th("name", "Business")}{th("category", "Category")}{th("location", "Location")}<th className="px-3 py-2 text-left text-[12px] font-semibold text-ink-500">Contact</th><th className="px-3 py-2 text-left text-[12px] font-semibold text-ink-500">Website</th>{th("priority", "Priority")}{th("status", "Status")}{th("discovered_at", "Discovered")}<th className="px-3 py-2 text-left text-[12px] font-semibold text-ink-500">Source</th></tr></thead>
               <tbody className="divide-y divide-ink-100">
                 {q.data.items.map((r) => (
                   <tr key={`${r.kind}-${r.id}`} className="hover:bg-ink-50/60">
@@ -59,7 +59,7 @@ export function DiscoveredLeads({ base, statuses }: { base: Record<string, unkno
                     <td className="max-w-36 truncate px-3 py-2 text-ink-600">{r.category || "—"}</td>
                     <td className="max-w-36 truncate px-3 py-2 text-ink-600">{r.location || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-ink-600">{r.phone || "—"}</td>
-                    <td className="px-3 py-2">{r.has_site ? <ExtLink href={r.website_url}><Badge tone="green">Has website</Badge></ExtLink> : <Badge tone="amber">No website</Badge>}</td>
+                    <td className="px-3 py-2">{r.has_site ? <ExtLink href={r.website_url}><Badge tone="green">Has Website</Badge></ExtLink> : <Badge tone="amber">No Website</Badge>}</td>
                     <td className="px-3 py-2 text-ink-600">{humanize(r.priority)}</td>
                     <td className="px-3 py-2"><Badge tone={r.kind === "qualified" ? "green" : "slate"}>{r.kind === "qualified" ? humanize(r.status) : `Review: ${humanize(r.status)}`}</Badge></td>
                     <td className="whitespace-nowrap px-3 py-2 text-ink-600">{formatDate(r.discovered_at)}</td>
@@ -100,11 +100,11 @@ export function UserDrawer({ target, filters, statuses, onClose }: { target: Dra
   });
   const u = an.data?.user;
   const name = target?.name || u?.name || "";
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["leads", "Discovered leads"], ...(un ? [] : [["runs", "Execution history"], ["followups", "Follow-up activity"]] as [Tab, string][])];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["leads", "Discovered Leads"], ...(un ? [] : [["runs", "Execution History"], ["followups", "Follow-Up Activity"]] as [Tab, string][])];
   const leadBase = { ...filterParams(filters), email, ...(target?.kind ? { kind: target.kind } : {}) };
   return (
     <Drawer open={Boolean(target)} onClose={onClose} width="sm:max-w-3xl"
-      title={<div className="flex items-center gap-3"><Avatar name={name || "?"} size={34} /><div className="min-w-0"><div className="truncate">{un ? "Unattributed leads" : name}</div><div className="truncate text-xs font-normal text-ink-500">{un ? "Found before attribution was recorded" : email} · {rangeLabel(filters)}</div></div></div>}>
+      title={<div className="flex items-center gap-3"><Avatar name={name || "?"} size={34} /><div className="min-w-0"><div className="truncate">{un ? "Unattributed Leads" : name}</div><div className="truncate text-xs font-normal text-ink-500">{un ? "Found Before Attribution Was Recorded" : email} · {rangeLabel(filters)}</div></div></div>}>
       <div className="px-5 pb-6 pt-3">
         <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-ink-100">
           {tabs.map(([id, label]) => (
@@ -115,19 +115,19 @@ export function UserDrawer({ target, filters, statuses, onClose }: { target: Dra
         {tab === "overview" && (an.isError && !an.data ? <ErrorState error={an.error} onRetry={() => an.refetch()} /> : !an.data || !u ? <Skeleton className="h-64 w-full" /> : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <Stat label="Unique leads" value={formatNumber(u.total)} />
+              <Stat label="Unique Leads" value={formatNumber(u.total)} />
               <Stat label="Qualified" value={formatNumber(u.qualified)} />
-              <Stat label="Review required" value={formatNumber(u.review_required)} />
-              <Stat label="Qualification rate" value={u.total ? pct(Math.round((u.qualified * 1000) / u.total) / 10) : "—"} />
-              <Stat label="With website" value={u.with_website === undefined ? "—" : formatNumber(u.with_website)} />
-              <Stat label="Without website" value={u.without_website === undefined ? "—" : formatNumber(u.without_website)} />
-              <Stat label="Discovery runs" value={u.executions === undefined ? "—" : formatNumber(u.executions)} />
-              <Stat label="Avg per active day" value={u.avg_per_active_day === undefined ? "—" : String(u.avg_per_active_day)} />
-              <Stat label="Best day" value={u.best_day?.count ? formatNumber(u.best_day.count) : "—"} sub={u.best_day?.date ? formatDay(u.best_day.date) : undefined} />
-              <Stat label="Latest discovery" value={u.latest_discovery ? formatDay(u.latest_discovery.slice(0, 10)) : "—"} />
+              <Stat label="Review Required" value={formatNumber(u.review_required)} />
+              <Stat label="Qualification Rate" value={u.total ? pct(Math.round((u.qualified * 1000) / u.total) / 10) : "—"} />
+              <Stat label="With Website" value={u.with_website === undefined ? "—" : formatNumber(u.with_website)} />
+              <Stat label="Without Website" value={u.without_website === undefined ? "—" : formatNumber(u.without_website)} />
+              <Stat label="Discovery Runs" value={u.executions === undefined ? "—" : formatNumber(u.executions)} />
+              <Stat label="Avg per Active Day" value={u.avg_per_active_day === undefined ? "—" : String(u.avg_per_active_day)} />
+              <Stat label="Best Day" value={u.best_day?.count ? formatNumber(u.best_day.count) : "—"} sub={u.best_day?.date ? formatDay(u.best_day.date) : undefined} />
+              <Stat label="Latest Discovery" value={u.latest_discovery ? formatDay(u.latest_discovery.slice(0, 10)) : "—"} />
             </div>
             <div>
-              <h3 className="mb-1 text-[13px] font-semibold text-ink-800">Individual discovery trend</h3>
+              <h3 className="mb-1 text-[13px] font-semibold text-ink-800">Individual Discovery Trend</h3>
               {an.data.trend.some((n) => n > 0)
                 ? <AreaChart keys={an.data.buckets.keys} unit={an.data.buckets.unit} counts={an.data.trend} ariaLabel={`Leads found by ${name} over time`} />
                 : <p className="py-6 text-center text-sm text-ink-500">No discovery activity for the selected period.</p>}
@@ -135,10 +135,10 @@ export function UserDrawer({ target, filters, statuses, onClose }: { target: Dra
           </div>
         ))}
         {tab === "leads" && <DiscoveredLeads base={leadBase} statuses={statuses} />}
-        {tab === "runs" && (act.isError ? <ErrorState error={act.error} onRetry={() => act.refetch()} /> : !act.data ? <TableSkeleton rows={5} /> : !act.data.executions.length ? <EmptyState title="No discovery runs yet" /> : (
+        {tab === "runs" && (act.isError ? <ErrorState error={act.error} onRetry={() => act.refetch()} /> : !act.data ? <TableSkeleton rows={5} /> : !act.data.executions.length ? <EmptyState title="No Discovery Runs Yet" /> : (
           <div className="overflow-x-auto rounded-control border border-ink-100">
             <table className="w-full min-w-[560px] text-[13px]">
-              <thead className="bg-ink-50 text-left text-[11px] uppercase tracking-wide text-ink-500"><tr><th className="px-3 py-2">Started</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">Location</th><th className="px-3 py-2">New leads</th><th className="px-3 py-2">Review</th><th className="px-3 py-2">Duplicates</th><th className="px-3 py-2">Status</th></tr></thead>
+              <thead className="bg-ink-50 text-left text-[12px] text-ink-500"><tr><th className="px-3 py-2">Started</th><th className="px-3 py-2">Category</th><th className="px-3 py-2">Location</th><th className="px-3 py-2">New Leads</th><th className="px-3 py-2">Review</th><th className="px-3 py-2">Duplicates</th><th className="px-3 py-2">Status</th></tr></thead>
               <tbody className="divide-y divide-ink-100">
                 {act.data.executions.map((r, i) => (
                   <tr key={String(r.execution_id ?? i)}>
@@ -151,7 +151,7 @@ export function UserDrawer({ target, filters, statuses, onClose }: { target: Dra
             </table>
           </div>
         ))}
-        {tab === "followups" && (act.isError ? <ErrorState error={act.error} onRetry={() => act.refetch()} /> : !act.data ? <TableSkeleton rows={5} /> : !act.data.followups.all.length ? <EmptyState title="No follow-up activity" /> : (
+        {tab === "followups" && (act.isError ? <ErrorState error={act.error} onRetry={() => act.refetch()} /> : !act.data ? <TableSkeleton rows={5} /> : !act.data.followups.all.length ? <EmptyState title="No Follow-Up Activity" /> : (
           <ul className="divide-y divide-ink-100">
             {act.data.followups.all.map((f) => (
               <li key={f.follow_up_id} className="py-2">

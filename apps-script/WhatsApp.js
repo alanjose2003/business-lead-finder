@@ -131,9 +131,7 @@ const WhatsApp = {
 
   /** Runs fn while holding the lock, so a webhook and a reply arriving together never overwrite each other. */
   locked_(fn) {
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) throw apiError_('BUSY', 'WhatsApp storage is busy. Please try again in a moment.');
-    try { return fn(); } finally { lock.releaseLock(); }
+    return WriteLock.run(fn, 20000);
   },
 
   /* ------------------------- storage ------------------------- */

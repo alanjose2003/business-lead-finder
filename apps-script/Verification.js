@@ -74,7 +74,7 @@ const WebsiteVerification = {
         notes.push('has a free website-builder page (' + domain + '): decide manually');
         return done(S.NOT_VERIFIED, listed);
       } else {
-        if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, listed, true); }
+        if (outOfTime() && !WebsiteVerification.fetched_(listed)) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, listed, true); }
         const page = WebsiteVerification.fetchPage_(listed); fetches += page.attempts;
         if (page.outcome === 'live') {
           notes.push('listed website is live (' + domain + ')');
@@ -94,7 +94,7 @@ const WebsiteVerification = {
     // 2. Business email domain
     const emailDomain = business.email ? business.email.split('@')[1] : '';
     if (emailDomain && !BusinessDataProcessor.isFreeEmailDomain(emailDomain)) {
-      if (outOfTime()) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, '', true); }
+      if (outOfTime() && !WebsiteVerification.fetched_('https://' + emailDomain)) { notes.push('not checked: time limit'); return done(S.NOT_VERIFIED, '', true); }
       const page = WebsiteVerification.fetchPage_('https://' + emailDomain); fetches += page.attempts;
       if (page.outcome === 'live') {
         notes.push('email domain ' + emailDomain + ' has a live website');
@@ -118,8 +118,9 @@ const WebsiteVerification = {
     let clean = 0;
     const unrelated = [];
     // All likely domains are fetched at the same time; the results are then judged in the usual order.
-    if (outOfTime()) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, '', true); }
-    const pages = WebsiteVerification.fetchPages_(candidates.map(function (d) { return 'https://' + d; }));
+    const addresses = candidates.map(function (d) { return 'https://' + d; });
+    if (outOfTime() && !addresses.every(WebsiteVerification.fetched_)) { notes.push('stopped: time limit'); return done(S.NOT_VERIFIED, '', true); }
+    const pages = WebsiteVerification.fetchPages_(addresses);
     for (let i = 0; i < candidates.length; i++) {
       const domain = candidates[i];
       const page = pages[i]; fetches += page.attempts;
@@ -210,33 +211,51 @@ const WebsiteVerification = {
   },
 
   /**
-   * Fetches the pages that verify() will need for a whole page of businesses in one go, so the
-   * businesses are not checked one after another (each check used to wait for its own network calls).
-   * The results are kept in memo_ until clearPrefetch(); verify() takes them from there.
-   * Only the first step of each business is fetched, the one that settles most of them.
+   * Fetches the pages that verify() will need for a group of businesses, so they are not checked one
+   * after another. In rounds: the first step of each business, then (for those it did not settle)
+   * the next one. The results are kept in memo_ until clearPrefetch(); verify() takes them from there.
    */
   prefetch(businesses) {
-    const urls = [];
-    const add = function (u) { if (u && urls.indexOf(u) === -1) urls.push(u); };
-    businesses.forEach(function (b) {
-      const listed = b.website_url;
-      if (listed) {
-        const domain = BusinessDataProcessor.domainOf(listed);
-        if (!WebsiteVerification.domainIn_(domain, NON_INDEPENDENT_DOMAINS) && !WebsiteVerification.domainIn_(domain, FREE_BUILDER_DOMAINS)) add(listed);
-        return;
-      }
-      const emailDomain = b.email ? b.email.split('@')[1] : '';
-      if (emailDomain && !BusinessDataProcessor.isFreeEmailDomain(emailDomain)) { add('https://' + emailDomain); return; }
-      WebsiteVerification.candidateDomains(b).forEach(function (d) { add('https://' + d); });
-    });
-    WebsiteVerification.memo_ = null;
-    if (urls.length < 2) return 0;
-    const results = WebsiteVerification.fetchPagesNow_(urls);
     const memo = {};
-    urls.forEach(function (u, i) { memo[u] = results[i]; });
-    WebsiteVerification.memo_ = memo;
-    return urls.length;
+    let count = 0;
+    WebsiteVerification.memo_ = null;
+    for (let round = 0; round < 3; round++) {
+      const urls = [];
+      businesses.forEach(function (b) {
+        WebsiteVerification.needed_(b, memo).forEach(function (u) { if (urls.indexOf(u) === -1) urls.push(u); });
+      });
+      if (!urls.length) break;
+      const results = WebsiteVerification.fetchPagesNow_(urls);
+      urls.forEach(function (u, i) { memo[u] = results[i]; });
+      count += urls.length;
+    }
+    if (count) WebsiteVerification.memo_ = memo;
+    return count;
   },
+
+  /** The addresses verify() asks for next for this business that are not fetched yet (same order as its checks). */
+  needed_(b, memo) {
+    const gone = function (r) { return r.outcome === 'no_domain' || r.outcome === 'not_found'; };
+    const listed = b.website_url;
+    if (listed) {
+      const domain = BusinessDataProcessor.domainOf(listed);
+      if (!WebsiteVerification.domainIn_(domain, NON_INDEPENDENT_DOMAINS)) {
+        if (WebsiteVerification.domainIn_(domain, FREE_BUILDER_DOMAINS)) return [];
+        if (!memo[listed]) return [listed];
+        if (!gone(memo[listed])) return [];
+      }
+    }
+    const emailDomain = b.email ? b.email.split('@')[1] : '';
+    if (emailDomain && !BusinessDataProcessor.isFreeEmailDomain(emailDomain)) {
+      const url = 'https://' + emailDomain;
+      if (!memo[url]) return [url];
+      if (memo[url].outcome === 'live') return [];
+    }
+    return WebsiteVerification.candidateDomains(b).map(function (d) { return 'https://' + d; })
+      .filter(function (u) { return !memo[u]; });
+  },
+
+  fetched_(url) { return Boolean(WebsiteVerification.memo_ && WebsiteVerification.memo_[url]); },
 
   clearPrefetch() { WebsiteVerification.memo_ = null; },
 
@@ -273,7 +292,12 @@ const WebsiteVerification = {
         return { url: 'https://dns.google/resolve?type=A&name=' + encodeURIComponent(host), muteHttpExceptions: true };
       }));
       return responses.map(function (r) {
-        try { return r.getResponseCode() === 200 && JSON.parse(r.getContentText()).Status === 3; } catch (e) { return false; }
+        try {
+          if (r.getResponseCode() !== 200) return false;
+          const dns = JSON.parse(r.getContentText());
+          // 3: no such domain. 0 without any A record (type 1): the name exists but has no web server.
+          return dns.Status === 3 || (dns.Status === 0 && !(dns.Answer || []).some(function (a) { return a.type === 1; }));
+        } catch (e) { return false; }
       });
     } catch (err) {
       return urls.map(function () { return false; });
@@ -294,6 +318,15 @@ const WebsiteVerification = {
       }));
       return responses.map(WebsiteVerification.outcomeOf_);
     } catch (err) {
+      // When the error names the address that failed, it gets its result and only the rest are fetched again.
+      const named = /https?:\/\/([^\/\s"'?#]+)/i.exec(String(err && err.message));
+      const host = function (u) { return u.replace(/^https?:\/\//i, '').split(/[\/?#]/)[0].toLowerCase(); };
+      const bad = named ? urls.map(host).indexOf(named[1].toLowerCase()) : -1;
+      if (bad !== -1) {
+        const rest = WebsiteVerification.fetchMany_(urls.slice(0, bad).concat(urls.slice(bad + 1)));
+        rest.splice(bad, 0, WebsiteVerification.errorOutcome_(err));
+        return rest;
+      }
       const mid = Math.ceil(urls.length / 2);
       return WebsiteVerification.fetchMany_(urls.slice(0, mid)).concat(WebsiteVerification.fetchMany_(urls.slice(mid)));
     }

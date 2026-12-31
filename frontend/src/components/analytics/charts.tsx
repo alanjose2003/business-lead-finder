@@ -143,7 +143,7 @@ export function LineChart({ keys, unit, series, hidden, ariaLabel }: { keys: str
       <>
         <TipTitle>{bucketLabel(unit, keys[idx], true)}</TipTitle>
         {live.map((s) => <TipRow key={s.id} label={s.name} value={s.counts[idx] ?? 0} color={s.color} />)}
-        {!live.length && <div className="text-ink-500">No users selected</div>}
+        {!live.length && <div className="text-ink-500">No Users Selected</div>}
       </>,
     )(e);
   };
@@ -172,7 +172,7 @@ export function LineChart({ keys, unit, series, hidden, ariaLabel }: { keys: str
 
 export type Slice = { id: string; label: string; value: number; color: string; percent: number };
 
-export function Donut({ slices, total, centerLabel = "Total leads", onSlice, ariaLabel }: { slices: Slice[]; total: number; centerLabel?: string; onSlice?: (id: string) => void; ariaLabel: string }) {
+export function Donut({ slices, total, centerLabel = "Total Leads", onSlice, ariaLabel }: { slices: Slice[]; total: number; centerLabel?: string; onSlice?: (id: string) => void; ariaLabel: string }) {
   const tip = useTip();
   const [active, setActive] = useState<string | null>(null);
   const S = 190, r = 72, c = 2 * Math.PI * r;
@@ -187,7 +187,7 @@ export function Donut({ slices, total, centerLabel = "Total leads", onSlice, ari
             <circle key={s.id} cx={S / 2} cy={S / 2} r={r} fill="none" stroke={s.color} strokeWidth={active === s.id ? 24 : 20}
               strokeDasharray={`${Math.max(0, len - 1.5)} ${c - Math.max(0, len - 1.5)}`} strokeDashoffset={-off} transform={`rotate(-90 ${S / 2} ${S / 2})`}
               className="cursor-pointer motion-safe:transition-[stroke-width]" opacity={active && active !== s.id ? 0.45 : 1}
-              onClick={() => onSlice?.(s.id)} onMouseMove={tip.show(<><TipTitle>{s.label}</TipTitle><TipRow label="Unique leads" value={formatNumber(s.value)} /><TipRow label="Share" value={`${s.percent}%`} /></>)}
+              onClick={() => onSlice?.(s.id)} onMouseMove={tip.show(<><TipTitle>{s.label}</TipTitle><TipRow label="Unique Leads" value={formatNumber(s.value)} /><TipRow label="Share" value={`${s.percent}%`} /></>)}
               onMouseEnter={() => setActive(s.id)} onMouseLeave={() => { setActive(null); tip.hide(); }} />
           );
         })}
@@ -286,7 +286,7 @@ export function AreaChart({ keys, unit, counts, color = "#c6a15b", ariaLabel }: 
           onMouseMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             const i = Math.max(0, Math.min(n - 1, n <= 1 ? 0 : Math.round(((e.clientX - r.left) / (w - L - R)) * (n - 1))));
-            setHover(i); tip.show(<><TipTitle>{bucketLabel(unit, keys[i], true)}</TipTitle><TipRow label="Unique leads" value={counts[i] ?? 0} color={color} /></>)(e);
+            setHover(i); tip.show(<><TipTitle>{bucketLabel(unit, keys[i], true)}</TipTitle><TipRow label="Unique Leads" value={counts[i] ?? 0} color={color} /></>)(e);
           }}
           onMouseLeave={() => { setHover(null); tip.hide(); }} />
       </svg>

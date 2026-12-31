@@ -93,7 +93,7 @@ const FollowUpLog = {
     const have = {};
     FollowUpLog.rows_().forEach(function (r) { if (Util.str(r.state) === 'OPEN') have[Util.str(r.lead_id)] = true; });
     const out = [];
-    SheetsManager.readObjects(CONFIG.SHEETS.LEADS).forEach(function (lead) {
+    UserFiles.wholeCompany(function () { return SheetsManager.readObjects(CONFIG.SHEETS.LEADS); }).forEach(function (lead) {
       const date = FollowUps.dateOnly(lead.follow_up_date);
       const id = Util.str(lead.business_id);
       if (!date || have[id]) return;
@@ -241,7 +241,7 @@ const TeamActivity = {
   bump_() { try { CacheService.getScriptCache().put('blf_team_ver', String(Date.now()), 21600); } catch (err) { /* ignore */ } },
   cached_(name, params, compute) {
     const cache = CacheService.getScriptCache();
-    const key = 'blf_team_' + Auth.sha256_(name + '|' + TeamActivity.version_() + '|' + JSON.stringify(params)).slice(0, 40);
+    const key = 'blf_team_' + Auth.sha256_(name + '|' + String(Tenant.current_) + '|' + UserFiles.reader_ + '|' + TeamActivity.version_() + '|' + JSON.stringify(params)).slice(0, 40);
     const hit = cache.get(key);
     if (hit) { try { return JSON.parse(hit); } catch (err) { /* recompute */ } }
     const value = compute();
@@ -288,7 +288,7 @@ const TeamActivity = {
         review_pending: kind === 'review' && (Util.str(r.review_status) === 'PENDING' || !Util.str(r.review_status)),
         day: TeamActivity.dayOf_(r.discovered_at), discovered_at: r.discovered_at instanceof Date ? r.discovered_at.toISOString() : Util.str(r.discovered_at),
         source: Util.str(r.source), execution_id: Util.str(r.discovery_execution_id), config_id: Util.str(r.discovery_config_id),
-        by_email: by, by_name: Users.displayName_(by, r.discovered_by_name),
+        owner_email: Util.str(r.owner_email).toLowerCase(), by_email: by, by_name: Users.displayName_(by, r.discovered_by_name),
       };
     };
     return SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(function (r) { return shape(r, 'qualified'); })
@@ -315,7 +315,7 @@ const TeamActivity = {
   },
 
   roster_() {
-    const people = Users.table_().map(function (u) { return { email: u.email, name: u.name || u.email.split('@')[0], role: u.role, status: u.status, lastLogin: u.lastLogin }; });
+    const people = Users.people_().map(function (u) { return { email: u.email, name: u.name || u.email.split('@')[0], role: u.role, status: u.status, lastLogin: u.lastLogin }; });
     return people;
   },
 
@@ -699,6 +699,9 @@ const TeamActivity = {
    * params: start_date, end_date (yyyy-MM-dd, at most 400 days), compare (default true), user (administrators only: an email, "__none__" = Unattributed, '' = everyone).
    * A person who is not an administrator always gets only the leads attributed to their own account, whatever "user" says.
    * A lead counts once (by business_id) on the day it was first discovered; edits, status changes and repeat finds never add to it.
+   * metric 'converted': counts only leads whose status is CONVERTED (still by the day they were found; no conversion date is kept).
+   *   A non-administrator gets the converted leads they own, the same ones the Overview card counts.
+   *   filters (with metric 'converted' only): the Overview filter, applied exactly as the cards apply it.
    * Qualified = in Qualified Leads now; reviewRequired = anything still or once in Review Required.
    */
   getDailyLeadGeneration(p, email, ctx) {
@@ -712,11 +715,23 @@ const TeamActivity = {
     if (len > 400) throw apiError_('INVALID_INPUT', 'Choose a range of at most 400 days.');
     const compare = p.compare !== false && p.compare !== 'false';
     const scope = admin ? Util.str(p.user).toLowerCase() : me; // never taken from the browser for a non-administrator
-    return TeamActivity.cached_('daily', { start: start, end: end, compare: compare, scope: scope, admin: admin }, function () {
+    const converted = Util.str(p.metric).toLowerCase() === 'converted';
+    const filters = converted && p.filters ? DashboardAPI.overviewFilters_(p.filters) : null;
+    const filtering = Boolean(filters) && Object.keys(filters).some(function (k) { return filters[k]; });
+    return TeamActivity.cached_('daily', { start: start, end: end, compare: compare, scope: scope, admin: admin, converted: converted, filters: filtering ? filters : null }, function () {
+      let keep = null; // business_id -> true for the leads that pass the filter
+      if (filtering) {
+        keep = {};
+        if (!filters.group || filters.group === 'qualified') {
+          DashboardAPI.filter_(SheetsManager.readObjects(CONFIG.SHEETS.LEADS).map(DashboardAPI.withCategory_), filters)
+            .forEach(function (r) { keep[Util.str(r.business_id)] = true; });
+        }
+      }
       const seen = {};
-      const all = TeamActivity.discoveryRows_().filter(function (r) { const k = r.id; if (!k || seen[k]) return false; seen[k] = true; return Boolean(r.day); });
+      const all = TeamActivity.discoveryRows_().filter(function (r) { const k = r.id; if (!k || seen[k]) return false; seen[k] = true; return Boolean(r.day) && (!converted || (r.kind === 'qualified' && r.status.toUpperCase() === 'CONVERTED')); });
       const mine = all.filter(function (r) {
-        if (!admin) return r.by_email === me;
+        if (keep && !keep[r.id]) return false;
+        if (!admin) return (converted ? r.owner_email : r.by_email) === me;
         if (!scope) return true;
         return scope === TeamActivity.UNATTRIBUTED ? !r.by_email : r.by_email === scope;
       });
@@ -768,6 +783,8 @@ const TeamActivity = {
         },
         series: series, people: people,
         scope: admin ? (scope || 'all') : 'self',
+        metric: converted ? 'converted' : 'found',
+        filtered: filtering,
       };
       if (admin) {
         out.attribution_coverage = { attributed: attributed, unattributed: inScope.length - attributed };

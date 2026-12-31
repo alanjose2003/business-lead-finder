@@ -67,7 +67,7 @@ const Overture = {
    */
   searchArea(config, cursor, options) {
     const opts = options || {};
-    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId + '|' + Util.str(cursor && cursor.sub));
+    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId + '|' + Util.str(cursor && cursor.sub) + '|f2');
     const cached = opts.noCache ? null : Overture.cacheGet_(key);
     if (cached) return cached;
 
@@ -77,16 +77,18 @@ const Overture = {
     if (!target.overture) { page.debug.note = 'category too short to search Overture'; return page; }
 
     const area = GeoapifyProvider.resolveArea(config);
-    const sql = Overture.areaSql_(area, opts.limit || (cursor && cursor.limit) || config.maxResults, config.radiusMeters);
+    const sql = Overture.areaSql_(area, opts.limit || (cursor && cursor.limit) || config.maxResults, config.radiusMeters,
+      target.overture.minConfidence);
     const rows = Overture.query_(sql, Overture.targetParams_(target.overture));
     page.rawCount = rows.length;
     rows.forEach(function (r) {
       const b = Overture.toBusiness_(Overture.place_(r), r, config, target);
       if (!b) return;
+      const skip = target.overture.exclude;
+      if (skip && new RegExp(skip, 'i').test(b.business_name)) return;
       if (b.website_url) {
         page.websitesSkipped++;
-        page.websitePlaces.push({ business_id: b.business_id, business_name: b.business_name,
-          website_url: b.website_url, lat: b.lat, lon: b.lon });
+        page.websitePlaces.push(b);   // all its details: it is saved in the With Websites list
         return;
       }
       page.businesses.push(b);
@@ -128,7 +130,7 @@ const Overture = {
    * are query parameters. radiusMeters: search a circle of that size around
    * the place's centre instead of its bounding box.
    */
-  areaSql_(area, limit, radiusMeters) {
+  areaSql_(area, limit, radiusMeters, minConfidence) {
     const radius = Number(radiusMeters) > 0 ? Number(radiusMeters) : GeoapifyProvider.fallbackRadius_(area);
     const lat = Number(area.lat), lon = Number(area.lon);
     let box = Number(radiusMeters) > 0 ? null : area.bbox;
@@ -141,7 +143,7 @@ const Overture = {
       circle = '  AND ST_DWITHIN(p.geometry, ST_GEOGPOINT(' + lon.toFixed(7) + ', ' +
         lat.toFixed(7) + '), ' + Math.round(radius) + ')\n';
     }
-    const n = Math.max(1, Math.min(Util.int(limit, 100), CONFIG.MAX_RESULTS_LIMIT));
+    const n = Math.max(1, Math.min(Util.int(limit, 100), OVERTURE_ROW_LIMIT));
     const cat = "LOWER(IFNULL(p.taxonomy.primary, ''))";
     return 'SELECT ' + Overture.COLUMNS_ + ', p.taxonomy.primary AS category\n' +
       'FROM ' + OVERTURE_TABLE + ' p\n' +
@@ -151,7 +153,7 @@ const Overture = {
       '    OR REGEXP_CONTAINS(' + cat + ', @idre)\n' +
       "    OR (@names != '' AND REGEXP_CONTAINS(LOWER(IFNULL(p.names.primary, '')), @names)\n" +
       '        AND (@anyscope OR ' + cat + ' IN UNNEST(@scope))))\n' +
-      '  AND (p.confidence IS NULL OR p.confidence >= 0.5)\n' +
+      '  AND (p.confidence IS NULL OR p.confidence >= ' + (Number(minConfidence) || 0.5) + ')\n' +
       'ORDER BY p.id\n' +
       'LIMIT ' + n;
   },
@@ -383,8 +385,10 @@ const Overture = {
 
     // Write: updates first (row numbers are still valid), then moves (bottom up)
     updates.forEach(function (u) {
-      if (u.fields.phone) SheetsManager.getSheet(u.sheet).getRange(u.row._row,
-        SheetsManager.columnIndex_(u.sheet, 'phone') + 1).setNumberFormat('@');
+      if (u.fields.phone) {
+        const at = UserFiles.decode_(u.row._row);
+        SheetsManager.getSheet(u.sheet, at.id).getRange(at.row, SheetsManager.getHeaders(u.sheet, at.id).indexOf('phone') + 1).setNumberFormat('@');
+      }
       SheetsManager.updateRow(u.sheet, u.row._row, u.fields);
     });
     const now = new Date();
@@ -641,9 +645,11 @@ const Overture = {
     },
     usedGb() { return Overture.gb_(Overture.Usage.read_().bytes); },
     add(bytes) {
-      const data = Overture.Usage.read_();
-      data.bytes += bytes;
-      PropertiesService.getScriptProperties().setProperty(Overture.Usage.KEY, JSON.stringify(data));
+      WriteLock.run(function () {
+        const data = Overture.Usage.read_();
+        data.bytes += bytes;
+        PropertiesService.getScriptProperties().setProperty(Overture.Usage.KEY, JSON.stringify(data));
+      });
     },
     /** Real use so far this month must be under the limit. */
     assertAvailable() {

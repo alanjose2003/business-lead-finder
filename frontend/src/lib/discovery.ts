@@ -25,6 +25,8 @@ export type FormState = {
 
 export type FormErrors = Partial<Record<keyof FormState | "places", string>>;
 
+/** The "All results" choice (CONFIG.ALL_RESULTS in Apps Script): no limit on new businesses. */
+export const ALL_RESULTS = 100000;
 export const EMPTY_FORM: FormState = {
   business_category: "", target_city: "", target_district: "", target_state: "", country: "India",
   search_keywords: "", max_results: "100", enabled: true, custom: false, categories: EMPTY_CATEGORIES, radius_km: "",
@@ -115,6 +117,6 @@ export function validateDiscovery(f: FormState, catalog: CategoryCatalog | undef
     }
   }
   const max = Number(f.max_results);
-  if (!Number.isInteger(max) || max < 1 || max > 500) next.max_results = "Enter a whole number from 1 to 500.";
+  if (max !== ALL_RESULTS && (!Number.isInteger(max) || max < 1 || max > 500)) next.max_results = "Enter a whole number from 1 to 500.";
   return next;
 }

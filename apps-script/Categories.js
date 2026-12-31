@@ -247,7 +247,8 @@ const CATEGORY_CATALOG = [
       {
         id: 'electrical', name: 'Electrical shops', aliases: 'electrical|electrician',
         osm: { keys: ['service.electrician', 'commercial.houseware_and_hardware', 'commercial.elektronics'], exact: ['service.electrician'], names: 'electric|wiring|lighting|switch' },
-        overture: { ids: ['electrical_supply_store', 'electrician', 'electrical_wholesaler'], names: 'electric', scope: ['hardware_store', 'hardware_home_and_garden_store'] },
+        overture: { ids: ['electrical_supply_store', 'electrician', 'electrical_wholesaler'], names: 'electric', scope: [], minConfidence: 0.3,
+          exclude: 'kseb|electricity (board|office)|electric(al)? (vehicle|scooter|bike)|auto ?electric' },
       },
       {
         id: 'plumbing', name: 'Plumbing', aliases: 'plumb|sanitary',

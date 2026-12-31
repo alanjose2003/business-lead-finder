@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, FlaskConical, Info, Keyboard, ListChecks, MapPin, Pencil, Plus, RotateCcw, Search, Trash2, Type, X } from "lucide-react";
 import { api } from "../lib/api";
-import { useAuth } from "../lib/auth";
 import type { CategoryCatalog, CategoryTestResult, PlaceOption, SearchConfig } from "../lib/types";
 import { PLACE_TYPE_LABELS, PlacePicker } from "../components/PlacePicker";
 import { CategoryPicker, EMPTY_CATEGORIES, countSelected } from "../components/CategoryPicker";
 import {
   CATEGORY_SUGGESTIONS, EMPTY_FORM, RADIUS_MAX_KM, RADIUS_MIN_KM, RADIUS_OPTIONS, toForm, toParams, validateDiscovery,
-  type FormErrors, type FormState,
+  type FormErrors, type FormState, ALL_RESULTS,
 } from "../lib/discovery";
+import { MaxResultsField } from "../components/DiscoveryFields";
 import { formatDate, formatNumber } from "../lib/format";
 import { useCategories } from "../lib/queries";
 import {
@@ -58,21 +58,21 @@ export default function Configs() {
       <PageHeader
         title="Search Configuration"
         description="Each row searches one place for the business types you choose. Add as many rows as you like."
-        actions={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New search</Button>}
+        actions={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New Search</Button>}
       />
 
       <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.length === 0 ? (
           <EmptyState
-            title="No searches yet"
+            title="No Searches Yet"
             message="Choose business types such as “Food & Beverage → Bakeries” and a place such as Kochi. The automation looks for matching businesses."
-            action={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New search</Button>}
+            action={<Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...EMPTY_FORM })}>New Search</Button>}
           />
         ) : (
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-ink-200 bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
+                <thead className="border-b border-ink-200 bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Category</th>
                     <th className="px-4 py-3 font-medium">City</th>
@@ -81,8 +81,8 @@ export default function Configs() {
                     <th className="px-4 py-3 font-medium">Keywords</th>
                     <th className="px-4 py-3 text-right font-medium">Max</th>
                     <th className="px-4 py-3 font-medium">Enabled</th>
-                    <th className="px-4 py-3 font-medium">Last run</th>
-                    <th className="px-4 py-3 font-medium">Next run</th>
+                    <th className="px-4 py-3 font-medium">Last Run</th>
+                    <th className="px-4 py-3 font-medium">Next Run</th>
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
@@ -100,7 +100,7 @@ export default function Configs() {
                       <td className="px-4 py-3 text-ink-600">{c.target_district || "—"}</td>
                       <td className="px-4 py-3 text-ink-600">{c.target_state || "—"}</td>
                       <td className="max-w-40 truncate px-4 py-3 text-ink-600" title={c.search_keywords}>{c.search_keywords || "—"}</td>
-                      <td className="px-4 py-3 text-right text-ink-600">{c.max_results}</td>
+                      <td className="px-4 py-3 text-right text-ink-600">{c.max_results >= ALL_RESULTS ? "All" : c.max_results}</td>
                       <td className="px-4 py-3">
                         <Switch checked={c.enabled} label={`Enable ${c.business_category}`} disabled={toggle.isPending && toggle.variables?.config_id === c.config_id} onChange={() => toggle.mutate(c)} />
                       </td>
@@ -129,7 +129,7 @@ export default function Configs() {
                     <Switch checked={c.enabled} label={`Enable ${c.business_category}`} disabled={toggle.isPending && toggle.variables?.config_id === c.config_id} onChange={() => toggle.mutate(c)} />
                   </div>
                   {c.errors?.length > 0 && <div className="text-xs text-danger-600">{c.errors.join("; ")}</div>}
-                  <div className="text-xs text-ink-500">Last run {formatDate(c.last_executed)} · Next {c.enabled ? formatDate(c.next_execution) : "—"} · Max {c.max_results}</div>
+                  <div className="text-xs text-ink-500">Last run {formatDate(c.last_executed)} · Next {c.enabled ? formatDate(c.next_execution) : "—"} · Max {c.max_results >= ALL_RESULTS ? "All" : c.max_results}</div>
                   <div className="flex gap-2">
                     <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(toForm(c))}>Edit</Button>
                     <Button size="sm" icon={<FlaskConical className="h-3.5 w-3.5" />} onClick={() => setTesting(c)}>Test</Button>
@@ -144,7 +144,7 @@ export default function Configs() {
 
       <div className="mt-4 flex gap-3 card-dark relative overflow-visible after:hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card p-4 text-sm text-ink-600">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
-        <p>To cover more places, click <b>New search</b> and pick several places: one row is created for each. Only enabled rows are searched, one row per run, in turn. Use <FlaskConical className="inline h-3.5 w-3.5" /> to test each main category live in a row's place before a full run.</p>
+        <p>To cover more places, click <b>New Search</b> and pick several places: one row is created for each. Only enabled rows are searched, one row per run, in turn. Use <FlaskConical className="inline h-3.5 w-3.5" /> to test each main category live in a row's place before a full run.</p>
       </div>
 
       {editing && <ConfigDialog initial={editing} catalog={catalog.data} catalogLoading={catalog.isPending} onClose={() => setEditing(null)} onSaved={(saved) => { saved.forEach(replaceInCache); setEditing(null); }} />}
@@ -170,7 +170,7 @@ function ConfigTags({ c }: { c: SearchConfig }) {
   if (!n && !c.radius_meters) return null;
   return (
     <div className="mt-1 flex flex-wrap gap-1">
-      {n > 0 && <Badge tone="indigo">{c.all_categories ? "All categories" : `${n} type${n === 1 ? "" : "s"}`}</Badge>}
+      {n > 0 && <Badge tone="indigo">{c.all_categories ? "All Categories" : `${n} type${n === 1 ? "" : "s"}`}</Badge>}
       {c.radius_meters > 0 && <Badge tone="slate">{c.radius_meters / 1000} km radius</Badge>}
     </div>
   );
@@ -223,7 +223,6 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
 function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
   initial: FormState; catalog?: CategoryCatalog; catalogLoading: boolean; onClose: () => void; onSaved: (c: SearchConfig[]) => void;
 }) {
-  const { isAdmin } = useAuth();
   const isEdit = Boolean(initial.config_id);
   const [form, setForm] = useState<FormState>(initial);
   const [places, setPlaces] = useState<PlaceOption[]>([]);   // add mode, map: one new row per place
@@ -289,7 +288,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
       }
       let queued = "";
       // A user can only start their own search, so it is named; an administrator runs whatever is due, as before.
-      if (searchNow) queued = (await api<{ queued: boolean; message: string }>("runNow", isAdmin || !saved.length ? {} : { config_id: saved[0].config_id })).message;
+      if (searchNow) queued = (await api<{ queued: boolean; message: string }>("runNow", !saved.length ? {} : { config_id: saved[0].config_id })).message;
       return { saved, queued };
     },
     onSuccess: ({ saved, queued }) => {
@@ -317,11 +316,11 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
     <Dialog
       open
       onClose={onClose}
-      title={isEdit ? "Edit search" : "New search"}
+      title={isEdit ? "Edit Search" : "New Search"}
       description={isEdit ? undefined : "Choose what to look for and where. Businesses without a website become leads."}
       size="lg"
       footer={<>
-        <Button variant="ghost" onClick={clearFilters} disabled={busy} icon={<RotateCcw className="h-4 w-4" />} aria-label="Reset" title="Reset the form">
+        <Button variant="ghost" onClick={clearFilters} disabled={busy} icon={<RotateCcw className="h-4 w-4" />} aria-label="Reset" title="Reset the Form">
           <span className="hidden sm:inline">Reset</span>
         </Button>
         <span className="flex-1" />
@@ -330,35 +329,35 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
           {count > 1 ? `Save ${count}` : "Save"}
         </Button>
         <Button variant="primary" type="submit" form="config-form" icon={<Search className="h-4 w-4" />} loading={busy && save.variables?.searchNow} disabled={busy}>
-          {busy && save.variables?.searchNow ? "Starting…" : "Start search"}
+          {busy && save.variables?.searchNow ? "Starting…" : "Start Search"}
         </Button>
       </>}
     >
       <form id="config-form" onSubmit={submit(true)} className="space-y-4" noValidate>
         <Section
           n={1}
-          title="Search details"
+          title="Search Details"
           hint={form.custom ? "Your own words, searched the way searches worked before the category list." : "Pick business types from the category list."}
         >
           <div className="space-y-3">
             <Segmented
-              label="Search type"
+              label="Search Type"
               value={form.custom ? "custom" : "list"}
               onChange={v => { set("custom", v === "custom"); setErrors(e => ({ ...e, categories: undefined, business_category: undefined })); }}
               options={[
                 { value: "list", label: `Category list${!form.custom && selected > 0 ? ` · ${selected}` : ""}`, icon: <ListChecks className="h-4 w-4" /> },
-                { value: "custom", label: "Own category", icon: <Type className="h-4 w-4" /> },
+                { value: "custom", label: "Own Category", icon: <Type className="h-4 w-4" /> },
               ]}
             />
             {form.custom ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Business category" error={errors.business_category} hint="e.g. “Tailors”.">
+                <Field label="Business Category" error={errors.business_category} hint="e.g. “Tailors”.">
                   {id => <>
                     <Input id={id} list="category-suggestions" value={form.business_category} onChange={e => set("business_category", e.target.value)} placeholder="Textile shops" />
                     <datalist id="category-suggestions">{CATEGORY_SUGGESTIONS.map(s => <option key={s} value={s} />)}</datalist>
                   </>}
                 </Field>
-                <Field label="Keywords (optional)" hint="Comma-separated. For a category not in the suggestions, a business name must contain one.">
+                <Field label="Keywords (Optional)" hint="Comma-separated. For a category not in the suggestions, a business name must contain one.">
                   {id => <Input id={id} value={form.search_keywords} onChange={e => set("search_keywords", e.target.value)} placeholder="tailor, stitching" />}
                 </Field>
               </div>
@@ -374,12 +373,12 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
           hint={useMap ? "Search OpenStreetMap and pick one or more places: one search is added for each." : "Type a city, area or locality. District and state help find the right place."}
           action={!isEdit && (
             <Segmented
-              label="Location input"
+              label="Location Input"
               value={locMode}
               onChange={v => { setLocMode(v); setErrors(e => ({ ...e, places: undefined, target_city: undefined })); }}
               options={[
                 { value: "type", label: "Type", icon: <Keyboard className="h-4 w-4" /> },
-                { value: "map", label: "Find on map", icon: <MapPin className="h-4 w-4" /> },
+                { value: "map", label: "Find on Map", icon: <MapPin className="h-4 w-4" /> },
               ]}
             />
           )}
@@ -411,8 +410,8 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                 {id => <Input id={id} value={form.target_city} onChange={e => setLocation("target_city", e.target.value)} placeholder="Kochi" autoComplete="off" />}
               </Field>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field label="District (optional)">{id => <Input id={id} value={form.target_district} onChange={e => setLocation("target_district", e.target.value)} placeholder="Ernakulam" />}</Field>
-                <Field label="State / region (optional)">{id => <Input id={id} value={form.target_state} onChange={e => setLocation("target_state", e.target.value)} placeholder="Kerala" />}</Field>
+                <Field label="District (Optional)">{id => <Input id={id} value={form.target_district} onChange={e => setLocation("target_district", e.target.value)} placeholder="Ernakulam" />}</Field>
+                <Field label="State / Region (Optional)">{id => <Input id={id} value={form.target_state} onChange={e => setLocation("target_state", e.target.value)} placeholder="Kerala" />}</Field>
                 <Field label="Country">{id => <Input id={id} value={form.country} onChange={e => setLocation("country", e.target.value)} />}</Field>
               </div>
               {isEdit && (
@@ -423,12 +422,12 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
               )}
               {pinnedId
                 ? <p className="text-xs text-success-700">Exact place selected from the map.</p>
-                : typedWhere && <p className="text-xs text-ink-500">Will search: <span className="font-medium text-ink-700">{typedWhere}{form.country.trim() ? `, ${form.country.trim()}` : ""}</span></p>}
+                : typedWhere && <p className="text-xs text-ink-500">Will Search: <span className="font-medium text-ink-700">{typedWhere}{form.country.trim() ? `, ${form.country.trim()}` : ""}</span></p>}
             </div>
           )}
         </Section>
 
-        <Section n={3} title="Search configuration" hint="Used for every place and every business type in this search.">
+        <Section n={3} title="Search Configuration" hint="Used for every place and every business type in this search.">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Radius" error={errors.radius_km} hint="Whole place = the place's own boundary. A radius searches a circle around its centre.">
               {id => (
@@ -442,7 +441,7 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                       else { setCustomRadius(false); set("radius_km", e.target.value); }
                     }}
                   >
-                    {RADIUS_OPTIONS.map(r => <option key={r} value={r}>{r ? `${r} km` : "Whole place"}</option>)}
+                    {RADIUS_OPTIONS.map(r => <option key={r} value={r}>{r ? `${r} km` : "Whole Place"}</option>)}
                     <option value="custom">Custom…</option>
                   </Select>
                   </div>
@@ -459,13 +458,11 @@ function ConfigDialog({ initial, catalog, catalogLoading, onClose, onSaved }: {
                 </div>
               )}
             </Field>
-            <Field label="Max results" error={errors.max_results} hint="Total businesses to fetch for the search (1–500), then sorted into leads, websites and reviews.">
-              {id => <Input id={id} type="number" min={1} max={500} value={form.max_results} onChange={e => set("max_results", e.target.value)} />}
-            </Field>
+            <MaxResultsField label="Max Results" value={form.max_results} error={errors.max_results} onChange={v => set("max_results", v)} />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-ink-100 pt-4">
             <Switch checked={form.enabled} onChange={v => set("enabled", v)} label="Enabled" />
-            <span className="text-sm text-ink-700">{form.enabled ? "Enabled: also searched by the automation" : "Disabled"}</span>
+            <span className="text-sm text-ink-700">{form.enabled ? "Enabled: Also Searched by the Automation" : "Disabled"}</span>
             {errors.enabled && <span className="text-xs text-danger-600">{errors.enabled}</span>}
           </div>
         </Section>
@@ -488,10 +485,10 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
   const where = [config.target_city, config.target_district, config.target_state].filter(Boolean).join(", ");
 
   return (
-    <Dialog open onClose={onClose} title="Test categories" size="lg" footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog open onClose={onClose} title="Test Categories" size="lg" footer={<Button onClick={onClose}>Close</Button>}>
       <div className="space-y-4">
         <p className="text-sm text-ink-600">
-          Searches every type of one main category in <b>{where || "this search's place"}</b>
+          Searches every type of one main category in <b>{where || "This Search's Place"}</b>
           {config.radius_meters ? ` (${config.radius_meters / 1000} km radius)` : ""}: Overture Maps and OpenStreetMap, real data, nothing is saved.
           Uses about 1 Geoapify credit and 10 MB of BigQuery per type. Can take a minute.
         </p>
@@ -499,7 +496,7 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
           <Select value={main} onChange={e => setMain(e.target.value)} aria-label="Main category" className="w-auto flex-1">
             {catalog?.mains.map(m => <option key={m.id} value={m.id}>{m.name} ({m.subs.length} types)</option>)}
           </Select>
-          <Button variant="primary" icon={<FlaskConical className="h-4 w-4" />} loading={test.isPending} disabled={!main} onClick={() => test.mutate()}>Run test</Button>
+          <Button variant="primary" icon={<FlaskConical className="h-4 w-4" />} loading={test.isPending} disabled={!main} onClick={() => test.mutate()}>Run Test</Button>
         </div>
 
         {r && (
@@ -510,7 +507,7 @@ function TestDialog({ config, catalog, onClose }: { config: SearchConfig; catalo
             </div>
             <div className="overflow-x-auto rounded-card border border-ink-200">
               <table className="w-full text-left text-sm">
-                <thead className="bg-ink-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500">
+                <thead className="bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
                     <th className="px-3 py-2 font-medium">Type</th>
                     <th className="px-3 py-2 font-medium">Overture Maps</th>

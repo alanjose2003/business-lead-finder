@@ -69,9 +69,9 @@ export default function BrowserPage() {
     return (
       <div className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         <EmptyState icon={<MonitorSmartphone className="h-5 w-5" />} title="The browser is part of the desktop app"
-          message="Websites such as Google and WhatsApp Web cannot be shown inside another web page, so the built-in browser (with WhatsApp Web) runs in the Windows desktop app. Install it, sign in with the same Google account, and scan the WhatsApp QR code once."
+          message="Websites such as Google and WhatsApp Web cannot be shown inside another web page, so the built-in browser (with WhatsApp Web) runs in the Windows desktop app. Install it, sign in with the same account, and scan the WhatsApp QR code once."
           action={DOWNLOAD_URL
-            ? <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-2 rounded-control bg-brand-600 px-4 text-sm font-semibold text-white shadow-card hover:bg-brand-700"><Download className="h-4 w-4" />Download the desktop app</a>
+            ? <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-2 rounded-control bg-brand-600 px-4 text-sm font-semibold text-white shadow-card hover:bg-brand-700"><Download className="h-4 w-4" />Download the Desktop App</a>
             : <span className="text-xs text-ink-500">Ask your administrator for the installer.</span>} />
       </div>
     );
@@ -91,9 +91,9 @@ export default function BrowserPage() {
     } else if (id !== null) void api.go(id, url);
   };
   const lock = active?.secure === "secure"
-    ? <span title="Connection is secure (HTTPS)"><Lock className="h-3.5 w-3.5 text-success-600" /></span>
+    ? <span title="Connection Is Secure (HTTPS)"><Lock className="h-3.5 w-3.5 text-success-600" /></span>
     : active?.secure === "insecure"
-      ? <span className="flex items-center gap-1 text-[11px] font-medium text-amber-700" title="This site does not use HTTPS"><ShieldAlert className="h-3.5 w-3.5" />Not secure</span>
+      ? <span className="flex items-center gap-1 text-[11px] font-medium text-amber-700" title="This Site Does Not Use HTTPS"><ShieldAlert className="h-3.5 w-3.5" />Not Secure</span>
       : <Globe className="h-3.5 w-3.5 text-ink-400" />;
 
   return (
@@ -113,7 +113,7 @@ export default function BrowserPage() {
               )}
             >
               <Favicon tab={t} />
-              <span className="min-w-0 flex-1 truncate">{t.unread > 0 && t.id !== id ? `(${t.unread}) ` : ""}{t.title || "New tab"}</span>
+              <span className="min-w-0 flex-1 truncate">{t.unread > 0 && t.id !== id ? `(${t.unread}) ` : ""}{t.title || "New Tab"}</span>
               <button
                 type="button" aria-label={`Close tab ${t.title}`} onClick={e => { e.stopPropagation(); void api.closeTab(t.id); }}
                 className="rounded-full p-0.5 text-ink-400 hover:bg-ink-200 hover:text-ink-700"
@@ -121,14 +121,14 @@ export default function BrowserPage() {
             </div>
           ))}
         </div>
-        <button type="button" aria-label="New tab" title="New tab" onClick={() => void api.newTab()} className={clsx(iconBtn, "mb-1 shrink-0")}><Plus className="h-4 w-4" /></button>
+        <button type="button" aria-label="New tab" title="New Tab" onClick={() => void api.newTab()} className={clsx(iconBtn, "mb-1 shrink-0")}><Plus className="h-4 w-4" /></button>
       </div>
 
       {/* Toolbar */}
       <form onSubmit={submit} className="flex items-center gap-1 border-b border-ink-100 bg-white px-2 py-1.5">
         <button type="button" className={iconBtn} aria-label="Back" title="Back" disabled={!active?.canGoBack} onClick={() => id !== null && void api.back(id)}><ArrowLeft className="h-4 w-4" /></button>
         <button type="button" className={iconBtn} aria-label="Forward" title="Forward" disabled={!active?.canGoForward} onClick={() => id !== null && void api.forward(id)}><ArrowRight className="h-4 w-4" /></button>
-        <button type="button" className={iconBtn} aria-label={active?.loading ? "Stop" : "Refresh"} title={active?.loading ? "Stop loading" : "Refresh"} disabled={id === null}
+        <button type="button" className={iconBtn} aria-label={active?.loading ? "Stop" : "Refresh"} title={active?.loading ? "Stop Loading" : "Refresh"} disabled={id === null}
           onClick={() => id !== null && void (active?.loading ? api.stop(id) : api.reload(id))}>
           {active?.loading ? <X className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
         </button>
@@ -159,9 +159,9 @@ export default function BrowserPage() {
       {/* Page area: the native view is placed exactly over this box */}
       <div ref={boxRef} className="min-h-0 flex-1 bg-white">
         {active?.error && (
-          <EmptyState icon={<WifiOff className="h-5 w-5" />} title="This page could not be loaded"
-            message={<>{active.url && <span className="block break-all text-ink-500">{active.url}</span>}<span className="mt-1 block capitalize">{active.error}</span></>}
-            action={<Button variant="primary" onClick={() => id !== null && void api.reload(id)}>Try again</Button>} />
+          <EmptyState icon={<WifiOff className="h-5 w-5" />} title="This Page Could Not Be Loaded"
+            message={<>{active.url && <span className="block break-all text-ink-500">{active.url}</span>}<span className="mt-1 block first-letter:uppercase">{active.error}</span></>}
+            action={<Button variant="primary" onClick={() => id !== null && void api.reload(id)}>Try Again</Button>} />
         )}
       </div>
     </div>

@@ -1,20 +1,28 @@
-import { useEffect, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { ApiError } from "./lib/api";
-import { AuthProvider, useAuth } from "./lib/auth";
+import { AuthProvider, setLoginWarmup, useAuth } from "./lib/auth";
+import { warmParent } from "./lib/panel";
 import Layout from "./components/Layout";
+import Overview, { warmOverview } from "./pages/Overview";
+// Part of the first download: it is the first screen of a signed-out visitor.
 import Login from "./pages/Login";
-import Overview from "./pages/Overview";
-import Leads from "./pages/Leads";
-import Review from "./pages/Review";
-import Configs from "./pages/Configs";
-import Executions from "./pages/Executions";
-import BrowserPage from "./pages/Browser";
-import SettingsPage from "./pages/Settings";
-import UsersPage from "./pages/Users";
+import { persistQueryCache, restoreQueryCache } from "./lib/queryCache";
+// The other pages are fetched when first opened, so the first screen loads less code.
+const Leads = lazy(() => import("./pages/Leads"));
+const Review = lazy(() => import("./pages/Review"));
+const Configs = lazy(() => import("./pages/Configs"));
+const Executions = lazy(() => import("./pages/Executions"));
+const BrowserPage = lazy(() => import("./pages/Browser"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const UsersPage = lazy(() => import("./pages/Users"));
+const SelectWorkspace = lazy(() => import("./pages/SelectWorkspace"));
+const loadParent = () => Promise.all([import("./components/ParentLayout"), import("./pages/parent/Overview")]);
+const ParentLayout = lazy(() => loadParent().then(([page]) => page));
+const ParentOverview = lazy(() => loadParent().then(([, page]) => page));
 import { homePath, type Permission } from "./lib/roles";
 
 const queryClient = new QueryClient({
@@ -29,6 +37,15 @@ const queryClient = new QueryClient({
   },
 });
 
+restoreQueryCache(queryClient);
+setLoginWarmup((role, path) => {
+  if (path === "/parent") { void loadParent(); warmParent(queryClient); return; }
+  if (path !== "/") return;
+  try { sessionStorage.setItem("blf.admin", role === "ADMIN" ? "1" : "0"); } catch { /* ignore */ }
+  warmOverview(queryClient);
+});
+persistQueryCache(queryClient);
+
 function Protected({ children }: { children: ReactNode }) {
   const { user, restoring } = useAuth();
   // After a refresh the role and permissions are asked from the server again before anything is shown.
@@ -42,6 +59,18 @@ function Protected({ children }: { children: ReactNode }) {
     );
   }
   return user ? <>{children}</> : <Navigate to="/login" replace />;
+}
+
+/** Company pages need a company: without one, the parent goes to its dashboard and a member of several picks one. */
+function CompanyArea() {
+  const { tenancy, companyId, home, actingAs } = useAuth();
+  if (tenancy && !companyId) return <Navigate to={home} replace />;
+  return <Layout key={`${companyId} ${actingAs?.id ?? ""}`} />;
+}
+
+function ParentOnly() {
+  const { isParent, home } = useAuth();
+  return isParent ? <ParentLayout /> : <Navigate to={home} replace />;
 }
 
 /** Sends a person away from a page their account may not open (the server refuses the data as well). */
@@ -59,9 +88,14 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center" role="status" aria-label="Loading"><Loader2 className="h-5 w-5 animate-spin text-gold-400" /></div>}>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route element={<Protected><Layout /></Protected>}>
+            <Route path="select" element={<Protected><SelectWorkspace /></Protected>} />
+            <Route path="parent" element={<Protected><ParentOnly /></Protected>}>
+              <Route index element={<ParentOverview />} />
+            </Route>
+            <Route element={<Protected><CompanyArea /></Protected>}>
               <Route index element={<Require any="VIEW_OVERVIEW"><Overview /></Require>} />
               <Route path="leads" element={<Require any="VIEW_LEADS"><Leads /></Require>} />
               <Route path="review" element={<Require any="VIEW_LEADS"><Review /></Require>} />
@@ -73,6 +107,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </AuthProvider>
       </BrowserRouter>
       <Toaster

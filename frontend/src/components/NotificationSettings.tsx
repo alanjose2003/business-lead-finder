@@ -31,7 +31,7 @@ export default function NotificationSettings() {
   const busy = save.isPending;
 
   return (
-    <Card title="Follow-up Notification Settings" compact>
+    <Card title="Follow-Up Notification Settings" compact>
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !p ? <Skeleton className="h-40" /> : (
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-3">
@@ -46,19 +46,19 @@ export default function NotificationSettings() {
                   : "Off: no new dashboard notifications or reminder emails. Follow-up dates and remarks are kept."}
               </p>
             </div>
-            <Switch checked={p.enabled} disabled={busy} onChange={(v) => save.mutate({ enabled: v })} label="Follow-up alerts" />
+            <Switch checked={p.enabled} disabled={busy} onChange={(v) => save.mutate({ enabled: v })} label="Follow-Up Alerts" />
           </div>
 
           <div className={p.enabled ? "divide-y divide-ink-100 rounded-control border border-ink-200" : "divide-y divide-ink-100 rounded-control border border-ink-200 opacity-60"}>
             <Option
-              title="Dashboard notifications"
+              title="Dashboard Notifications"
               text="Show due and overdue follow-ups under the bell at the top of the dashboard."
               checked={p.dashboard}
               disabled={busy || !p.enabled}
               onChange={(v) => save.mutate({ dashboard: v })}
             />
             <Option
-              title="Email notifications"
+              title="Email Notifications"
               text={<>Send one reminder email per follow-up date to <span className="font-medium text-ink-700 [overflow-wrap:anywhere]">{p.recipient}</span>.</>}
               checked={p.email}
               disabled={busy || !p.enabled}

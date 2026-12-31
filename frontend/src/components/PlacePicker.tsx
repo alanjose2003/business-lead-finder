@@ -8,11 +8,11 @@ import { useDebounced } from "../lib/hooks";
 import { Badge, Input } from "./ui";
 
 export const PLACE_TYPE_LABELS: Record<PlaceOption["type"], string> = {
-  city: "City / town",
+  city: "City / Town",
   suburb: "Area",
   district: "Area",
   county: "District",
-  state: "Whole state",
+  state: "Whole State",
 };
 
 /**

@@ -38,12 +38,12 @@ export function LeadWhatsAppActivity({ lead }: { lead: Lead }) {
   return (
     <dl className="space-y-1.5">
       <div className="flex items-center justify-between text-sm"><dt className="text-ink-500">Conversation</dt>
-        <dd className="flex items-center gap-1.5">{a.hasFailed && <Badge tone="red">Send failed</Badge>}{a.unread > 0 && <Badge tone="green">{a.unread} unread</Badge>}<Badge tone={a.status === "Open" ? "green" : "slate"}>{a.status}</Badge></dd></div>
-      {row("Last contacted", when(a.lastContactedAt))}
-      {row("Last message", when(a.lastMessageAt))}
-      {row("Last incoming", a.lastIncoming ? a.lastIncoming.text || "—" : "None")}
-      {row("Last outgoing", a.lastOutgoing ? `${a.lastOutgoing.text || "—"}${a.lastOutgoing.status ? " · " + a.lastOutgoing.status : ""}` : "None")}
-      <Link to={`/whatsapp?lead=${encodeURIComponent(lead.business_id)}`} className="inline-block pt-1 text-xs font-medium text-brand-600 hover:underline">Open the full conversation</Link>
+        <dd className="flex items-center gap-1.5">{a.hasFailed && <Badge tone="red">Send Failed</Badge>}{a.unread > 0 && <Badge tone="green">{a.unread} unread</Badge>}<Badge tone={a.status === "Open" ? "green" : "slate"}>{a.status}</Badge></dd></div>
+      {row("Last Contacted", when(a.lastContactedAt))}
+      {row("Last Message", when(a.lastMessageAt))}
+      {row("Last Incoming", a.lastIncoming ? a.lastIncoming.text || "—" : "None")}
+      {row("Last Outgoing", a.lastOutgoing ? `${a.lastOutgoing.text || "—"}${a.lastOutgoing.status ? " · " + a.lastOutgoing.status : ""}` : "None")}
+      <Link to={`/whatsapp?lead=${encodeURIComponent(lead.business_id)}`} className="inline-block pt-1 text-xs font-medium text-brand-600 hover:underline">Open the Full Conversation</Link>
     </dl>
   );
 }

@@ -2,7 +2,7 @@
 export type FollowStatus = "UPCOMING" | "DUE_TODAY" | "MISSED" | "COMPLETED" | "RESCHEDULED" | "CANCELLED";
 
 export const FOLLOW_STATUS_LABEL: Record<FollowStatus, string> = {
-  UPCOMING: "Upcoming", DUE_TODAY: "Due today", MISSED: "Missed", COMPLETED: "Completed", RESCHEDULED: "Rescheduled", CANCELLED: "Cancelled",
+  UPCOMING: "Upcoming", DUE_TODAY: "Due Today", MISSED: "Missed", COMPLETED: "Completed", RESCHEDULED: "Rescheduled", CANCELLED: "Cancelled",
 };
 
 export type TeamUser = {

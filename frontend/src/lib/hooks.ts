@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 const UI_PREFIX = "blf_ui_";
 
@@ -48,4 +48,17 @@ export function useIsDesktop(): boolean {
     return () => mql.removeEventListener("change", onChange);
   }, []);
   return matches;
+}
+
+/**
+ * Lets one request through at a time. A button's loading state arrives a moment after the click,
+ * so a fast double-click would otherwise send the same save twice.
+ */
+export function useLock() {
+  const busy = useRef(false);
+  return (run: (done: () => void) => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    run(() => { busy.current = false; });
+  };
 }

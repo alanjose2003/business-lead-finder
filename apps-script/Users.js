@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * Roles, permissions and data ownership for the dashboard.
  *
- * Sign-in is still Google (Auth.verify checks the ID token with Google). This file decides what
+ * Passwords.js signs people in (Auth.verify checks the token on every request). This file decides what
  * the verified account may do. Nothing here trusts a role, email or permission sent by the browser.
  *
  *   Roles        ADMIN (every permission, can manage users) | USER (only the permissions it was given)
@@ -19,7 +19,8 @@
  * before any action runs. Every action must be listed in ACTION_PERMISSIONS or it is refused.
  */
 
-const ROLE = Object.freeze({ ADMIN: 'ADMIN', USER: 'USER' });
+// SUPER_ADMIN: the parent company (CREZTIO). ADMIN and USER are company roles (see Companies.js: the real role in a workspace comes from the membership).
+const ROLE = Object.freeze({ SUPER_ADMIN: 'SUPER_ADMIN', ADMIN: 'ADMIN', USER: 'USER' });
 const ACCOUNT_STATUS = Object.freeze({ ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE' });
 
 const PERMISSIONS = Object.freeze([
@@ -41,6 +42,12 @@ const USER_DEFAULT_PERMISSIONS = Object.freeze([
 const ACTION_PERMISSIONS = Object.freeze({
   whoami: null,
   getCurrentUser: null,
+  getSessionContext: null,
+  // Any signed-in account: Support.js limits each one to its own conversation (the desk sees all)
+  listSupportMessages: null, sendSupportMessage: null, markSupportRead: null,
+  // Parent company only (Companies.PARENT_ACTIONS: the SUPER_ADMIN check is in Companies.checkScope_)
+  listCompanies: null, getCompany: null, createCompany: null, updateCompany: null, updateCompanyStatus: null,
+  getParentOverview: null, getParentPerformance: null, getCompanyDetail: null, listActivities: null,
   getOverview: 'VIEW_OVERVIEW',
   listLeads: 'VIEW_LEADS', getLead: 'VIEW_LEADS', exportLeadsCsv: 'VIEW_LEADS',
   listReview: 'VIEW_LEADS', listWebsites: 'VIEW_LEADS',
@@ -64,12 +71,6 @@ const ACTION_PERMISSIONS = Object.freeze({
   waConfigStatus: ['ACCESS_WHATSAPP', 'MANAGE_GLOBAL_SETTINGS'],
   waCreateTemplate: 'MANAGE_GLOBAL_SETTINGS', waTestConnection: 'MANAGE_GLOBAL_SETTINGS', waSaveLocalTemplate: 'MANAGE_GLOBAL_SETTINGS',
   waDeleteLocalTemplate: 'MANAGE_GLOBAL_SETTINGS', waImport: 'MANAGE_GLOBAL_SETTINGS',
-  // Social profile discovery is a system-wide queue. A user may only read the profiles of a lead they own.
-  listSocialProfiles: 'VIEW_LEADS',
-  getSocialOverview: 'MANAGE_GLOBAL_SETTINGS', listSocialTasks: 'MANAGE_GLOBAL_SETTINGS', listSocialBusinesses: 'MANAGE_GLOBAL_SETTINGS',
-  getSocialBusinessById: 'MANAGE_GLOBAL_SETTINGS', upsertSocialProfiles: 'MANAGE_GLOBAL_SETTINGS', updateSocialProfile: 'MANAGE_GLOBAL_SETTINGS',
-  deleteSocialProfile: 'MANAGE_GLOBAL_SETTINGS', queueSocialBacklog: 'MANAGE_GLOBAL_SETTINGS', queueSocialTasks: 'MANAGE_GLOBAL_SETTINGS',
-  updateSocialTask: 'MANAGE_GLOBAL_SETTINGS',
   // User management
   listUsers: 'MANAGE_USERS', createUser: 'MANAGE_USERS', updateUser: 'MANAGE_USERS', changeUserRole: 'MANAGE_USERS',
   updateUserPermissions: 'MANAGE_USERS', deactivateUser: 'MANAGE_USERS', activateUser: 'MANAGE_USERS', assignOwner: 'MANAGE_USERS',
@@ -93,7 +94,7 @@ const Users = {
 
   /** What an action receives as its third argument. Built only from a stored account, never from the request. */
   makeCtx_(rec) {
-    const isAdmin = rec.role === ROLE.ADMIN;
+    const isAdmin = rec.role === ROLE.ADMIN || rec.role === ROLE.SUPER_ADMIN;
     const granted = isAdmin ? PERMISSIONS.slice() : rec.permissions.slice();
     return {
       userId: rec.userId, email: rec.email, name: rec.name, role: rec.role, isAdmin: isAdmin,
@@ -135,7 +136,8 @@ const Users = {
   iso_(v) { return v instanceof Date ? v.toISOString() : Util.str(v); },
 
   toRecord_(row) {
-    const role = Util.str(row.role).toUpperCase() === ROLE.ADMIN ? ROLE.ADMIN : ROLE.USER;
+    const raw = Util.str(row.role).toUpperCase();
+    const role = raw === ROLE.SUPER_ADMIN ? ROLE.SUPER_ADMIN : raw === ROLE.ADMIN ? ROLE.ADMIN : ROLE.USER;
     return {
       userId: Util.str(row.user_id),
       name: Util.str(row.full_name),
@@ -152,15 +154,19 @@ const Users = {
 
   /** All accounts. Cached for a few minutes and cleared on every change, so each request does not read the sheet. */
   table_() {
+    if (Users.memo_) return Users.memo_.slice();
     const cache = CacheService.getScriptCache();
     const hit = cache.get(Users.CACHE_KEY);
-    if (hit) { try { return JSON.parse(hit); } catch (err) { /* read the sheet instead */ } }
+    if (hit) { try { Users.memo_ = JSON.parse(hit); return Users.memo_.slice(); } catch (err) { /* read the sheet instead */ } }
     const rows = Users.sheetExists_() ? SheetsManager.readObjects(CONFIG.SHEETS.USERS).map(Users.toRecord_).filter(function (r) { return r.email; }) : [];
     try { cache.put(Users.CACHE_KEY, JSON.stringify(rows), 300); } catch (err) { /* too large: just not cached */ }
-    return rows;
+    Users.memo_ = rows;
+    return rows.slice();
   },
 
-  invalidate_() { Users.names_ = null; try { CacheService.getScriptCache().remove(Users.CACHE_KEY); } catch (err) { /* ignore */ } },
+  /** The accounts as read by this request (cleared with the cache). */
+  memo_: null,
+  invalidate_() { Users.names_ = null; Users.memo_ = null; try { CacheService.getScriptCache().remove(Users.CACHE_KEY); } catch (err) { /* ignore */ } },
 
   /** The name currently on the account, so a rename shows everywhere. Falls back to the stored copy, then the email's first part. */
   displayName_(email, fallback) {
@@ -178,8 +184,9 @@ const Users = {
     const jobs = [[CONFIG.SHEETS.LEADS, [['discovered_by_email', 'discovered_by_name']]], [CONFIG.SHEETS.REVIEW, [['discovered_by_email', 'discovered_by_name']]]];
     if (CONFIG.SHEETS.FOLLOW_UPS) jobs.push([CONFIG.SHEETS.FOLLOW_UPS, ['created_by', 'assigned_to', 'completed_by', 'discovered_by'].map(function (k) { return [k + '_email', k + '_name']; })]);
     jobs.forEach(function (job) {
-      try {
-        const sheet = SheetsManager.getSpreadsheet().getSheetByName(job[0]);
+      const files = UserFiles.routes_(job[0]) ? Companies.memberships_().map(function (m) { return m.spreadsheetId; }).filter(Boolean) : [];
+      [''].concat(files).forEach(function (fileId) { try {
+        const sheet = (fileId ? UserFiles.spreadsheet_(fileId) : SheetsManager.getSpreadsheet()).getSheetByName(job[0]);
         if (!sheet || sheet.getLastRow() < 2) return;
         const n = sheet.getLastRow() - 1;
         const head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return Util.str(h); });
@@ -193,9 +200,33 @@ const Users = {
           }
           if (changed) sheet.getRange(2, nc, n, 1).setValues(names);
         });
-      } catch (err) { console.warn('Could not update the name on ' + job[0] + ': ' + err.message); }
+      } catch (err) { console.warn('Could not update the name on ' + job[0] + ': ' + err.message); } });
     });
     try { TeamActivity.bump_(); } catch (err) { /* ignore */ }
+  },
+
+  /** The selected company id while a company request runs, otherwise '' (legacy mode, parent, background code). */
+  scope_() { const t = Tenant.current_; return t && t !== NO_COMPANY ? t : ''; },
+
+  /** Company membership of an email in the selected company, or null. */
+  member_(email) {
+    const id = Users.scope_(), e = Util.str(email).toLowerCase();
+    if (!id) return null;
+    return Companies.memberships_().filter(function (m) { return m.companyId === id && m.email === e; })[0] || null;
+  },
+
+  /** Accounts the caller may see: everyone in legacy mode, otherwise only members of the selected company (role and status are the membership's). */
+  people_() {
+    const rows = Users.table_();
+    if (Tenant.current_ === null) return rows;
+    const id = Users.scope_();
+    if (!id) return [];
+    const mine = {};
+    Companies.memberships_().forEach(function (m) { if (m.companyId === id) mine[m.email] = m; });
+    return rows.filter(function (r) { return mine[r.email]; }).map(function (r) {
+      const m = mine[r.email];
+      return Object.assign({}, r, { role: m.role === COMPANY_ROLE.ADMIN ? ROLE.ADMIN : ROLE.USER, permissions: m.permissions, status: m.status === 'ACTIVE' ? r.status : ACCOUNT_STATUS.INACTIVE });
+    });
   },
 
   byEmail_(email) {
@@ -205,7 +236,7 @@ const Users = {
 
   activeAdminCount_(exceptEmail) {
     const skip = Util.str(exceptEmail).toLowerCase();
-    return Users.table_().filter(function (r) { return r.role === ROLE.ADMIN && r.status === ACCOUNT_STATUS.ACTIVE && r.email !== skip; }).length;
+    return Users.people_().filter(function (r) { return r.role === ROLE.ADMIN && r.status === ACCOUNT_STATUS.ACTIVE && r.email !== skip; }).length;
   },
 
   /** Every email that may sign in: active accounts, plus the old allowlist and the initial administrators. Used by reminder emails. */
@@ -225,7 +256,7 @@ const Users = {
    * Turns a verified Google identity ({ email, name, sub }) into an access context, or throws.
    * Errors: FORBIDDEN (account not approved, or inactive). Creates the row of an approved account on first sign-in.
    */
-  resolve(identity) {
+  resolve(identity, requestedCompany, actAs) {
     const email = Util.str(identity.email).toLowerCase();
     const sub = Util.str(identity.sub);
     let rec = Users.byEmail_(email);
@@ -234,15 +265,17 @@ const Users = {
       const initialAdmin = Settings.getList(CONFIG.PROPS.ADMIN_EMAILS).indexOf(email) !== -1;
       const legacy = Settings.getList(CONFIG.PROPS.ALLOWED_EMAILS).indexOf(email) !== -1;
       if (!initialAdmin && !legacy) {
-        throw Users.denied_('NOT_APPROVED', 'This Google account has not been approved to use this dashboard. Ask an administrator to add you.');
+        throw Users.denied_('NOT_APPROVED', 'This account has not been approved to use this dashboard. Ask an administrator to add you.');
       }
       rec = Users.createFirstSignIn_(email, Util.str(identity.name), sub, initialAdmin ? ROLE.ADMIN : ROLE.USER);
-    } else if (rec.role !== ROLE.ADMIN && rec.status === ACCOUNT_STATUS.ACTIVE &&
+    } else if (rec.role === ROLE.USER && rec.status === ACCOUNT_STATUS.ACTIVE &&
                Settings.getList(CONFIG.PROPS.ADMIN_EMAILS).indexOf(email) !== -1 && Users.activeAdminCount_('') === 0) {
       // Recovery: an initial administrator is made an administrator again when the sheet has none left.
       rec = Users.setFields_(email, { role: ROLE.ADMIN, permissions: '' }) || rec;
     }
 
+    // Accounts added by the migration (or without a name) take the name Google gives.
+    if (!rec.name && Util.str(identity.name)) rec = Users.setFields_(email, { full_name: Util.str(identity.name).slice(0, 80) }) || rec;
     if (rec.status !== ACCOUNT_STATUS.ACTIVE) {
       throw Users.denied_('ACCOUNT_INACTIVE', 'This account has been deactivated. Ask an administrator to turn it back on.');
     }
@@ -251,7 +284,7 @@ const Users = {
     else if (sub && rec.sub && rec.sub !== sub) {
       throw Users.denied_('FORBIDDEN', 'This Google account does not match the approved account for that email.');
     }
-    return Users.makeCtx_(rec);
+    return Companies.attach_(Users.makeCtx_(rec), rec, requestedCompany, actAs);
   },
 
   denied_(code, message) { return apiError_(code, message); },
@@ -286,6 +319,8 @@ const Users = {
     if (!Object.prototype.hasOwnProperty.call(ACTION_PERMISSIONS, action)) {
       throw apiError_('FORBIDDEN', 'This action is not available.');
     }
+    // The company check comes first, so an account that has not chosen a workspace is told so (and nothing else about the action).
+    Companies.checkScope_(action, ctx);
     const need = ACTION_PERMISSIONS[action];
     if (need === null) return;
     const anyOf = Array.isArray(need) ? need : [need];
@@ -344,11 +379,19 @@ const Users = {
   getCurrentUser(p, email, ctx) {
     const requested = Util.str((p || {}).requested_role).toUpperCase();
     if (requested === ROLE.ADMIN && !ctx.isAdmin) throw apiError_('NOT_ADMIN', 'Unauthorized admin access. This account is not an administrator.');
-    if ((p || {}).login === true) {
+    if ((p || {}).login === true && !ctx.actor) {
       try { DashboardAPI.withLock_(function () { Users.setFields_(ctx.email, { last_login: new Date(), full_name: ctx.name || Util.str(p.name).slice(0, 80) }); }); } catch (err) { console.warn('Could not record the login time: ' + err.message); }
     }
     const rec = Users.byEmail_(ctx.email);
-    return Users.publicUser_(rec || { userId: '', name: '', email: ctx.email, role: ctx.role, status: ACCOUNT_STATUS.ACTIVE, permissions: ctx.permissions }, ctx.email);
+    const out = Users.publicUser_(rec || { userId: '', name: '', email: ctx.email, role: ctx.role, status: ACCOUNT_STATUS.ACTIVE, permissions: ctx.permissions }, ctx.email);
+    if (ctx.tenancy || ctx.isSuper) {
+      // The role that applies in the workspace in use (the older screens read role and permissions).
+      out.role = ctx.isAdmin ? ROLE.ADMIN : ROLE.USER;
+      out.permissions = ctx.permissions.slice();
+      out.platform_role = ctx.isSuper ? 'SUPER_ADMIN' : (ctx.companyRole === 'ADMIN' ? 'COMPANY_ADMIN' : 'COMPANY_USER');
+      out.company_id = ctx.companyId; out.company_name = ctx.companyName; out.view_only = Boolean(ctx.viewOnly);
+    }
+    return out;
   },
 
   listUsers(p, ctx) {
@@ -356,7 +399,7 @@ const Users = {
     const search = Util.str(p.search).toLowerCase();
     const role = Util.str(p.role).toUpperCase();
     const status = Util.str(p.account_status).toUpperCase();
-    return Users.table_()
+    return Users.people_()
       .filter(function (r) {
         if (role && r.role !== role) return false;
         if (status && r.status !== status) return false;
@@ -376,7 +419,7 @@ const Users = {
     const nLeads = count(leads), nReview = count(review), nConfigs = count(configs), nRuns = count(logs);
     const lastRun = {};
     logs.forEach(function (l) { const o = Util.str(l.owner_email).toLowerCase(); const t = Util.date(l.execution_start); if (t && (!lastRun[o] || t > lastRun[o])) lastRun[o] = t; });
-    const accounts = Users.table_();
+    const accounts = Users.people_();
     return {
       accounts: {
         total: accounts.length,
@@ -421,9 +464,16 @@ const Users = {
     }
   },
 
+  needAccountSafe_(email) {
+    const rec = Users.byEmail_(email);
+    if (!rec || (Tenant.current_ !== null && !Users.member_(email))) return null;
+    return Tenant.current_ !== null ? Users.people_().filter(function (r) { return r.email === rec.email; })[0] || null : rec;
+  },
+
   needAccount_(email) {
     const rec = Users.byEmail_(email);
-    if (!rec) throw apiError_('NOT_FOUND', 'No account with that email.');
+    if (!rec || (Tenant.current_ !== null && !Users.member_(email))) throw apiError_('NOT_FOUND', 'No account with that email.');
+    if (Tenant.current_ !== null) return Users.people_().filter(function (r) { return r.email === rec.email; })[0] || rec;
     return rec;
   },
 
@@ -435,9 +485,32 @@ const Users = {
     return DashboardAPI.withLock_(function () {
       Users.ensureSheet_();
       Users.invalidate_();
-      if (SheetsManager.readObjects(CONFIG.SHEETS.USERS).some(function (r) { return Util.str(r.email).toLowerCase() === email; })) {
-        throw apiError_('DUPLICATE', email + ' already has an account.');
+      const companyId = Users.scope_();
+      if (Tenant.current_ !== null && !companyId) throw apiError_('COMPANY_REQUIRED', 'Choose a company first.');
+      const existing = SheetsManager.readObjects(CONFIG.SHEETS.USERS).filter(function (r) { return Util.str(r.email).toLowerCase() === email; })[0];
+      if (companyId) {
+        Companies.invalidate_();
+        if (Users.member_(email)) throw apiError_('DUPLICATE', email + ' already has an account.');
+        const nowC = new Date();
+        let userId;
+        if (existing) userId = Util.str(existing.user_id);
+        else {
+          userId = Util.shortId('USR'); // the sign-in record is never an administrator: company rights live on the membership
+          SheetsManager.appendObjects(CONFIG.SHEETS.USERS, [{
+            user_id: userId, full_name: name, email: email, role: ROLE.USER, account_status: ACCOUNT_STATUS.ACTIVE,
+            permissions: perms.join(','), created_at: nowC, updated_at: nowC, last_login: '', google_sub: '',
+          }]);
+        }
+        SheetsManager.appendObjects(CONFIG.SHEETS.MEMBERSHIPS, [{
+          membership_id: Util.shortId('MEM'), company_id: companyId, user_id: userId, user_email: email,
+          company_role: role === ROLE.ADMIN ? COMPANY_ROLE.ADMIN : COMPANY_ROLE.USER, permissions: role === ROLE.ADMIN ? '' : perms.join(','),
+          membership_status: 'ACTIVE', created_at: nowC, updated_at: nowC,
+        }]);
+        Users.invalidate_(); Companies.invalidate_();
+        Companies.log_(adminCtx, 'USER_CREATED', 'Added ' + email + ' (' + role + ')', email);
+        return Users.publicUser_(Users.needAccount_(email), adminCtx.email);
       }
+      if (existing) throw apiError_('DUPLICATE', email + ' already has an account.');
       const now = new Date();
       SheetsManager.appendObjects(CONFIG.SHEETS.USERS, [{
         user_id: Util.shortId('USR'), full_name: name, email: email, role: role, account_status: ACCOUNT_STATUS.ACTIVE,
@@ -454,6 +527,7 @@ const Users = {
     const email = Users.cleanEmail_(p.email);
     return DashboardAPI.withLock_(function () {
       Users.invalidate_();
+      Companies.invalidate_();
       const rec = Users.needAccount_(email);
       const fields = {};
       let role = rec.role, status = rec.status;
@@ -468,6 +542,29 @@ const Users = {
       if (role === ROLE.ADMIN) fields.permissions = '';
       else if (rec.role === ROLE.ADMIN && p.permissions === undefined) fields.permissions = USER_DEFAULT_PERMISSIONS.join(','); // demoted: start from the defaults
       Users.guardLastAdmin_(rec, role === ROLE.ADMIN && status === ACCOUNT_STATUS.ACTIVE);
+      if (Users.scope_()) {
+        const m = Users.member_(email);
+        const mf = { updated_at: new Date() };
+        if (fields.role) mf.company_role = fields.role === ROLE.ADMIN ? COMPANY_ROLE.ADMIN : COMPANY_ROLE.USER;
+        if (fields.account_status) mf.membership_status = fields.account_status;
+        if (fields.permissions !== undefined) mf.permissions = fields.permissions;
+        if (fields.full_name && fields.full_name !== rec.name) {
+          if (Companies.memberships_().some(function (x) { return x.email === email && x.companyId !== m.companyId; })) {
+            throw apiError_('FORBIDDEN', 'This person also belongs to another company, so their name cannot be changed here.');
+          }
+          Users.setFields_(email, { full_name: fields.full_name });
+          Users.propagateName_(email, fields.full_name);
+        }
+        SheetsManager.updateRow(CONFIG.SHEETS.MEMBERSHIPS, m._row, mf);
+        Companies.invalidate_(); Users.invalidate_();
+        const changed = [];
+        if (fields.full_name !== undefined && fields.full_name !== rec.name) changed.push('name changed to ' + (fields.full_name || 'blank'));
+        if (fields.role && fields.role !== (m.role === COMPANY_ROLE.ADMIN ? ROLE.ADMIN : ROLE.USER)) changed.push(fields.role === ROLE.ADMIN ? 'made administrator' : 'made a user');
+        if (fields.account_status && fields.account_status !== m.status) changed.push(fields.account_status === ACCOUNT_STATUS.ACTIVE ? 'switched on' : 'switched off');
+        if (p.permissions !== undefined && role !== ROLE.ADMIN) changed.push('permissions changed');
+        Companies.log_(adminCtx, 'USER_UPDATED', 'Changed user ' + email + (changed.length ? ': ' + changed.join(', ') : ''), email);
+        return Users.publicUser_(Users.needAccount_(email), adminCtx.email);
+      }
       const saved = Users.setFields_(email, fields);
       if (fields.full_name && fields.full_name !== rec.name) Users.propagateName_(email, fields.full_name);
       return Users.publicUser_(saved, adminCtx.email);
@@ -485,7 +582,7 @@ const Users = {
    */
   assignOwner(p, adminCtx) {
     const owner = Users.cleanEmail_(p.owner_email);
-    const target = Users.byEmail_(owner);
+    const target = Users.needAccountSafe_(owner);
     if (!target || target.status !== ACCOUNT_STATUS.ACTIVE) throw apiError_('INVALID_INPUT', 'Choose an active account.');
     const kinds = { leads: [CONFIG.SHEETS.LEADS, 'business_id'], review: [CONFIG.SHEETS.REVIEW, 'business_id'], configs: [CONFIG.SHEETS.SEARCH_CONFIG, 'config_id'] };
     const kind = kinds[Util.str(p.kind)];
@@ -497,14 +594,46 @@ const Users = {
       Users.ensureOwnerColumns_();
       const wanted = {};
       ids.forEach(function (id) { wanted[id] = true; });
-      let changed = 0;
+      let changed = 0, skipped = 0;
+      // nobody gets the same business twice: what the new owner already holds, in any of the three sheets
+      const holds = {};
+      const key = function (r) { return Util.str(r.company_id) + '|' + DuplicateChecker.baseId_(r.business_id); };
+      if (kind[0] !== CONFIG.SHEETS.SEARCH_CONFIG) {
+        [CONFIG.SHEETS.LEADS, CONFIG.SHEETS.REVIEW, CONFIG.SHEETS.INDEX].forEach(function (name) {
+          SheetsManager.readObjects(name).forEach(function (r) { if (Util.str(r.owner_email).toLowerCase() === owner) holds[key(r)] = true; });
+        });
+      }
+      const moved = {}; // company + business -> true: rows that now belong in another file
+      const gone = [];
       SheetsManager.readObjects(kind[0]).forEach(function (r) {
         if (!wanted[Util.str(r[kind[1]])]) return;
-        SheetsManager.updateRow(kind[0], r._row, { owner_email: owner });
+        if (kind[0] !== CONFIG.SHEETS.SEARCH_CONFIG && Util.str(r.owner_email).toLowerCase() !== owner) {
+          if (holds[key(r)]) { skipped++; return; }
+          holds[key(r)] = true;
+        }
         changed++;
+        if (UserFiles.routes_(kind[0]) && UserFiles.decode_(r._row).id !== UserFiles.fileFor_(Util.str(r.company_id), owner)) {
+          SheetsManager.appendObjects(kind[0], [Object.assign({}, r, { owner_email: owner })]); // written first, removed after
+          gone.push(r._row);
+          moved[Util.str(r.company_id) + '|' + Util.str(r.business_id)] = true;
+          return;
+        }
+        SheetsManager.updateRow(kind[0], r._row, { owner_email: owner });
       });
+      if (gone.length) {
+        SheetsManager.deleteRows(kind[0], gone);
+        // the record used to skip duplicates moves with its business
+        const stale = [];
+        SheetsManager.readObjects(CONFIG.SHEETS.INDEX).forEach(function (r) {
+          if (!moved[Util.str(r.company_id) + '|' + Util.str(r.business_id)] || Util.str(r.owner_email).toLowerCase() === owner) return;
+          SheetsManager.appendObjects(CONFIG.SHEETS.INDEX, [Object.assign({}, r, { owner_email: owner })]);
+          stale.push(r._row);
+        });
+        SheetsManager.deleteRows(CONFIG.SHEETS.INDEX, stale);
+      }
       console.log(changed + ' ' + p.kind + ' assigned to ' + owner + ' by ' + adminCtx.email);
-      return { assigned: changed, owner_email: owner };
+      if (skipped && !changed) throw apiError_('DUPLICATE', 'That account already has ' + (skipped === 1 ? 'this business.' : 'these businesses.'));
+      return { assigned: changed, skipped: skipped, owner_email: owner };
     });
   },
 };

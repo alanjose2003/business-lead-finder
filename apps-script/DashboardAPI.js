@@ -4,12 +4,12 @@
  * The secure web API that the Netlify dashboard calls.
  *
  * Deployed as an Apps Script Web App ("Execute as: Me", "Who has access:
- * Anyone"). The URL is public, so EVERY data request must carry a Google
- * ID token. The token is checked with Google, then the email must be in the
- * ALLOWED_EMAILS Script Property. No secret ever goes to the browser.
+ * Anyone"). The URL is public, so EVERY data request must carry a sign-in
+ * token: one made by Passwords.js (email and password), or a Google ID token
+ * from an older copy of the dashboard. The account must be approved (Users.js).
  *
  * Request  (POST, Content-Type: text/plain to avoid a CORS preflight):
- *   { "action": "listLeads", "idToken": "<Google ID token>", "params": { ... } }
+ *   { "action": "listLeads", "idToken": "<sign-in token>", "params": { ... } }
  * Response (always HTTP 200; check "ok"):
  *   { "ok": true,  "data": { ... } }
  *   { "ok": false, "error": { "code": "UNAUTHENTICATED", "message": "..." } }
@@ -24,7 +24,7 @@ const API_VERSION = '1.0';
 function doGet() {
   return DashboardAPI.json_({
     ok: true,
-    data: { service: CONFIG.APP_NAME, version: API_VERSION, message: 'API is running. Data requests need POST with a Google ID token.' },
+    data: { service: CONFIG.APP_NAME, version: API_VERSION, message: 'API is running. Data requests need POST with a sign-in token.' },
   });
 }
 
@@ -48,6 +48,9 @@ const Auth = {
   verify(idToken) {
     const token = Util.str(idToken);
     if (!token || token.split('.').length !== 3) throw apiError_('UNAUTHENTICATED', 'Please sign in.');
+
+    const own = Passwords.verify_(token);
+    if (own) return own;
 
     const clientId = Settings.get(CONFIG.PROPS.GOOGLE_CLIENT_ID);
     if (!clientId) {
@@ -91,22 +94,6 @@ const Auth = {
     return { email: email, sub: Util.str(info.sub), name: Util.str(info.name) };
   },
 
-  /**
-   * Checks the worker secret (Script Property SOCIAL_WORKER_SECRET, min 24 characters).
-   * Used only for DashboardAPI.WORKER_ACTIONS. Compares in constant time, never logs it.
-   */
-  verifyWorker(secret) {
-    const expected = Settings.get(CONFIG.PROPS.SOCIAL_WORKER_SECRET);
-    if (!expected || String(expected).length < 24) {
-      throw apiError_('NOT_CONFIGURED', 'SOCIAL_WORKER_SECRET is not set (use at least 24 characters).');
-    }
-    const given = Util.str(secret);
-    let diff = given.length === expected.length ? 0 : 1;
-    for (let i = 0; i < expected.length; i++) diff |= (given.charCodeAt(i % (given.length || 1)) || 0) ^ expected.charCodeAt(i);
-    if (diff !== 0) throw apiError_('UNAUTHENTICATED', 'Invalid worker credentials.');
-    return { email: 'social-worker' };
-  },
-
   sha256_(text) {
     return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
       .map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
@@ -129,38 +116,134 @@ const DashboardAPI = {
       return DashboardAPI.fail_('UNKNOWN_ACTION', 'Unknown action "' + action.slice(0, 40) + '".');
     }
 
+    // Read once per request. Nothing is carried over from another request.
+    Settings.memo_ = {};
+    Companies.memo_ = null; Companies.live_ = false;
+    Users.memo_ = null; Users.names_ = null;
     let user, ctx;
     try {
-      // Server-to-server worker actions use the shared worker secret instead of a Google login.
       if (DashboardAPI.PUBLIC_ACTIONS.indexOf(action) !== -1) {
         user = { email: '' };
         ctx = Users.noAccess_('');
-      } else if (DashboardAPI.WORKER_ACTIONS.indexOf(action) !== -1) {
-        user = Auth.verifyWorker(request.workerSecret);
-        ctx = Users.noAccess_(user.email);
       } else {
-        // 1. Google proves who it is. 2. The Users sheet says what that account is. 3. The action's permission is checked.
+        // 1. The token proves who it is. 2. The Users sheet says what that account is. 3. The action's permission is checked.
         user = Auth.verify(request.idToken);
-        ctx = Users.resolve(user);
+        // company_id is only a request to open that workspace; Companies.attach_ checks it against the stored memberships.
+        // act_as (a user_id) is the parent working in that user's panel. Parent and support requests always stay the parent's own.
+        const actAs = PARENT_ACTIONS.indexOf(action) === -1 && DashboardAPI.SUPPORT_ACTIONS.indexOf(action) === -1 ? Util.str(request.act_as) : '';
+        ctx = Users.resolve(user, request.company_id || (request.params && request.params.company_id), actAs);
         Users.authorize(action, ctx);
+        Tenant.set(ctx.tenantFilter);   // from here on only that company's rows can be read
+        Tenant.hide_ = ctx.ghost ? ctx.email : '';
+        UserFiles.reader_ = ctx.tenancy && !ctx.isAdmin ? ctx.email : ''; // a company user's request opens only their own file
+      }
+      // Webhook calls have no account: they belong to the company that owns that feature.
+      if (!user.email) {
+        if (Companies.enabled()) Tenant.set(Util.str(Settings.get(MIGRATION_PROPS.COMPANY_ID)) || NO_COMPANY);
       }
     } catch (err) {
+      Settings.memo_ = null;
+      Tenant.clear();
+      UserFiles.reader_ = '';
       return DashboardAPI.fail_(err.code || 'UNAUTHENTICATED', err.message);
     }
 
     try {
-      return { ok: true, data: DashboardAPI.dispatch(action, request.params || {}, user.email, ctx) };
+      SheetsManager.memo_ = DashboardAPI.ONE_READ_ACTIONS.indexOf(action) !== -1 ? {} : null;
+      const note = DashboardAPI.describe_(action, request.params || {}, ctx);   // before the change: old values, and names of what is deleted
+      const data = DashboardAPI.dispatch(action, request.params || {}, ctx.email || user.email, ctx);   // ctx.email: the user acted for, if any
+      DashboardAPI.logActivity_(action, request.params || {}, ctx, note);
+      return { ok: true, data: data };
     } catch (err) {
       if (!err.code) console.error(action + ' failed: ' + (err.stack || err.message));
       return DashboardAPI.fail_(err.code || 'SERVER_ERROR', Http.redact(err.message));
+    } finally {
+      SheetsManager.memo_ = null;
+      Settings.memo_ = null;
+      Tenant.clear();
+      UserFiles.reader_ = '';
     }
   },
 
-  /** Meta's WhatsApp webhook (through the Netlify relay): no Google login. Each one checks its own secret (verify token / body signature). */
-  PUBLIC_ACTIONS: ['waWebhookVerify', 'waWebhook'],
+  SUPPORT_ACTIONS: ['listSupportMessages', 'sendSupportMessage', 'markSupportRead'],
 
-  /** The only actions the background worker may call. It can reach nothing else. */
-  WORKER_ACTIONS: ['socialWorkerClaim', 'socialWorkerComplete'],
+  /** Parent figures that only read, and count company after company from the same sheets. */
+  ONE_READ_ACTIONS: ['getParentOverview', 'getParentPerformance', 'getCompanyDetail'],
+
+  /** Records meaningful company changes (user and company changes log themselves). Only once a company is in use. */
+  ACTIVITY: {
+    updateLead: ['LEAD_UPDATED', 'Updated a lead', 'business_id'], deleteLeads: ['LEADS_DELETED', 'Deleted leads', 'business_ids'],
+    updateReview: ['REVIEW_UPDATED', 'Reviewed a business', 'business_id'],
+    saveConfig: ['SEARCH_SAVED', 'Saved a search', 'config_id'], deleteConfig: ['SEARCH_DELETED', 'Deleted a search', 'config_id'],
+    runNow: ['SEARCH_STARTED', 'Started a lead search', 'config_id'], stopRun: ['SEARCH_STOPPED', 'Stopped a lead search', ''],
+    updateFollowUp: ['FOLLOW_UP_CHANGED', 'Changed a follow-up', 'follow_up_id'],
+    createFollowUp: ['FOLLOW_UP_CREATED', 'Scheduled a follow-up', 'lead_id'], rescheduleFollowUp: ['FOLLOW_UP_RESCHEDULED', 'Moved a follow-up', 'follow_up_id'],
+    completeFollowUp: ['FOLLOW_UP_COMPLETED', 'Completed a follow-up', 'follow_up_id'], cancelFollowUp: ['FOLLOW_UP_CANCELLED', 'Cancelled a follow-up', 'follow_up_id'],
+  },
+
+  /**
+   * What an action is about to do, in words ("Updated Sam's Bakery: status NEW → CONTACTED"). Empty when it cannot
+   * be told, so the plain text of ACTIVITY is used. Never fails the action.
+   */
+  describe_(action, p, ctx) {
+    if (!DashboardAPI.ACTIVITY[action] || !ctx || !ctx.companyId) return '';
+    try {
+      const text = Util.str;
+      const find = function (sheet, key, id) { return SheetsManager.readObjects(sheet).filter(function (r) { return text(r[key]) === text(id); })[0] || {}; };
+      const quoted = function (name) { return name ? '"' + text(name) + '"' : 'a business'; };
+      const lead = function (id) { return find(CONFIG.SHEETS.LEADS, 'business_id', id); };
+      const search = function (c) { return (text(c.business_category) || text(c.subcategories) || text(c.main_categories) || 'businesses') + (text(c.target_city) ? ' in ' + text(c.target_city) : ''); };
+
+      if (action === 'updateLead') {
+        const old = lead(p.business_id), done = [];
+        if (p.lead_status !== undefined && text(p.lead_status) !== text(old.lead_status)) done.push('status ' + (text(old.lead_status) || 'none') + ' → ' + text(p.lead_status));
+        if (p.follow_up_date !== undefined && text(p.follow_up_date) !== FollowUps.dateOnly(old.follow_up_date)) done.push(text(p.follow_up_date) ? 'follow-up set for ' + text(p.follow_up_date) : 'follow-up removed');
+        if (p.remarks !== undefined && text(p.remarks) !== text(old.remarks)) done.push(text(p.remarks) ? 'remark: ' + text(p.remarks).slice(0, 80) : 'remark cleared');
+        ['phone', 'email'].forEach(function (k) { if (p[k] !== undefined && text(p[k]) !== text(old[k])) done.push(k + ' changed to ' + (text(p[k]) || 'blank')); });
+        if (p.alert_enabled !== undefined && Util.bool(p.alert_enabled) !== Util.bool(old.alert_enabled)) done.push('email reminder turned ' + (Util.bool(p.alert_enabled) ? 'on' : 'off'));
+        if (text(p.add_social_link)) done.push('social link added');
+        return 'Updated lead ' + quoted(old.business_name) + (done.length ? ': ' + done.join(', ') : ' (no values changed)');
+      }
+      if (action === 'deleteLeads') {
+        const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(text);
+        const names = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (r) { return ids.indexOf(text(r.business_id)) !== -1; }).map(function (r) { return text(r.business_name); });
+        return 'Deleted ' + names.length + (names.length === 1 ? ' lead: ' : ' leads: ') + names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
+      }
+      if (action === 'updateReview') {
+        const result = { CONFIRMED_NO_WEBSITE: 'confirmed it has no website and moved it to leads', HAS_WEBSITE: 'marked it as having a website', DISCARDED: 'discarded it', PENDING: 'put it back to pending' };
+        return 'Reviewed ' + quoted(find(CONFIG.SHEETS.REVIEW, 'business_id', p.business_id).business_name) + ': ' + (result[text(p.review_status)] || text(p.review_status));
+      }
+      if (action === 'saveConfig') {
+        const label = search(Object.assign({}, p, { subcategories: [].concat(p.subcategories || []).join(', '), main_categories: [].concat(p.main_categories || []).join(', ') }));
+        return (text(p.config_id) ? 'Changed the search for ' : 'Added a search for ') + label + (Util.bool(p.enabled) ? ' (switched on)' : ' (switched off)');
+      }
+      if (action === 'deleteConfig') return 'Deleted the search for ' + search(find(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', p.config_id));
+      if (action === 'runNow') return text(p.config_id) ? 'Started a lead search for ' + search(find(CONFIG.SHEETS.SEARCH_CONFIG, 'config_id', p.config_id)) : 'Started a lead search for all switched-on searches';
+      if (action === 'stopRun') return 'Stopped the running lead search';
+      if (action === 'createFollowUp') return 'Scheduled a follow-up with ' + quoted(lead(p.business_id).business_name) + ' for ' + text(p.follow_up_date);
+
+      FollowUpLog.ensureSheet_();
+      const record = FollowUpLog.rows_().filter(function (r) { return text(r.follow_up_id) === text(p.follow_up_id); })[0] || {};
+      const who = 'the follow-up with ' + quoted(record.business_name);
+      if (action === 'completeFollowUp') return 'Completed ' + who;
+      if (action === 'cancelFollowUp') return 'Cancelled ' + who;
+      if (action === 'rescheduleFollowUp') return 'Moved ' + who + ' from ' + FollowUps.dateOnly(record.follow_up_date) + ' to ' + text(p.follow_up_date);
+      return 'Changed ' + who + (text(p.follow_up_date) ? ': date ' + text(p.follow_up_date) : '') + (text(p.remark) ? ': remark: ' + text(p.remark).slice(0, 80) : '');
+    } catch (err) {
+      console.warn('Activity description skipped: ' + err.message);
+      return '';
+    }
+  },
+
+  logActivity_(action, params, ctx, note) {
+    const a = DashboardAPI.ACTIVITY[action];
+    if (!a || !ctx || !ctx.companyId) return;
+    const id = params[a[2]];
+    Companies.log_(ctx, a[0], note || a[1], Array.isArray(id) ? id.length + ' items' : id);
+  },
+
+  /** No sign-in needed. WhatsApp's webhook checks its own secret (verify token / body signature); signing in is protected in Passwords.js. */
+  PUBLIC_ACTIONS: ['waWebhookVerify', 'waWebhook', 'login', 'requestPasswordCode', 'setPassword'],
 
   /** Runs an action without HTTP or login. Used by handle() and by testDashboardAPI(). */
   dispatch(action, params, email, ctx) {
@@ -169,8 +252,24 @@ const DashboardAPI = {
   },
 
   ACTIONS: {
+    login: function (p) { return Passwords.login(p); },
+    requestPasswordCode: function (p) { return Passwords.requestPasswordCode(p); },
+    setPassword: function (p) { return Passwords.setPassword(p); },
     whoami: function (p, email) { return { email: email }; },
     getCurrentUser: function (p, email, ctx) { return Users.getCurrentUser(p, email, ctx); },
+    getSessionContext: function (p, email, ctx) { return Companies.getSessionContext(p, ctx); },
+    listSupportMessages: function (p, email, ctx) { return Support.listSupportMessages(p, ctx); },
+    sendSupportMessage: function (p, email, ctx) { return Support.sendSupportMessage(p, ctx); },
+    markSupportRead: function (p, email, ctx) { return Support.markSupportRead(p, ctx); },
+    getParentOverview: function (p, email, ctx) { return ParentDashboard.getParentOverview(p, ctx); },
+    getParentPerformance: function (p, email, ctx) { return ParentDashboard.getParentPerformance(p, ctx); },
+    getCompanyDetail: function (p, email, ctx) { return ParentDashboard.getCompanyDetail(p, ctx); },
+    listActivities: function (p, email, ctx) { return ParentDashboard.listActivities(p, ctx); },
+    listCompanies: function (p, email, ctx) { return Companies.listCompanies(p, ctx); },
+    getCompany: function (p, email, ctx) { return Companies.getCompany(p, ctx); },
+    createCompany: function (p, email, ctx) { return Companies.createCompany(p, ctx); },
+    updateCompany: function (p, email, ctx) { return Companies.updateCompany(p, ctx); },
+    updateCompanyStatus: function (p, email, ctx) { return Companies.updateCompanyStatus(p, ctx); },
     listUsers: function (p, email, ctx) { return Users.listUsers(p, ctx); },
     createUser: function (p, email, ctx) { return Users.createUser(p, ctx); },
     updateUser: function (p, email, ctx) { return Users.updateUser(p, ctx); },
@@ -247,7 +346,10 @@ const DashboardAPI = {
     startAutomation: function () { Scheduler.install(); return DashboardAPI.getSettings_(); },
     stopAutomation: function () { Scheduler.stop(); return DashboardAPI.getSettings_(); },
     runNow: function (p, email, ctx) { return DashboardAPI.queueRun_(p, ctx); },
-    stopRun: function (p, email, ctx) { DashboardAPI.assertCanStop_(ctx); return Runner.requestStop(email); },
+    stopRun: function (p, email, ctx) {
+      const view = DashboardAPI.assertCanStop_(ctx);
+      return Runner.requestStop(email, view);
+    },
     listCategories: function () { return { all_label: Categories.ALL, mains: Categories.publicCatalog() }; },
 
     listMyLeadStatuses: function (p, email) { return DashboardAPI.listMyLeadStatuses_(email); },
@@ -259,19 +361,6 @@ const DashboardAPI = {
     saveSavedFilter: function (p, email) { return SavedFilters.save(p, email); },
     deleteSavedFilter: function (p, email) { return SavedFilters.remove(p, email); },
 
-    getSocialOverview: function () { return SocialMedia.getSummary(); },
-    listSocialProfiles: function (p, email, ctx) { DashboardAPI.assertOwnsBusiness_(p, ctx); return SocialMedia.listProfiles(p); },
-    listSocialTasks: function (p) { return SocialMedia.listTasks(p); },
-    listSocialBusinesses: function (p) { return SocialMedia.listBusinesses(p); },
-    getSocialBusinessById: function (p) { return SocialMedia.getBusinessRecord((p || {}).business_id); },
-    upsertSocialProfiles: function (p) { return SocialMedia.upsertProfiles(p); },
-    updateSocialProfile: function (p) { return SocialMedia.updateProfile(p); },
-    deleteSocialProfile: function (p) { return SocialMedia.deleteProfile(p); },
-    queueSocialBacklog: function () { return DashboardAPI.withLock_(function () { return SocialMedia.queueBacklog(); }); },
-    queueSocialTasks: function (p) { return SocialMedia.queueTasks((p || {}).business_ids, Boolean((p || {}).force)); },
-    updateSocialTask: function (p) { return SocialMedia.updateTask(p); },
-    socialWorkerClaim: function (p) { return SocialMedia.claimTasks(p); },
-    socialWorkerComplete: function (p) { return SocialMedia.completeTask(p); },
   },
 
   /* ------------------------- overview ------------------------- */
@@ -334,13 +423,12 @@ const DashboardAPI = {
     const statusCounts = countBy(logs, 'execution_status');
     // A run that was cut off (Apps Script timeout, crash) leaves its log row RUNNING for ever.
     // Only a paused job that can still continue, or a run that started in the last 15 minutes, is running.
-    const pausedJob = Runner.loadJob_();
-    const pausedId = pausedJob ? Util.str(pausedJob.executionId) : '';
+    const pausedIds = Runner.jobs_().map(function (j) { return Util.str(j.executionId); });
     const liveSince = Date.now() - 15 * 60 * 1000;
     const runningNow = logs.filter(function (l) {
       if (Util.str(l.execution_status) !== CONFIG.EXECUTION_STATUS.RUNNING) return false;
       const started = Util.date(l.execution_start);
-      return Util.str(l.execution_id) === pausedId || Boolean(started && started.getTime() >= liveSince);
+      return pausedIds.indexOf(Util.str(l.execution_id)) !== -1 || Boolean(started && started.getTime() >= liveSince);
     }).length;
     const latest = logs.slice().sort(function (a, b) {
       return (Util.date(b.execution_start) || 0) - (Util.date(a.execution_start) || 0);
@@ -358,6 +446,8 @@ const DashboardAPI = {
         review_pending: pendingReviews.length,
         with_website: websites.length,
       },
+      // Open follow-ups of the leads that pass the Overview filter.
+      follow_ups: DashboardAPI.openFollowUps_(leads),
       // Values for the Overview filter (from all records, so they do not shrink when filtering).
       filter_options: {
         cities: distinct(allLeads.concat(allReviews, allWebsites), 'city').sort(),
@@ -381,6 +471,22 @@ const DashboardAPI = {
       automation: DashboardAPI.automationSummary_(ctx),
       reports: DashboardAPI.reports_(leads),
     };
+  },
+
+  /** Leads with a follow-up date that is not finished, oldest first. missed = the date has passed. */
+  openFollowUps_(leads) {
+    const today = FollowUps.today_();
+    const items = leads.map(function (r) { return { r: r, date: FollowUps.dateOnly(r.follow_up_date) }; })
+      .filter(function (x) { return x.date && !/^DONE/.test(Util.str(x.r.notification_status)); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; })
+      .map(function (x) {
+        return {
+          business_id: Util.str(x.r.business_id), business_name: Util.str(x.r.business_name),
+          category: Util.firstNonEmpty(x.r.subcategory, x.r.main_category, x.r.category), phone: Util.str(x.r.phone),
+          follow_up_date: x.date, remarks: Util.str(x.r.remarks),
+        };
+      });
+    return { today: today, items: items };
   },
 
   /**
@@ -412,13 +518,14 @@ const DashboardAPI = {
         business_name: Util.firstNonEmpty(r.business_name, rev && rev.business_name),
         website_url: Util.firstNonEmpty(r.website_url, rev && rev.website_url),
         website_status: FOUND,
-        main_category: rev ? Util.str(rev.main_category) : cfgMain,
-        subcategory: rev ? Util.str(rev.subcategory) : '',
-        category: rev ? Util.str(rev.category) : (cfg ? cfg.category : ''),
-        phone: rev ? Util.str(rev.phone) : '',
-        email: rev ? Util.str(rev.email) : '',
-        city: rev ? Util.str(rev.city) : (cfg ? Util.firstNonEmpty(cfg.city, cfg.district) : ''),
-        state: rev ? Util.str(rev.state) : (cfg ? cfg.state : ''),
+        // A reviewed item first, then what was saved with the website, then the search that found it.
+        main_category: Util.firstNonEmpty(rev && rev.main_category, r.main_category, cfgMain),
+        subcategory: Util.firstNonEmpty(rev && rev.subcategory, r.subcategory),
+        category: Util.firstNonEmpty(rev && rev.category, r.category, cfg && cfg.category),
+        phone: Util.firstNonEmpty(rev && rev.phone, r.phone),
+        email: Util.firstNonEmpty(rev && rev.email, r.email),
+        city: Util.firstNonEmpty(rev && rev.city, r.city, cfg && cfg.city, cfg && cfg.district),
+        state: Util.firstNonEmpty(rev && rev.state, r.state, cfg && cfg.state),
         search_location: cfg ? cfg.locationLabel : '',
         review_status: rev ? Util.str(rev.review_status) : '',
         config_id: Util.str(r.config_id),
@@ -768,6 +875,7 @@ const DashboardAPI = {
 
       SheetsManager.updateRow(sheet, current._row, fields); // the row number is already known (inside the lock): no second search
       FollowUpLog.sync_(current, Object.assign({}, current, fields), email); // follow-up history (never throws)
+      if (fields.lead_status !== Util.str(current.lead_status)) TeamActivity.bump_(); // the converted graph follows the new status at once
       // A follow-up date that is already due (today or earlier) is emailed now, not at the next hourly run.
       if (followUp.follow_up_date) FollowUps.sendNow_(Object.assign({}, current, fields));
 
@@ -809,31 +917,15 @@ const DashboardAPI = {
       const found = {};
       hit.forEach(function (r) { found[Util.str(r.business_id)] = true; });
 
-      // Delete bottom-up, in blocks of neighbouring rows, so earlier row numbers stay valid.
-      const rowNumbers = hit.map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
-      const sheet = SheetsManager.getSheet(name);
-      let i = 0;
-      while (i < rowNumbers.length) {
-        let j = i;
-        while (j + 1 < rowNumbers.length && rowNumbers[j + 1] === rowNumbers[j] - 1) j++;
-        sheet.deleteRows(rowNumbers[j], j - i + 1);
-        i = j + 1;
-      }
-      // Forget the businesses too (same bottom-up deletion), so they are not skipped as duplicates later.
+      SheetsManager.deleteRows(name, hit.map(function (r) { return r._row; }));
+      // Forget the businesses too, so they are not skipped as duplicates later.
       if (SheetsManager.getSpreadsheet().getSheetByName(CONFIG.SHEETS.INDEX)) {
         const gone = {};
         hit.forEach(function (r) { gone[Util.str(r.business_id)] = true; });
         const indexRows = SheetsManager.readObjects(CONFIG.SHEETS.INDEX)
           .filter(function (r) { return gone[Util.str(r.business_id)]; })
-          .map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
-        const indexSheet = SheetsManager.getSheet(CONFIG.SHEETS.INDEX);
-        let k = 0;
-        while (k < indexRows.length) {
-          let m = k;
-          while (m + 1 < indexRows.length && indexRows[m + 1] === indexRows[m] - 1) m++;
-          indexSheet.deleteRows(indexRows[m], m - k + 1);
-          k = m + 1;
-        }
+          .map(function (r) { return r._row; });
+        SheetsManager.deleteRows(CONFIG.SHEETS.INDEX, indexRows);
       }
       FollowUpLog.cancelForLeads_(hit.map(function (r) { return r.business_id; }), email);
       console.log('Leads deleted by ' + email + ': ' + hit.length);
@@ -1041,7 +1133,8 @@ const DashboardAPI = {
       target_state: Util.str(p.target_state),
       country: Util.str(p.country) || CONFIG.DEFAULT_COUNTRY,
       search_keywords: Util.str(p.search_keywords),
-      max_results: Math.min(Math.max(Util.int(p.max_results, CONFIG.DEFAULT_MAX_RESULTS), 1), CONFIG.MAX_RESULTS_LIMIT),
+      max_results: Util.int(p.max_results, CONFIG.DEFAULT_MAX_RESULTS) >= CONFIG.ALL_RESULTS ? CONFIG.ALL_RESULTS
+        : Math.min(Math.max(Util.int(p.max_results, CONFIG.DEFAULT_MAX_RESULTS), 1), CONFIG.MAX_RESULTS_LIMIT),
       enabled: Util.bool(p.enabled) ? 'TRUE' : 'FALSE',
     };
     const errors = ConfigurationManager.validate(ConfigurationManager.normalize_(values));
@@ -1118,17 +1211,12 @@ const DashboardAPI = {
    * the row of a paused job is kept so the job can finish and update it.
    */
   clearExecutions_(email) {
-    const runLock = LockService.getScriptLock();
-    if (!runLock.tryLock(10000)) {
-      throw apiError_('BUSY', 'A run is working right now. Try again when it has finished.');
-    }
-    try {
-      return DashboardAPI.withLock_(function () {
+    return DashboardAPI.withLock_(function () {
+        if (Runner.running_()) throw apiError_('BUSY', 'A run is working right now. Try again when it has finished.');
         const name = CONFIG.SHEETS.LOGS;
-        const job = Runner.loadJob_();
-        const keepId = job ? job.executionId : '';
+        const keepIds = Runner.jobs_().map(function (j) { return j.executionId; });
         const rows = SheetsManager.readObjects(name);
-        const remove = rows.filter(function (r) { return !keepId || Util.str(r.execution_id) !== keepId; })
+        const remove = rows.filter(function (r) { return keepIds.indexOf(Util.str(r.execution_id)) === -1; })
           .map(function (r) { return r._row; })
           .sort(function (a, b) { return b - a; });
         // Delete bottom-up in blocks of neighbouring rows.
@@ -1142,16 +1230,13 @@ const DashboardAPI = {
         }
         console.log('Execution history cleared by ' + email + ': ' + remove.length + ' rows');
         return { deleted: remove.length, kept: rows.length - remove.length };
-      });
-    } finally {
-      runLock.releaseLock();
-    }
+    });
   },
 
   getSettings_(ctx) {
     if (ctx && !ctx.isAdmin) {
       // System settings are administrators' only. A user gets just the state of the run queue.
-      return { schedule: '', schedules: [], daily_credit_budget: 0, batch_size: 0, search_radius_meters: 0, auto_social_discovery: false, automation: DashboardAPI.automationSummary_(ctx) };
+      return { schedule: '', schedules: [], daily_credit_budget: 0, batch_size: 0, search_radius_meters: 0, automation: DashboardAPI.automationSummary_(ctx) };
     }
     // Repairs a missing, duplicated or out-of-date schedule trigger.
     try { Scheduler.ensureInstalled(); } catch (err) { console.error('Schedule trigger check failed: ' + err.message); }
@@ -1161,8 +1246,7 @@ const DashboardAPI = {
       daily_credit_budget: Settings.getNumber(CONFIG.PROPS.DAILY_CREDIT_BUDGET, 2500),
       batch_size: Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20),
       search_radius_meters: Settings.getNumber(CONFIG.PROPS.SEARCH_RADIUS_METERS, 10000),
-      auto_social_discovery: Settings.getBoolean(CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY),
-      automation: DashboardAPI.automationSummary_(),
+      automation: DashboardAPI.automationSummary_(ctx),
     };
   },
 
@@ -1184,9 +1268,6 @@ const DashboardAPI = {
       if (!(value >= n[2] && value <= n[3])) throw apiError_('INVALID_INPUT', n[0] + ' must be between ' + n[2] + ' and ' + n[3] + '.');
       changes[n[1]] = String(value);
     });
-    if (p.auto_social_discovery !== undefined) {
-      changes[CONFIG.PROPS.AUTO_SOCIAL_DISCOVERY] = Util.bool(p.auto_social_discovery) ? 'true' : 'false';
-    }
     const oldSchedule = Settings.get(CONFIG.PROPS.SCHEDULE);
     Object.keys(changes).forEach(function (k) { Settings.set(k, changes[k]); });
     if (changes[CONFIG.PROPS.SCHEDULE]) {
@@ -1201,33 +1282,80 @@ const DashboardAPI = {
   queueRun_(p, ctx) {
     // Optional config_id: run exactly that search (the one set up in the Overview filter).
     const targetId = Util.str((p || {}).config_id);
+    // With companies on, "run whatever is due" would run every company's searches in the background, so name one.
+    if (!targetId && Tenant.current_ !== null) throw apiError_('INVALID_INPUT', 'Choose which search to run.');
     // A user can only start one of their own searches; "run whatever is due" is for administrators.
     if (!targetId && ctx && !ctx.isAdmin) throw apiError_('INVALID_INPUT', 'Choose which of your searches to run.');
-    if (targetId) {
-      DashboardAPI.ownedConfig_(targetId, ctx);
-      PropertiesService.getScriptProperties().setProperty(TARGET_PROPERTY, targetId);
+    const config = targetId ? DashboardAPI.ownedConfig_(targetId, ctx) : null;
+    // Each user has their own run slot (Runner.slotOf_): one search running and one waiting.
+    const slot = Runner.slotOf_(config);
+    const before = WriteLock.run(function () {
+      const state = Runner.slot_(slot);
+      // A waiting search counts only while something will still come for it; a leftover one is replaced.
+      state.coming = state.leased || Boolean(state.job) ||
+        ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
+      if (!state.coming) state.target = null;
+      if (targetId) {
+        if (Tenant.current_ !== null && state.target && state.target !== targetId) throw apiError_('BUSY', 'Another search is waiting to start. Try again in a minute.');
+        Runner.setTarget_(slot, targetId);
+      } else {
+        PropertiesService.getScriptProperties().setProperty(RUN_ANY_PROPERTY, '1');
+      }
+      return state;
+    }, 10000);
+    if (targetId ? before.target === targetId : before.coming && !before.leased && !before.job) return { queued: true, message: 'A run is already queued.' };
+    const behind = Boolean(before.job && (before.leased || before.job.configId !== targetId));
+    // A run working in this slot takes the waiting search over when it ends; otherwise a trigger is made for it.
+    if (!before.leased) {
+      Scheduler.wake_();
+      // Google starts that trigger only after about a minute. Meanwhile work for a few seconds right here, so the
+      // first leads show up at once; the queued run carries on from where this stops. Never fails the request.
+      try { Runner.run({ source: 'manual', quickSeconds: 5, slot: slot, force: !targetId }); } catch (err) { console.warn('Quick start skipped: ' + err.message); }
     }
-    const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
-    if (!queued) ScriptApp.newTrigger('runManualFromDashboard').timeBased().after(1000).create();
-    // Google starts that trigger only after about a minute. Meanwhile work for a few seconds right here, so the
-    // first leads show up at once; the queued run carries on from where this stops. Never fails the request.
-    if (!queued) {
-      try { Runner.run({ source: 'manual', quickSeconds: 5 }); } catch (err) { console.warn('Quick start skipped: ' + err.message); }
-    }
-    return { queued: true, message: queued ? 'A run is already queued.' : 'Run started: first results appear in a few seconds, the rest follows in the background.' };
+    return { queued: true, message: behind || before.leased ? 'A search is already running. Yours starts when it finishes.' : 'Run started: first results appear in a few seconds, the rest follows in the background.' };
+  },
+
+  /**
+   * The run this caller sees: their own, and for an administrator otherwise any run of their company.
+   * { slot, job, target }: job / target are null when there is none, or it is not the caller's to see.
+   */
+  runView_(ctx) {
+    const slots = Runner.slots_();
+    const own = Companies.enabled() && ctx ? ctx.email : SHARED_SLOT;
+    const visible = function (configId) {
+      const config = configId ? ConfigurationManager.getConfigById(configId) : null;
+      return Boolean(config && (!ctx || ctx.isAdmin || config.ownerEmail === ctx.email));
+    };
+    const view = function (key) {
+      const s = slots[key] || {};
+      return {
+        slot: key,
+        job: s.job && visible(s.job.configId) ? s.job : null,
+        target: visible(s.target) ? s.target : null,
+      };
+    };
+    const mine = view(own);
+    if (mine.job || mine.target) return mine;
+    const others = Object.keys(slots).map(view).filter(function (v) { return v.job || v.target; })
+      .sort(function (a, b) { return (a.job ? a.job.startedAt : Infinity) - (b.job ? b.job.startedAt : Infinity); });
+    return others[0] || mine;
   },
 
   automationSummary_(ctx) {
     const s = Scheduler.status();
-    const mine = Users.ownedConfigIds_(ctx); // null = administrator
-    const queued = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'runManualFromDashboard'; });
-    if (mine) {
+    const view = DashboardAPI.runView_(ctx);
+    const job = view.job ? {
+      execution_id: view.job.executionId,
+      config_id: view.job.configId,
+      processed_so_far: view.job.counters.total_processed,
+      note: view.job.note || '',
+    } : null;
+    const queued = Boolean(view.target);
+    if (Users.ownedConfigIds_(ctx)) {
       // A user does not see schedules, quotas or other people's runs.
       return {
         enabled: s.automationEnabled, schedule: '', installed_schedule: '', scheduled_triggers: 0, queued: queued, triggers: [], credits_used_today: 0,
-        job_in_progress: s.job && mine[Util.str(s.job.configId)] ? {
-          execution_id: s.job.executionId, config_id: s.job.configId, processed_so_far: s.job.counters.total_processed, note: s.job.note || '',
-        } : null,
+        job_in_progress: job,
       };
     }
     return {
@@ -1235,15 +1363,10 @@ const DashboardAPI = {
       schedule: s.schedule,
       installed_schedule: s.installedSchedule,
       scheduled_triggers: s.scheduledTriggers,
-      queued: queued,
+      queued: queued || Boolean(PropertiesService.getScriptProperties().getProperty(RUN_ANY_PROPERTY)),
       triggers: s.triggers,
       credits_used_today: s.creditsUsedToday,
-      job_in_progress: s.job ? {
-        execution_id: s.job.executionId,
-        config_id: s.job.configId,
-        processed_so_far: s.job.counters.total_processed,
-        note: s.job.note || '',
-      } : null,
+      job_in_progress: job,
     };
   },
 
@@ -1256,19 +1379,24 @@ const DashboardAPI = {
     return config;
   },
 
-  /** A user may stop only a search of their own. Administrators may stop any. */
+  /** A user may stop only a search of their own. Administrators may stop any of their company. Returns what to stop. */
   assertCanStop_(ctx) {
-    if (!ctx || ctx.isAdmin) return;
-    const job = Runner.loadJob_();
-    const jobConfig = job ? ConfigurationManager.getConfigById(job.configId) : null;
-    // A run that is working right now (started in the last 15 minutes, like the Overview's Running count). Older RUNNING rows are leftovers.
-    const liveSince = Date.now() - 15 * 60 * 1000;
-    const runningMine = SheetsManager.readObjects(CONFIG.SHEETS.LOGS).some(function (l) {
-      const started = Util.date(l.execution_start);
-      return Util.str(l.execution_status) === CONFIG.EXECUTION_STATUS.RUNNING && Util.str(l.owner_email).toLowerCase() === ctx.email &&
-        Boolean(started && started.getTime() >= liveSince);
-    });
-    if (!runningMine && !(jobConfig && jobConfig.ownerEmail === ctx.email)) throw apiError_('FORBIDDEN', 'You can only stop your own searches.');
+    const view = DashboardAPI.runView_(ctx);
+    if (view.job || view.target) return view;
+    if (ctx && !ctx.isAdmin) {
+      // A run that has only just started (last 15 minutes, like the Overview's Running count) has no saved job yet.
+      const liveSince = Date.now() - 15 * 60 * 1000;
+      const runningMine = SheetsManager.readObjects(CONFIG.SHEETS.LOGS).some(function (l) {
+        const started = Util.date(l.execution_start);
+        return Util.str(l.execution_status) === CONFIG.EXECUTION_STATUS.RUNNING && Util.str(l.owner_email).toLowerCase() === ctx.email &&
+          Boolean(started && started.getTime() >= liveSince);
+      });
+      if (!runningMine) throw apiError_('FORBIDDEN', 'You can only stop your own searches.');
+    } else if (ctx && Tenant.current_ !== null) {
+      const slots = Runner.slots_();
+      if (Object.keys(slots).some(function (k) { return slots[k].job || slots[k].target; })) throw apiError_('FORBIDDEN', 'You can only stop your own searches.');
+    }
+    return view;
   },
 
   /** A user may read the social profiles only of a lead or review item they own. */
@@ -1297,15 +1425,18 @@ const DashboardAPI = {
     return out;
   },
 
-  /** Dashboard edits use the document lock (the automation uses the script lock). */
+  /** Dashboard edits and the runs' writes share one lock (WriteLock). */
   withLock_(fn) {
-    const lock = LockService.getDocumentLock() || LockService.getScriptLock();
-    if (!lock.tryLock(10000)) throw apiError_('BUSY', 'The sheet is busy. Please try again in a moment.');
-    try {
-      return fn();
-    } finally {
-      lock.releaseLock();
-    }
+    return WriteLock.run(function () {
+      const outer = Companies.live_;
+      if (!outer) { Companies.live_ = true; Companies.memo_ = null; }   // a change works on the sheet as it is now
+      if (Settings.memo_) Settings.memo_ = {};
+      try {
+        return fn();
+      } finally {
+        Companies.live_ = outer;
+      }
+    }, 10000);
   },
 
   fail_(code, message) {
