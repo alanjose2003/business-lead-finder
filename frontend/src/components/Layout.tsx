@@ -285,26 +285,6 @@ export default function Layout({ children }: { children?: ReactNode }) {
     document.addEventListener("scroll", on, { capture: true, passive: true });
     return () => { document.removeEventListener("scroll", on, true); window.clearTimeout(t); root.classList.remove("is-scrolling"); };
   }, []);
-  // Every card sheen (and the daily card foil) runs on the same clock, so they glide together instead of each starting when it appeared.
-  useEffect(() => {
-    let t = 0;
-    const sync = () => {
-      for (const a of document.getAnimations()) {
-        const n = (a as CSSAnimation).animationName;
-        if ((n === "card-sheen" || n === "anim-foil") && a.startTime !== 0) a.startTime = 0;
-      }
-    };
-    // Only react when a dark card is added (not to every text change, which would run constantly while numbers count up).
-    const hasCard = (n: Node) => n instanceof Element && (n.matches(".card-dark, .anim-foil") || n.querySelector(".card-dark, .anim-foil") !== null);
-    const mo = new MutationObserver((list) => {
-      if (!list.some((m) => Array.from(m.addedNodes).some(hasCard))) return;
-      clearTimeout(t); t = window.setTimeout(sync, 80);
-    });
-    mo.observe(document.body, { childList: true, subtree: true });
-    sync();
-    return () => { mo.disconnect(); clearTimeout(t); };
-  }, []);
-
   return (
     <div className="flex min-h-full flex-col">
       {framed ? <ParentHeader /> : (

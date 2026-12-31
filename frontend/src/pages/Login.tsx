@@ -43,11 +43,6 @@ export default function Login() {
             <div aria-hidden className="login-glow pointer-events-none absolute -inset-10 rounded-[40px] bg-[radial-gradient(closest-side,rgb(236_220_184/0.30),rgb(15_85_96/0.12)_55%,transparent)]" />
 
             <section className="login-glass card-dark relative overflow-hidden rounded-2xl border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 px-6 py-4 text-left text-white shadow-[0_30px_70px_-24px_rgba(4,25,29,0.75)] sm:px-8 [@media(min-height:760px)]:py-7" aria-labelledby="login-heading">
-              {/* light reflections */}
-              <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-                <div className="login-sheen absolute -inset-y-10 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/[0.05] to-transparent" />
-              </div>
-
               <div className="relative">
                 {restoring ? (
                   <>

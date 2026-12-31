@@ -84,11 +84,12 @@ const ParentDashboard = {
     companies.forEach(function (c) { c.is_parent = c.company_id === parentId; });
     companies.sort(function (a, b) { return (b.is_parent ? 1 : 0) - (a.is_parent ? 1 : 0); });
     const own = companies.filter(function (c) { return c.is_parent; })[0] || { total_leads: 0, leads_month: 0 };
+    const list = ParentDashboard.people_();
     // Each person counts once: an administrator anywhere is an admin, everyone else a user.
-    const people = {};
-    Companies.memberships_().forEach(function (m) { if (m.status === 'ACTIVE') people[m.email] = people[m.email] || m.role === COMPANY_ROLE.ADMIN; });
-    const emails = Object.keys(people);
-    const admins = emails.filter(function (e) { return people[e]; }).length;
+    const active = {};
+    list.forEach(function (m) { if (m.status === ACCOUNT_STATUS.ACTIVE) active[m.email] = active[m.email] || m.role === ROLE.ADMIN; });
+    const emails = Object.keys(active);
+    const admins = emails.filter(function (e) { return active[e]; }).length;
     return {
       period: Util.str(p.start_date) && own.company_id ? ParentDashboard.period_(own.company_id, p, ctx) : undefined,
       summary: {
@@ -100,7 +101,23 @@ const ParentDashboard = {
         open_follow_ups: sum('open_follow_ups'), missed_follow_ups: sum('missed_follow_ups'),
       },
       companies: companies,
+      people: list,
     };
+  },
+
+  /** One row per person per company. Only the fields named here leave the Users sheet. */
+  people_() {
+    const accounts = {};
+    Users.table_().forEach(function (u) { accounts[u.email] = u; });
+    return Companies.memberships_().filter(function (m) { return accounts[m.email]; }).map(function (m) {
+      const u = accounts[m.email];
+      return {
+        company_id: m.companyId, email: u.email, full_name: u.name,
+        role: m.role === COMPANY_ROLE.ADMIN ? ROLE.ADMIN : ROLE.USER,
+        status: m.status === 'ACTIVE' && u.status === ACCOUNT_STATUS.ACTIVE ? ACCOUNT_STATUS.ACTIVE : ACCOUNT_STATUS.INACTIVE,
+        last_login: u.lastLogin,
+      };
+    });
   },
 
   period_(companyId, p, ctx) {

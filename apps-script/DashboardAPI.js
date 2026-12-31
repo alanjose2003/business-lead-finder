@@ -18,7 +18,7 @@
  * NOT_CONFIGURED, NOT_FOUND, INVALID_INPUT, BUSY, SERVER_ERROR
  */
 
-const API_VERSION = '1.1';
+const API_VERSION = '1.2';
 
 /** Health check only: no data, no login needed. */
 function doGet() {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMatch, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Info, LayoutDashboard, Loader2, Plus, ShieldCheck, UserRound } from "lucide-react";
 import clsx from "clsx";
@@ -10,17 +11,20 @@ import CompanyLogo from "./CompanyLogo";
 import { useAuth } from "../lib/auth";
 import { useParentOverview } from "../lib/parent";
 
-/** Every company that has been added; each opens its workspace. Beside the content on wide screens, above it on narrow ones. */
+/** The active companies; each opens its workspace. The two headings open the lists of all companies and of all people. Beside the content on wide screens, above it on narrow ones. */
 export default function CompanyList() {
   const q = useParentOverview();
-  const list = q.data?.companies;
+  const all = q.data?.companies;
+  const list = all?.filter(c => c.status === "ACTIVE");
+  const navigate = useNavigate();
+  const view = useMatch("/parent/:view")?.params.view;
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [infoId, setInfoId] = useState("");
   const { openCompany, openUser, actingAs, companyId } = useAuth();
   const [openingId, setOpeningId] = useState("");
   const [choosingId, setChoosingId] = useState("");   // the company whose panel is being picked
-  const choosing = list?.find(c => c.company_id === choosingId);
+  const choosing = all?.find(c => c.company_id === choosingId);
   const open = async (id: string, userId: string) => {
     setChoosingId("");
     setOpeningId(id);
@@ -29,15 +33,31 @@ export default function CompanyList() {
     setOpeningId("");
   };
   // the company being looked at; the parent dashboard shows the parent company, so that is the default
-  const selectedId = openingId || companyId || list?.find(c => c.is_parent)?.company_id;
-  const info = list?.find(c => c.company_id === infoId); // always the latest data, so saved changes show
+  const selectedId = openingId || companyId || (view ? "" : all?.find(c => c.is_parent)?.company_id);
+  const info = all?.find(c => c.company_id === infoId); // always the latest data, so saved changes show
+  // from inside a company, its pages have to be left first; the heading of the open list closes it again
+  const show = async (name: "companies" | "users") => {
+    if (companyId) await openCompany("");
+    navigate(view === name ? "/parent" : `/parent/${name}`);
+  };
+  const heading = (name: "companies" | "users", label: string, count: number | undefined) => (
+    <button type="button" aria-pressed={view === name} onClick={() => void show(name)} title={`Show all ${label.toLowerCase()}`}
+      className={clsx("flex flex-1 items-center justify-center gap-1.5 rounded-control px-2 py-1.5 text-[13px] font-semibold", focusRing, view === name ? "bg-gold-400/15 text-gold-200 ring-1 ring-inset ring-gold-400/50" : "text-white/80 hover:bg-gold-400/10 hover:text-white")}>
+      {label}{count !== undefined && <span className="tabular rounded-full bg-white/10 px-1.5 text-[11px]">{count}</span>}
+    </button>
+  );
   const reload = () => qc.invalidateQueries({ queryKey: ["parent"] });
   return (
     <aside className="flex flex-col lg:sticky lg:top-[4.5rem] lg:h-[calc(100dvh-7.6rem)] lg:w-72 lg:shrink-0">
-      <Card title={list ? `Companies (${list.length})` : "Companies"} compact className="flex flex-1 flex-col [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col [&>div]:gap-2">
+      <Card compact className="flex flex-1 flex-col [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col [&>div]:gap-2">
+        <div className="flex items-stretch gap-1 border-b border-white/15 pb-2">
+          {heading("companies", "Companies", list?.length)}
+          <span aria-hidden className="w-px shrink-0 bg-white/20" />
+          {heading("users", "Users", q.data?.summary.users)}
+        </div>
         {q.error ? <button type="button" onClick={() => void q.refetch()} className={clsx("text-sm underline", focusRing)}>Could not load. Try again</button>
           : !list ? <Skeleton className="h-24" />
-          : !list.length ? <p className="text-sm text-ink-500">No companies yet.</p> : (
+          : !list.length ? <p className="text-sm text-ink-500">No active companies.</p> : (
           <nav aria-label="Companies" className="max-h-40 min-h-0 overflow-y-auto lg:max-h-none">
             <ul className="space-y-1">
               {list.map(c => (
@@ -48,12 +68,11 @@ export default function CompanyList() {
                     className={clsx("flex min-w-0 flex-1 items-center gap-2.5 rounded-card px-2 py-2 text-left text-sm disabled:cursor-wait", focusRing)}>
                     <span className="relative shrink-0">
                       <CompanyLogo logo={c.logo_url} name={c.display_name} className="h-11 w-14 rounded-xl text-sm" />
-                      <span aria-hidden className={clsx("absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-forest-900", c.status === "ACTIVE" ? "bg-emerald-500" : "bg-ink-400")} />
+                      <span aria-hidden className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-forest-900" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate font-medium">{c.display_name}</span>
-                        {c.status !== "ACTIVE" && <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-px text-[10px] font-semibold text-white/70">Inactive</span>}
                         {c.is_parent && <span className="shrink-0 rounded-full bg-gold-400/15 px-1.5 py-px text-[10px] font-semibold text-gold-200">Parent</span>}
                       </span>
                       <span className="block truncate text-[10.5px] text-ink-500">{c.total_users} {c.total_users === 1 ? "user" : "users"} · {c.converted_leads === undefined ? `${c.total_leads} leads` : `${c.converted_leads} converted`}</span>

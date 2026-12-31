@@ -124,22 +124,14 @@ body {
   --color-ink-500: rgba(255, 255, 255, 0.68); --color-ink-400: rgba(255, 255, 255, 0.58); --color-ink-300: rgba(255, 255, 255, 0.22);
   --color-ink-200: rgba(255, 255, 255, 0.16); --color-ink-100: rgba(255, 255, 255, 0.1); --color-ink-50: rgba(255, 255, 255, 0.05);
 }
-/* The premium touch: a gold hairline across the top, a soft glow in the corner, a sheen that glides over on hover, and a gentle entrance. */
-.card-dark { animation: anim-card 520ms var(--ease-soft) both; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 24px -14px rgba(4, 25, 29, 0.55); }
+/* One quiet finish for every card: an even edge, a thin gold line across the top, a soft shadow and a gentle entrance. */
+.card-dark { animation: anim-card 520ms var(--ease-soft) both; border-color: rgba(216, 189, 130, 0.2); }
 .card-dark::before {
   content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, var(--color-gold-400) 35%, var(--color-gold-200) 55%, transparent);
-  opacity: 0.75;
+  background: linear-gradient(90deg, transparent, rgba(216, 189, 130, 0.65), transparent);
 }
-.card-dark::after {
-  content: ""; position: absolute; top: -3rem; right: -3rem; width: 9rem; height: 9rem; border-radius: 9999px; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(216, 189, 130, 0.2), transparent);
-  transition: opacity 300ms ease, transform 500ms ease; opacity: 0.8;
-}
-.card-dark:hover::after { opacity: 1; transform: scale(1.25); }
 .card-dark > header { background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), transparent); }
 .card-dark > header h2 { letter-spacing: 0.04em; color: var(--color-gold-200); }
-.card-dark .tabular { text-shadow: 0 0 18px rgba(216, 189, 130, 0.18); }
 /* Status colours, buttons and notices inside the dark cards: light text on translucent tints instead of dark text on pale boxes. */
 .card-dark .text-success-700, .card-dark .text-success-600 { color: var(--color-success-300); }
 .card-dark .text-warning-700, .card-dark .text-warning-600 { color: var(--color-warning-300); }
@@ -185,7 +177,6 @@ body {
 @keyframes anim-raygl { 0%, 100% { filter: drop-shadow(0 0 0 rgba(20,106,119,0)); } 50% { filter: drop-shadow(0 0 5px rgba(20,106,119,0.9)); } }
 @keyframes anim-travel { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -300; } }
 @keyframes anim-ring { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(3.4); opacity: 0; } }
-@keyframes anim-foil { from { transform: translateX(0); } to { transform: translateX(520%); } }
 @keyframes anim-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes anim-card { from { opacity: 0; transform: translateY(14px) scale(0.94); } to { opacity: 1; transform: none; } }
 .anim-flow { animation: anim-flow 6s linear infinite; }
@@ -200,7 +191,6 @@ body {
 .anim-ray-glow { stroke-dasharray: 1; animation: anim-draw 1100ms var(--ease-soft) 250ms both, anim-raygl 2400ms ease-in-out 1.6s infinite; }
 .anim-travel { stroke-dasharray: 60 240; animation: anim-travel 2.2s linear infinite; }
 .anim-ring { transform-box: fill-box; transform-origin: center; animation: anim-ring 2.4s ease-out 1.2s infinite; }
-.anim-foil { animation: anim-foil 7s ease-in-out 1.5s infinite; }
 .anim-draw { stroke-dasharray: 1; animation: anim-draw 1100ms var(--ease-soft) 250ms both; }
 .anim-card { animation: anim-card 520ms var(--ease-soft) both; }
 .anim-fade { animation: anim-fade 160ms var(--ease-soft) both; }
@@ -234,7 +224,6 @@ body {
   100% { opacity: 0; transform: translate3d(var(--p-x, 12px), -70vh, 0); }
 }
 @keyframes login-curve { from { stroke-dashoffset: 1600; } to { stroke-dashoffset: 0; } }
-@keyframes login-sheen { 0% { transform: translateX(-120%); } 55%, 100% { transform: translateX(220%); } }
 
 .login-fade { animation: login-fade 900ms ease-out both; }
 .login-rise { animation: login-rise 650ms var(--ease-soft) both; }
@@ -245,7 +234,6 @@ body {
 .login-glow { animation: login-glow 7s ease-in-out infinite; }
 .login-particle { animation: login-particle var(--p-d, 16s) linear var(--p-delay, 0s) infinite; }
 .login-curve { stroke-dasharray: 220 1380; animation: login-curve 14s linear infinite; }
-.login-sheen { animation: login-sheen 7s ease-in-out 1.4s infinite; }
 /* Translucent dark-green glass; lighter blur on phones to keep it cheap. */
 .login-glass-surface {
   background: linear-gradient(160deg, rgb(15 85 96 / 0.42), rgb(7 42 48 / 0.72));
@@ -265,7 +253,7 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
-  .login-particle, .login-sheen, .login-curve { display: none; }
+  .login-particle, .login-curve { display: none; }
 }
 
 /* Overview: "Show me the Run button" briefly rings the existing Run now button in gold. */
@@ -291,26 +279,24 @@ body {
 html { background: #dfe9e2; }
 body { background: linear-gradient(165deg, #e2ece5 0%, #e9eee4 55%, #dfe8e6 100%); background-attachment: fixed; }
 
-/* Glossy cards, like the daily lead generation card: a glassy highlight across the top, a gold underline under the heading, a sheen on hover. */
-.card-dark { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0) 60%), linear-gradient(to bottom right, var(--color-forest-950), var(--color-forest-900), var(--color-forest-800)); }
-.card-dark > header { position: relative; border-bottom-color: transparent; }
-.card-dark > header::after {
-  content: ""; position: absolute; left: 1rem; bottom: 0; width: 2.5rem; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, var(--color-gold-400), var(--color-gold-200)); box-shadow: 0 0 10px rgba(216, 189, 130, 0.5);
-  transition: width 350ms var(--ease-soft);
-}
-.card-dark:hover > header::after { width: 4.5rem; }
+/* The fill: the forest colours with a faint light at the top, and a short gold rule under each heading. */
+.card-dark { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 7rem), linear-gradient(to bottom right, var(--color-forest-950), var(--color-forest-900), var(--color-forest-800)); }
+.card-dark > header { position: relative; border-bottom-color: rgba(255, 255, 255, 0.08); }
+.card-dark > header::after { content: ""; position: absolute; left: 1rem; bottom: -1px; width: 2rem; height: 2px; background: var(--color-gold-400); }
 .card-dark > header h2 { color: var(--color-gold-200); font-size: 14px; }
 .card-dark > div:first-of-type { position: relative; }
 
-/* Foil sheen: a band of light that glides across each dark card (compositor-only: transform, no repaint). */
-@keyframes card-sheen { from { transform: translateX(0) skewX(-16deg); } to { transform: translateX(420%) skewX(-16deg); } }
-.card-dark.overflow-hidden::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; right: auto; height: auto; border-radius: 0; opacity: 1;
-  background: linear-gradient(90deg, transparent, rgba(236, 220, 184, 0.13), transparent); pointer-events: none; will-change: transform;
-  animation: card-sheen 7s ease-in-out 1.5s infinite;
-}
-@media (prefers-reduced-motion: reduce) { .card-dark.overflow-hidden::after { animation: none; display: none; } }
+/* Motion people already know: rows fade up one after another when a screen opens, and a card's edge lights up under the pointer.
+   :where() keeps the row rule weak, so anything with its own animation keeps it. */
+:where(.card-dark) :where(li, tbody tr) { animation: anim-page 280ms var(--ease-soft) backwards; }
+:where(.card-dark) :where(li, tbody tr):nth-child(2) { animation-delay: 40ms; }
+:where(.card-dark) :where(li, tbody tr):nth-child(3) { animation-delay: 80ms; }
+:where(.card-dark) :where(li, tbody tr):nth-child(4) { animation-delay: 120ms; }
+:where(.card-dark) :where(li, tbody tr):nth-child(5) { animation-delay: 160ms; }
+:where(.card-dark) :where(li, tbody tr):nth-child(n + 6) { animation-delay: 200ms; }
+.card-dark { transition: border-color 200ms ease, box-shadow 200ms ease; }
+.card-dark:hover { border-color: rgba(216, 189, 130, 0.42); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 2px 4px rgba(4, 25, 29, 0.18), 0 18px 38px -18px rgba(4, 25, 29, 0.7); }
+@media (prefers-reduced-motion: reduce) { :where(.card-dark) :where(li, tbody tr) { animation-delay: 0ms !important; } }
 
 /* Window colour matched to the theme: petrol green wash with a warm gold glow. */
 html { background: #cfdfd9; }
@@ -340,8 +326,8 @@ body {
   border-color: rgba(10, 58, 66, 0.10);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(8, 40, 46, 0.06), 0 10px 28px -16px rgba(8, 40, 46, 0.28);
 }
-/* Dark cards: deeper, layered shadow so they sit above the page. */
-.card-dark { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.10) inset, 0 2px 4px rgba(4, 25, 29, 0.18), 0 16px 36px -18px rgba(4, 25, 29, 0.6); }
+/* Dark cards: a layered shadow so they sit above the page. */
+.card-dark { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 2px 4px rgba(4, 25, 29, 0.18), 0 16px 36px -18px rgba(4, 25, 29, 0.6); }
 
 /* Slim, quiet scrollbars. */
 * { scrollbar-width: thin; scrollbar-color: rgba(10, 58, 66, 0.35) transparent; }
@@ -375,9 +361,8 @@ button.bg-brand-600:not(.card-dark *), a.bg-brand-600:not(.card-dark *) {
 }
 button.bg-brand-600:not(.card-dark *):hover, a.bg-brand-600:not(.card-dark *):hover { background-image: linear-gradient(180deg, var(--color-forest-700), var(--color-forest-900)); }
 
-/* No flowing sheen (or entrance) on cards that sit inside pop-up windows. */
-[role="dialog"] .card-dark::after { display: none; }
-[role="dialog"] .card-dark { animation: none; background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0) 60%), linear-gradient(to bottom right, var(--color-forest-950), var(--color-forest-900), var(--color-forest-800)); background-size: 100% 100%; }
+/* No entrance for cards, or their rows, inside pop-up windows. */
+[role="dialog"] .card-dark, [role="dialog"] .card-dark :is(li, tbody tr) { animation: none; }
 
 /* Pop-up windows wear the same petrol-green backdrop as the pages (no gloss). */
 [role="dialog"].bg-white {

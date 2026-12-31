@@ -467,7 +467,6 @@ export default function DailyLeadsCard({ filters }: { /** company users: the Ove
       <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Daily lead generation. Open the graph and the leads found by each user."
         className={clsx("anim-card group flex shrink-0 relative mx-auto w-full flex-col sm:mx-0 justify-between overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 p-5 text-white text-left shadow-card transition-all hover:-translate-y-1 hover:border-gold-400 hover:shadow-pop", "aspect-[5/4] max-w-[12.5rem]", focusRing)}>
         <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full bg-gold-400/15 blur-2xl" />
-        <span aria-hidden className="anim-foil pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
         <div className="relative">
           <div className="text-[11.5px] font-semibold text-gold-200/90">Daily Lead Generation</div>
           <div className="mt-1.5 h-px w-10 bg-gradient-to-r from-gold-400 to-transparent" />

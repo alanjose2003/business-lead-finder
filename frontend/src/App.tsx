@@ -23,6 +23,8 @@ const SelectWorkspace = lazy(() => import("./pages/SelectWorkspace"));
 const loadParent = () => Promise.all([import("./components/ParentLayout"), import("./pages/parent/Overview")]);
 const ParentLayout = lazy(() => loadParent().then(([page]) => page));
 const ParentOverview = lazy(() => loadParent().then(([, page]) => page));
+const ParentUsers = lazy(() => import("./pages/parent/People"));
+const ParentCompanies = lazy(() => import("./pages/parent/Companies"));
 import { homePath, type Permission } from "./lib/roles";
 
 const queryClient = new QueryClient({
@@ -94,6 +96,8 @@ export default function App() {
             <Route path="select" element={<Protected><SelectWorkspace /></Protected>} />
             <Route path="parent" element={<Protected><ParentOnly /></Protected>}>
               <Route index element={<ParentOverview />} />
+              <Route path="users" element={<ParentUsers />} />
+              <Route path="companies" element={<ParentCompanies />} />
             </Route>
             <Route element={<Protected><CompanyArea /></Protected>}>
               <Route index element={<Require any="VIEW_OVERVIEW"><Overview /></Require>} />

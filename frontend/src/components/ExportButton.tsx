@@ -10,7 +10,7 @@ const PAGE_SIZE = 100;   // the most one list request returns
 const MAX_ROWS = 5000;   // the same limit as the Qualified Leads export
 
 /** One CSV cell, written the way the Qualified Leads export writes it (Apps Script csvCell_). */
-function cell(column: string, value: unknown): string {
+export function cell(column: string, value: unknown): string {
   let s = value === null || value === undefined ? "" : String(value);
   // Excel drops the leading 0 of a landline like "04842345678": write it as ="04842345678"
   if (column === "phone" && /^0\d+$/.test(s)) return `"=""${s}"""`;

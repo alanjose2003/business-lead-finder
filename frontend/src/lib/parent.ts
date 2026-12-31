@@ -11,7 +11,11 @@ export type CompanyRow = {
   leads_today: number; leads_month: number; open_follow_ups: number; missed_follow_ups: number; last_activity: string; created_at?: string; phone?: string; address?: string; is_parent?: boolean;
 };
 export type ActivityItem = { activity_id: string; company_id: string; company_name?: string; user_email: string; user_name: string; activity_type: string; description: string; timestamp: string };
+/** One person in one company. */
+export type PersonRow = { company_id: string; email: string; full_name: string; role: "ADMIN" | "USER"; status: "ACTIVE" | "INACTIVE"; last_login: string };
 export type ParentOverviewData = {
+  /** Absent from an older Apps Script. */
+  people?: PersonRow[];
   summary: { parent_company_id: string; companies: number; active_companies: number; users: number; admins: number; members: number; total_leads: number; leads_today: number; leads_month: number; open_follow_ups: number; missed_follow_ups: number };
   companies: CompanyRow[];
 };

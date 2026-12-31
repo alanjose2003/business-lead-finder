@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Outlet, useOutletContext } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
@@ -39,7 +39,7 @@ export default function ParentLayout() {
       <ParentHeader />
       <main className="flex-1 px-4 py-4 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1840px] flex-col gap-4 lg:flex-row">
-          {ready ? <><CompanyList /><div className="anim-page min-w-0 flex-1"><Outlet context={panel} /></div></>
+          {ready ? <><CompanyList /><div className="anim-page min-w-0 flex-1"><Suspense fallback={<Skeleton className="h-64" />}><Outlet context={panel} /></Suspense></div></>
             : q.error ? <div className="flex-1"><ErrorState error={q.error} onRetry={retry} /></div>
             : <Loading />}
         </div>
@@ -59,7 +59,6 @@ function Loading() {
         <div className="space-y-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-14" />)}</div>
       </Card>
       <div className="flex min-w-0 flex-1 flex-col gap-3 lg:h-[calc(100dvh-7.6rem)]">
-        <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-[1fr_1fr_1.5fr_1fr]">{cards(4, "h-24")}</div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-card border border-gold-400/50 bg-forest-950/35 p-3">
           <div className="grid shrink-0 grid-cols-3 gap-3">{cards(3, "h-20")}</div>
           <Card compact className="min-h-40 flex-1 [&>div]:h-full"><Skeleton className="h-full min-h-32" /></Card>
