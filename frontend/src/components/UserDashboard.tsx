@@ -11,8 +11,7 @@ import { Card, Skeleton, darkCardClass, focusRing } from "./ui";
 /** The company user's lead pipeline: their leads counted by status; a row opens those leads. It stretches to fill the column. */
 
 export function LeadStatusCard({ counts, onPick }: { counts: Record<string, number> | undefined; onPick: (status: string) => void }) {
-  // Follow-ups have their own cards above, so they are not repeated here.
-  const names = counts ? Array.from(new Set([...DEFAULT_LEAD_STATUSES, ...Object.keys(counts)])).filter((k) => k !== "(blank)" && k !== "FOLLOW_UP") : [];
+  const names = counts ? Array.from(new Set([...DEFAULT_LEAD_STATUSES, ...Object.keys(counts)])).filter((k) => k !== "(blank)") : [];
   const total = names.reduce((a, n) => a + (counts?.[n] ?? 0), 0);
   return (
     <Card dark title="Lead Pipeline" className="flex flex-1 flex-col [&>div]:flex [&>div]:flex-1 [&>div]:flex-col" action={counts && <span className="tabular text-xs text-ink-500">{formatNumber(total)} leads</span>}>
