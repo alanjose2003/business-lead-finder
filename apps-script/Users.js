@@ -51,7 +51,7 @@ const ACTION_PERMISSIONS = Object.freeze({
   getOverview: 'VIEW_OVERVIEW',
   listLeads: 'VIEW_LEADS', getLead: 'VIEW_LEADS', exportLeadsCsv: 'VIEW_LEADS',
   listReview: 'VIEW_LEADS', listWebsites: 'VIEW_LEADS',
-  updateLead: 'EDIT_LEADS', deleteLeads: 'EDIT_LEADS', updateReview: 'EDIT_LEADS',
+  updateLead: 'EDIT_LEADS', deleteLeads: 'EDIT_LEADS', updateReview: 'EDIT_LEADS', deleteBusinesses: 'EDIT_LEADS',
   listFollowUps: 'VIEW_LEADS', setFollowUpNotification: 'EDIT_LEADS',
   getNotificationSettings: null, updateNotificationSettings: null,
   listMyLeadStatuses: null, addMyLeadStatus: 'MANAGE_STATUSES', deleteMyLeadStatus: 'MANAGE_STATUSES',

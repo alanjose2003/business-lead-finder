@@ -174,6 +174,7 @@ const DashboardAPI = {
   ACTIVITY: {
     updateLead: ['LEAD_UPDATED', 'Updated a lead', 'business_id'], deleteLeads: ['LEADS_DELETED', 'Deleted leads', 'business_ids'],
     updateReview: ['REVIEW_UPDATED', 'Reviewed a business', 'business_id'],
+    deleteBusinesses: ['BUSINESSES_DELETED', 'Deleted businesses', 'business_ids'],
     saveConfig: ['SEARCH_SAVED', 'Saved a search', 'config_id'], deleteConfig: ['SEARCH_DELETED', 'Deleted a search', 'config_id'],
     runNow: ['SEARCH_STARTED', 'Started a lead search', 'config_id'], stopRun: ['SEARCH_STOPPED', 'Stopped a lead search', ''],
     updateFollowUp: ['FOLLOW_UP_CHANGED', 'Changed a follow-up', 'follow_up_id'],
@@ -208,6 +209,10 @@ const DashboardAPI = {
         const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(text);
         const names = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (r) { return ids.indexOf(text(r.business_id)) !== -1; }).map(function (r) { return text(r.business_name); });
         return 'Deleted ' + names.length + (names.length === 1 ? ' lead: ' : ' leads: ') + names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
+      }
+      if (action === 'deleteBusinesses') {
+        const count = [].concat(p.business_ids || []).length;
+        return 'Deleted ' + count + (count === 1 ? ' business' : ' businesses') + ' from Review Required / With Websites';
       }
       if (action === 'updateReview') {
         const result = { CONFIRMED_NO_WEBSITE: 'confirmed it has no website and moved it to leads', HAS_WEBSITE: 'marked it as having a website', DISCARDED: 'discarded it', PENDING: 'put it back to pending' };
@@ -335,6 +340,7 @@ const DashboardAPI = {
     listReview: function (p, email, ctx) { return DashboardAPI.listRows_(CONFIG.SHEETS.REVIEW, p, ctx); },
     listWebsites: function (p, email, ctx) { return DashboardAPI.listWebsites_(p, ctx); },
     updateReview: function (p, email, ctx) { return DashboardAPI.updateReview_(p, email, ctx); },
+    deleteBusinesses: function (p, email, ctx) { return DashboardAPI.deleteBusinesses_(p, email, ctx); },
     listConfigs: function (p, email, ctx) { return DashboardAPI.listConfigs_(ctx); },
     searchPlaces: function (p) { return DashboardAPI.searchPlaces_(p); },
     saveConfig: function (p, email, ctx) { return DashboardAPI.saveConfig_(p, ctx); },
@@ -930,6 +936,45 @@ const DashboardAPI = {
       FollowUpLog.cancelForLeads_(hit.map(function (r) { return r.business_id; }), email);
       console.log('Leads deleted by ' + email + ': ' + hit.length);
       return { deleted: hit.length, not_found: ids.filter(function (id) { return !found[id]; }) };
+    });
+  },
+
+  /**
+   * params: business_ids. Removes businesses from Review Required and With Websites (their review row and their
+   * Processed Index row), so a later search can find them again. Qualified Leads are never touched.
+   */
+  deleteBusinesses_(p, email, ctx) {
+    const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(Util.str).filter(Boolean)
+      .filter(function (id, i, all) { return all.indexOf(id) === i; });
+    if (!ids.length) throw apiError_('INVALID_INPUT', 'Select at least one business to delete.');
+    if (ids.length > 200) throw apiError_('INVALID_INPUT', 'Delete up to 200 businesses at a time.');
+
+    return DashboardAPI.withLock_(function () {
+      const wanted = {};
+      ids.forEach(function (id) { wanted[id] = true; });
+      // The same business can be in two users' files: rows are matched per file.
+      const key = function (r) { return UserFiles.decode_(r._row).id + '|' + Util.str(r.business_id); };
+      const keys = function (rows) { const out = {}; rows.forEach(function (r) { out[key(r)] = true; }); return out; };
+      const chosen = function (name) {
+        return SheetsManager.readObjects(name).filter(function (r) { return wanted[Util.str(r.business_id)]; });
+      };
+
+      const reviews = chosen(CONFIG.SHEETS.REVIEW).filter(function (r) { return Users.owns(ctx, r); });
+      const reviewed = keys(reviews);
+      const isLead = keys(chosen(CONFIG.SHEETS.LEADS));
+      const myConfigs = Users.ownedConfigIds_(ctx);
+      const index = chosen(CONFIG.SHEETS.INDEX).filter(function (r) {
+        // A lead keeps its index row; otherwise only the caller's own searches and review items.
+        return !isLead[key(r)] && (!myConfigs || myConfigs[Util.str(r.config_id)] || reviewed[key(r)]);
+      });
+
+      const rowNumbers = function (rows) { return rows.map(function (r) { return r._row; }); };
+      SheetsManager.deleteRows(CONFIG.SHEETS.REVIEW, rowNumbers(reviews));
+      SheetsManager.deleteRows(CONFIG.SHEETS.INDEX, rowNumbers(index));
+      const gone = {};
+      reviews.concat(index).forEach(function (r) { gone[Util.str(r.business_id)] = true; });
+      console.log('Businesses deleted by ' + email + ': ' + Object.keys(gone).length);
+      return { deleted: Object.keys(gone).length, not_found: ids.filter(function (id) { return !gone[id]; }) };
     });
   },
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircle2, ExternalLink, Globe, Info, MapPin, Search, Trash2, X } from "lucide-react";
+import { Ban, CheckCircle2, ExternalLink, Globe, Info, MapPin, Search, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
 import type { ListParams, OverviewFilters, Paged, ReviewItem, UpdateReviewResult } from "../lib/types";
 import { formatDate, humanize, safeUrl, googleSearchUrl } from "../lib/format";
@@ -11,6 +11,7 @@ import {
   StatusBadge, TableSkeleton, showError,
 } from "../components/ui";
 import ExportButton from "../components/ExportButton";
+import { useDeleteBusinesses } from "../components/DeleteBusinesses";
 
 const PAGE_SIZE = 25;
 const DEFAULT_REVIEW_STATUSES = ["PENDING", "CONFIRMED_NO_WEBSITE", "HAS_WEBSITE", "DISCARDED"];
@@ -72,6 +73,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
     onError: showError,
   });
 
+  const del = useDeleteBusinesses(q.data?.items ?? [], () => setPage(1));
   const busyId = decide.isPending ? decide.variables?.item.business_id : null;
   const facets = q.data?.facets;
   const hasFilters = Boolean(search || category || city || reviewStatus !== "PENDING");
@@ -98,8 +100,13 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         </Button>
         {item.review_status !== "DISCARDED" && (
           <Button size="sm" variant="ghost" disabled={decide.isPending} loading={busy && decide.variables?.status === "DISCARDED"}
-            icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "DISCARDED" })}>
+            icon={<Ban className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "DISCARDED" })}>
             Discard
+          </Button>
+        )}
+        {del.canDelete && (
+          <Button size="sm" variant="ghost" disabled={decide.isPending} icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => del.ask(item)}>
+            Delete
           </Button>
         )}
       </div>
@@ -180,6 +187,8 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
           columns={["business_name", "category", "phone", "email", "address", "city", "state", "website_url", "review_status", "verification_notes", "source", "find_contact_url", "discovered_at"]} />
       </div>
 
+      {del.bar}
+      {del.dialog}
       <section className="card-dark relative overflow-hidden rounded-card border border-forest-700/60 bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 text-white shadow-card">
         {q.isPending ? <TableSkeleton /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : q.data.items.length === 0 ? (
           <EmptyState
@@ -193,7 +202,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-ink-200 bg-ink-50 text-[12px] font-semibold text-ink-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Business</th>
+                    <th className="px-4 py-3 font-medium"><span className="flex items-center gap-2">{del.pageBox}Business</span></th>
                     <th className="px-4 py-3 font-medium">Website</th>
                     <th className="w-1/3 px-4 py-3 font-medium">Why It Needs Review</th>
                     <th className="px-4 py-3 font-medium">Status</th>
@@ -203,7 +212,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
                   {q.data.items.map(item => (
                     <tr key={item.business_id} className="align-top">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-ink-900">{item.business_name}</div>
+                        <div className="flex items-center gap-2 font-medium text-ink-900">{del.box(item)}{item.business_name}</div>
                         <div className="text-xs text-ink-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
                         {item.phone && <div className="mt-0.5 text-xs text-ink-600">{item.phone}</div>}
                         {item.email && <div className="text-xs text-ink-600">{item.email}</div>}
@@ -228,7 +237,7 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
                 <li key={item.business_id} className="space-y-2 px-4 py-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-medium text-ink-900">{item.business_name}</div>
+                      <div className="flex items-center gap-2 font-medium text-ink-900">{del.box(item)}{item.business_name}</div>
                       <div className="text-xs text-ink-500">{[item.category, item.city].filter(Boolean).join(" · ")}</div>
                       {(item.phone || item.email) && (
                         <div className="text-xs text-ink-600">{[item.phone, item.email].filter(Boolean).join(" · ")}</div>

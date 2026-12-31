@@ -489,12 +489,13 @@ const Runner = {
       Runner.planSteps_(job, config);
       if (!Runner.nextStep_(job, config)) return Runner.finish_(job, config);
     }
-    const pageSize = Math.max(1, Math.min(Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20), 100));
     const timeLeft = function () { return Date.now() < deadline - Runner.safetyMs_; };
 
     while (true) {
       if (Runner.stopRequested_(job.slot)) return Runner.abort_(job, config);
       if (!timeLeft()) return Runner.pause_(job, config, 'TIME');
+      // Read for every round, so a change saved on the Scheduler page also reaches the search that is running.
+      const pageSize = Math.max(1, Math.min(Settings.getNumber(CONFIG.PROPS.BATCH_SIZE, 20), 100));
       // "Maximum results" is a hard limit on NEW businesses for the whole search (every business type, OpenStreetMap
       // and Overture Maps together): that many are sorted into leads, websites and reviews, and no more. Businesses
       // already saved do not use it up.

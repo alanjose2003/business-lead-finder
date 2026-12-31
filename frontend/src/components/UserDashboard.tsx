@@ -79,7 +79,7 @@ export function FollowUpCards({ data, onOpen }: { data: Overview["follow_ups"]; 
         const today = data ? items.filter((i) => i.follow_up_date === data.today).length : 0;
         const hint = !data ? "Not available yet" : kind === "missed" ? (items.length ? "Past their date" : "Nothing missed") : today ? `${formatNumber(today)} due today` : "None due today";
         const Icon = kind === "missed" ? CalendarX : CalendarClock;
-        return <KpiTile key={kind} title={kind === "missed" ? "Missed" : FOLLOW_TITLE[kind]} hint={hint} icon={<Icon className="h-4 w-4" />}
+        return <KpiTile key={kind} title={FOLLOW_TITLE[kind]} hint={hint} icon={<Icon className="h-4 w-4" />}
           value={data ? items.length : undefined} alert={kind === "missed" ? items.length > 0 : today > 0} onOpen={() => onOpen(kind)} />;
       })}
     </>
