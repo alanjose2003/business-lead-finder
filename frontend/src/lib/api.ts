@@ -51,6 +51,9 @@ export function getValidToken(): string | null {
 /** The parent company's own requests: about all companies, so they are sent without the open one. */
 const PARENT_ACTIONS = new Set(["listCompanies", "getCompany", "createCompany", "updateCompany", "updateCompanyStatus", "getParentOverview", "getParentPerformance", "getCompanyDetail", "listActivities"]);
 
+/** Edits that take the sheet lock once, before writing: a "busy" answer means nothing was changed. */
+const RETRY_WHEN_BUSY = new Set(["updateLead", "updateReview", "deleteLeads", "deleteBusinesses", "saveConfig", "deleteConfig"]);
+
 /**
  * Calls the Apps Script API. Content-Type text/plain avoids a CORS preflight,
  * which Apps Script cannot answer. The response is always HTTP 200 with { ok, data | error }.
@@ -59,7 +62,12 @@ export async function api<T = unknown>(action: string, params: Record<string, un
   const idToken = getValidToken();
   if (!idToken) { onUnauthenticated?.(); throw new ApiError("UNAUTHENTICATED", "Please sign in."); }
   const own = PARENT_ACTIONS.has(action);
-  const body = await post<T>({ action, idToken, params, company_id: own ? undefined : getCompanyId() || undefined, act_as: own ? undefined : getActAs() || undefined });
+  const request = { action, idToken, params, company_id: own ? undefined : getCompanyId() || undefined, act_as: own ? undefined : getActAs() || undefined };
+  let body = await post<T>(request);
+  if (!body.ok && body.error?.code === "BUSY" && RETRY_WHEN_BUSY.has(action)) {
+    await new Promise((done) => setTimeout(done, 1500));
+    body = await post<T>(request);
+  }
   if (!body.ok) {
     const code = body.error?.code ?? "SERVER_ERROR";
     // An account that was switched off, or never approved, is signed out like an expired sign-in.

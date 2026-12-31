@@ -52,8 +52,19 @@ export default function FollowUpBell() {
   const mark = useMutation({
     mutationFn: (v: { id: string; status: "READ" | "DONE" }) =>
       api<FollowUpList>("setFollowUpNotification", { business_id: v.id, status: v.status }),
+    onMutate: async (v) => {
+      await queryClient.cancelQueries({ queryKey: ["follow-ups"] });
+      const before = queryClient.getQueryData<FollowUpList>(["follow-ups"]);
+      if (before) {
+        queryClient.setQueryData<FollowUpList>(["follow-ups"], {
+          ...before,
+          items: before.items.filter((i) => v.status !== "DONE" || i.business_id !== v.id).map((i) => (i.business_id === v.id ? { ...i, read: true } : i)),
+        });
+      }
+      return { before };
+    },
     onSuccess: (list) => queryClient.setQueryData(["follow-ups"], list),
-    onError: showError,
+    onError: (e, _v, context) => { if (context?.before) queryClient.setQueryData(["follow-ups"], context.before); showError(e); },
   });
 
   useEffect(() => {

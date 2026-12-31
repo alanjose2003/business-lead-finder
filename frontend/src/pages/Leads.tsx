@@ -20,6 +20,7 @@ import {
 } from "../lib/queries";
 
 import { useAuth } from "../lib/auth";
+import { dropRows, patchRow, reloadWhenIdle } from "../lib/optimistic";
 import {
   Button, ButtonLink, Card, Dialog, Drawer, EmptyState, ErrorState,
   ExtLink, Field, Input, PageHeader, Pagination, PriorityBadge,
@@ -235,18 +236,21 @@ export default function Leads({ embedded = false, initial, scope, openLeadId }: 
   });
 
   const deleteLeads = useMutation({
+    mutationKey: ["delete-leads"],
     mutationFn: (ids: string[]) => api<{ deleted: number; not_found: string[] }>("deleteLeads", { business_ids: ids }),
-    onSuccess: (r, ids) => {
-      toast.success(`Deleted ${r.deleted} lead${r.deleted === 1 ? "" : "s"} from the sheet.`);
+    // The rows and the confirmation go at once; they come back if the server refuses.
+    onMutate: async (ids) => {
       if (selected && ids.includes(selected.business_id)) setSelected(null);
       setPicked({});
       setConfirmDelete(false);
-      setPage(1);
-      void queryClient.invalidateQueries({ queryKey: ["leads"] });
-      void queryClient.invalidateQueries({ queryKey: ["overview"] });
-      void queryClient.invalidateQueries({ queryKey: ["daily-leads"] });
+      return { undo: await dropRows(queryClient, [["leads"]], ids) };
     },
-    onError: showError,
+    onSuccess: (r) => {
+      toast.success(`Deleted ${r.deleted} lead${r.deleted === 1 ? "" : "s"} from the sheet.`);
+      setPage(1);
+    },
+    onError: (e, _ids, context) => { context?.undo(); showError(e); },
+    onSettled: () => reloadWhenIdle(queryClient, ["delete-leads"], [["leads"], ["overview"], ["daily-leads"]]),
   });
 
   const onSaved = (lead: Lead) => {
@@ -664,13 +668,13 @@ export default function Leads({ embedded = false, initial, scope, openLeadId }: 
 
       <Dialog
         open={confirmDelete}
-        onClose={() => { if (!deleteLeads.isPending) setConfirmDelete(false); }}
+        onClose={() => setConfirmDelete(false)}
         title={`Delete ${pickedIds.length} lead${pickedIds.length === 1 ? "" : "s"}?`}
         size="sm"
         footer={
           <>
-            <Button variant="secondary" disabled={deleteLeads.isPending} onClick={() => setConfirmDelete(false)}>Cancel</Button>
-            <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} loading={deleteLeads.isPending} onClick={() => deleteLeads.mutate(pickedIds)}>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => deleteLeads.mutate(pickedIds)}>
               Delete
             </Button>
           </>
@@ -778,6 +782,9 @@ function LeadDrawer({
         ...(followUp !== (lead!.follow_up_date ?? "") ? { follow_up_date: followUp } : {}),
       }),
 
+    // The list behind the panel shows the change at once; the panel keeps what was typed until the server confirms.
+    onMutate: async () => ({ undo: await patchRow(queryClient, [["leads"]], lead!.business_id, { lead_status: leadStatus, phone: phone.trim(), email: email.trim() }) }),
+
     onSuccess: (updated) => {
       toast.success(
         `Saved. Priority is now ${humanize(updated.lead_priority) || "unchanged"}.`
@@ -789,7 +796,7 @@ function LeadDrawer({
       onSaved(updated);
     },
 
-    onError: showError,
+    onError: (e, _v, context) => { context?.undo(); showError(e); },
   });
 
   // Add: saves just the link straight away.

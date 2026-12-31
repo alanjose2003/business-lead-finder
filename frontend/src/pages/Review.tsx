@@ -11,6 +11,7 @@ import {
   StatusBadge, TableSkeleton, showError,
 } from "../components/ui";
 import ExportButton from "../components/ExportButton";
+import { dropRows, reloadWhenIdle } from "../lib/optimistic";
 import { useDeleteBusinesses } from "../components/DeleteBusinesses";
 
 const PAGE_SIZE = 25;
@@ -52,7 +53,10 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
     placeholderData: keepPreviousData,
   });
 
+  // The businesses whose decision the server has not answered yet.
+  const [saving, setSaving] = useState<string[]>([]);
   const decide = useMutation({
+    mutationKey: ["decide-review"],
     mutationFn: (v: { item: ReviewItem; status: Decision; website_url?: string }) =>
       api<UpdateReviewResult>("updateReview", { business_id: v.item.business_id, review_status: v.status, website_url: v.website_url }),
     onSuccess: (r, v) => {
@@ -60,27 +64,28 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
       else if (v.status === "HAS_WEBSITE") toast.success("Marked as having a website");
       else if (v.status === "DISCARDED") toast.success("Discarded");
       else toast.success("Saved");
-      // Remove the row from the current list straight away
-      if (reviewStatus && reviewStatus !== v.status) {
-        queryClient.setQueryData<Paged<ReviewItem>>(["review", params], old =>
-          old ? { ...old, total: old.total - 1, items: old.items.filter(i => i.business_id !== v.item.business_id) } : old);
-      }
-      setWebsiteFor(null);
-      void queryClient.invalidateQueries({ queryKey: ["review"] });
-      void queryClient.invalidateQueries({ queryKey: ["overview"] });
       if (r.moved_to) void queryClient.invalidateQueries({ queryKey: ["leads"] });
     },
-    onError: showError,
+    onMutate: async (v) => {
+      setSaving((s) => [...s, v.item.business_id]);
+      setWebsiteFor(null);
+      // The row leaves a list that no longer matches it at once.
+      return { undo: reviewStatus && reviewStatus !== v.status ? await dropRows(queryClient, [["review", params]], [v.item.business_id]) : undefined };
+    },
+    onError: (e, _v, context) => { context?.undo?.(); showError(e); },
+    onSettled: (_r, _e, v) => {
+      setSaving((s) => s.filter((id) => id !== v.item.business_id));
+      reloadWhenIdle(queryClient, ["decide-review"], [["review"], ["websites"], ["overview"]]);
+    },
   });
 
   const del = useDeleteBusinesses(q.data?.items ?? [], () => setPage(1));
-  const busyId = decide.isPending ? decide.variables?.item.business_id : null;
   const facets = q.data?.facets;
   const hasFilters = Boolean(search || category || city || reviewStatus !== "PENDING");
   const clearFilters = () => { setSearch(""); setCategory(""); setCity(""); setReviewStatus("PENDING"); };
 
   const Actions = ({ item }: { item: ReviewItem }) => {
-    const busy = busyId === item.business_id;
+    const busy = saving.includes(item.business_id);
     const findUrl = safeUrl(item.find_contact_url);
     const siteUrl = safeUrl(item.website_url);
     return (
@@ -89,23 +94,23 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         {findUrl && <ButtonLink href={findUrl} size="sm" className="!border-gold-500 !bg-gold-400 !text-forest-950 font-semibold hover:!bg-gold-200" icon={<MapPin className="h-3.5 w-3.5" />}>Find Contact</ButtonLink>}
         {siteUrl && <ButtonLink href={siteUrl} size="sm" className="!border-gold-400 !bg-forest-900 !text-gold-200 hover:!bg-forest-800 [&_svg]:!text-gold-400" icon={<ExternalLink className="h-3.5 w-3.5" />}>Open Website</ButtonLink>}
         {item.review_status !== "CONFIRMED_NO_WEBSITE" && (
-          <Button size="sm" variant="success" disabled={decide.isPending} loading={busy && decide.variables?.status === "CONFIRMED_NO_WEBSITE"}
+          <Button size="sm" variant="success" disabled={busy}
             icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "CONFIRMED_NO_WEBSITE" })}>
             No Website → Make Lead
           </Button>
         )}
-        <Button size="sm" disabled={decide.isPending} icon={<Globe className="h-3.5 w-3.5" />}
+        <Button size="sm" disabled={busy} icon={<Globe className="h-3.5 w-3.5" />}
           onClick={() => { setWebsiteFor(item); setWebsiteUrl(item.website_url || ""); }}>
           Has Website
         </Button>
         {item.review_status !== "DISCARDED" && (
-          <Button size="sm" variant="ghost" disabled={decide.isPending} loading={busy && decide.variables?.status === "DISCARDED"}
+          <Button size="sm" variant="ghost" disabled={busy}
             icon={<Ban className="h-3.5 w-3.5" />} onClick={() => decide.mutate({ item, status: "DISCARDED" })}>
             Discard
           </Button>
         )}
         {del.canDelete && (
-          <Button size="sm" variant="ghost" disabled={decide.isPending} icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => del.ask(item)}>
+          <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => del.ask(item)}>
             Delete
           </Button>
         )}
@@ -263,8 +268,8 @@ export default function Review({ embedded = false, initial, scope }: ReviewProps
         title="Business Has a Website"
         size="sm"
         footer={<>
-          <Button onClick={() => setWebsiteFor(null)} disabled={decide.isPending}>Cancel</Button>
-          <Button variant="primary" loading={decide.isPending}
+          <Button onClick={() => setWebsiteFor(null)}>Cancel</Button>
+          <Button variant="primary"
             onClick={() => websiteFor && decide.mutate({ item: websiteFor, status: "HAS_WEBSITE", website_url: websiteUrl.trim() || undefined })}>
             Save
           </Button>

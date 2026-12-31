@@ -37,8 +37,14 @@ export default function Configs() {
 
   const toggle = useMutation({
     mutationFn: (c: SearchConfig) => api<SearchConfig>("saveConfig", toParams({ ...toForm(c), enabled: !c.enabled }, catalog.data)),
+    onMutate: async (c) => {
+      await queryClient.cancelQueries({ queryKey: ["configs"] });
+      const before = queryClient.getQueryData<SearchConfig[]>(["configs"]);
+      queryClient.setQueryData<SearchConfig[]>(["configs"], (old) => old?.map((x) => (x.config_id === c.config_id ? { ...x, enabled: !c.enabled } : x)));
+      return { before };
+    },
     onSuccess: (saved) => { replaceInCache(saved); toast.success(saved.enabled ? "Search enabled" : "Search disabled"); },
-    onError: showError,
+    onError: (e, _c, context) => { queryClient.setQueryData(["configs"], context?.before); showError(e); },
   });
 
   const remove = useMutation({

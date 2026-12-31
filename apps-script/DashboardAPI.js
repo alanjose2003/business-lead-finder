@@ -18,7 +18,7 @@
  * NOT_CONFIGURED, NOT_FOUND, INVALID_INPUT, BUSY, SERVER_ERROR
  */
 
-const API_VERSION = '1.0';
+const API_VERSION = '1.1';
 
 /** Health check only: no data, no login needed. */
 function doGet() {
@@ -150,9 +150,13 @@ const DashboardAPI = {
 
     try {
       SheetsManager.memo_ = DashboardAPI.ONE_READ_ACTIONS.indexOf(action) !== -1 ? {} : null;
-      const note = DashboardAPI.describe_(action, request.params || {}, ctx);   // before the change: old values, and names of what is deleted
+      const started = Date.now();
+      // Before the change: old values, and names of what is deleted. Lead and review edits word it from the rows they
+      // read anyway (ctx.note), so those sheets are read once.
+      const note = DashboardAPI.NOTES_INSIDE.indexOf(action) === -1 ? DashboardAPI.describe_(action, request.params || {}, ctx) : '';
       const data = DashboardAPI.dispatch(action, request.params || {}, ctx.email || user.email, ctx);   // ctx.email: the user acted for, if any
-      DashboardAPI.logActivity_(action, request.params || {}, ctx, note);
+      DashboardAPI.logActivity_(action, request.params || {}, ctx, note || (ctx && ctx.note) || '');
+      console.log(action + ' took ' + (Date.now() - started) + ' ms');
       return { ok: true, data: data };
     } catch (err) {
       if (!err.code) console.error(action + ' failed: ' + (err.stack || err.message));
@@ -164,6 +168,8 @@ const DashboardAPI = {
       UserFiles.reader_ = '';
     }
   },
+
+  NOTES_INSIDE: ['updateLead', 'deleteLeads', 'updateReview'],
 
   SUPPORT_ACTIONS: ['listSupportMessages', 'sendSupportMessage', 'markSupportRead'],
 
@@ -186,7 +192,7 @@ const DashboardAPI = {
    * What an action is about to do, in words ("Updated Sam's Bakery: status NEW → CONTACTED"). Empty when it cannot
    * be told, so the plain text of ACTIVITY is used. Never fails the action.
    */
-  describe_(action, p, ctx) {
+  describe_(action, p, ctx, known) {
     if (!DashboardAPI.ACTIVITY[action] || !ctx || !ctx.companyId) return '';
     try {
       const text = Util.str;
@@ -196,7 +202,7 @@ const DashboardAPI = {
       const search = function (c) { return (text(c.business_category) || text(c.subcategories) || text(c.main_categories) || 'businesses') + (text(c.target_city) ? ' in ' + text(c.target_city) : ''); };
 
       if (action === 'updateLead') {
-        const old = lead(p.business_id), done = [];
+        const old = known || lead(p.business_id), done = [];
         if (p.lead_status !== undefined && text(p.lead_status) !== text(old.lead_status)) done.push('status ' + (text(old.lead_status) || 'none') + ' → ' + text(p.lead_status));
         if (p.follow_up_date !== undefined && text(p.follow_up_date) !== FollowUps.dateOnly(old.follow_up_date)) done.push(text(p.follow_up_date) ? 'follow-up set for ' + text(p.follow_up_date) : 'follow-up removed');
         if (p.remarks !== undefined && text(p.remarks) !== text(old.remarks)) done.push(text(p.remarks) ? 'remark: ' + text(p.remarks).slice(0, 80) : 'remark cleared');
@@ -207,7 +213,7 @@ const DashboardAPI = {
       }
       if (action === 'deleteLeads') {
         const ids = (Array.isArray(p.business_ids) ? p.business_ids : []).map(text);
-        const names = SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (r) { return ids.indexOf(text(r.business_id)) !== -1; }).map(function (r) { return text(r.business_name); });
+        const names = (known || SheetsManager.readObjects(CONFIG.SHEETS.LEADS).filter(function (r) { return ids.indexOf(text(r.business_id)) !== -1; })).map(function (r) { return text(r.business_name); });
         return 'Deleted ' + names.length + (names.length === 1 ? ' lead: ' : ' leads: ') + names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
       }
       if (action === 'deleteBusinesses') {
@@ -216,7 +222,7 @@ const DashboardAPI = {
       }
       if (action === 'updateReview') {
         const result = { CONFIRMED_NO_WEBSITE: 'confirmed it has no website and moved it to leads', HAS_WEBSITE: 'marked it as having a website', DISCARDED: 'discarded it', PENDING: 'put it back to pending' };
-        return 'Reviewed ' + quoted(find(CONFIG.SHEETS.REVIEW, 'business_id', p.business_id).business_name) + ': ' + (result[text(p.review_status)] || text(p.review_status));
+        return 'Reviewed ' + quoted((known || find(CONFIG.SHEETS.REVIEW, 'business_id', p.business_id)).business_name) + ': ' + (result[text(p.review_status)] || text(p.review_status));
       }
       if (action === 'saveConfig') {
         const label = search(Object.assign({}, p, { subcategories: [].concat(p.subcategories || []).join(', '), main_categories: [].concat(p.main_categories || []).join(', ') }));
@@ -818,6 +824,7 @@ const DashboardAPI = {
     return DashboardAPI.withLock_(function () {
       const sheet = CONFIG.SHEETS.LEADS;
       const current = DashboardAPI.getRow_(sheet, id, true, ctx);
+      if (ctx) ctx.note = DashboardAPI.describe_('updateLead', p, ctx, current);
 
       // Validate a changed status against defaults and this user's custom statuses.
       // An unchanged status is allowed because lead statuses are shared.
@@ -923,6 +930,7 @@ const DashboardAPI = {
       const found = {};
       hit.forEach(function (r) { found[Util.str(r.business_id)] = true; });
 
+      if (ctx) ctx.note = DashboardAPI.describe_('deleteLeads', p, ctx, hit);
       SheetsManager.deleteRows(name, hit.map(function (r) { return r._row; }));
       // Forget the businesses too, so they are not skipped as duplicates later.
       if (SheetsManager.getSpreadsheet().getSheetByName(CONFIG.SHEETS.INDEX)) {
@@ -995,6 +1003,7 @@ const DashboardAPI = {
       const S = CONFIG.WEBSITE_STATUS;
       const review = DashboardAPI.getRow_(CONFIG.SHEETS.REVIEW, id, true, ctx);
       const now = new Date();
+      if (ctx) ctx.note = DashboardAPI.describe_('updateReview', p, ctx, review);
 
       if (status === 'CONFIRMED_NO_WEBSITE') {
         const scored = LeadScoring.rescoreRow(Object.assign({}, review, { website_status: S.NONE }));
@@ -1009,8 +1018,7 @@ const DashboardAPI = {
           verification_notes: Util.str(review.verification_notes) + '; confirmed no website by ' + email,
         });
         SheetsManager.appendObjects(CONFIG.SHEETS.LEADS, [lead]);
-        const rowNumber = SheetsManager.findRowNumber(CONFIG.SHEETS.REVIEW, 'business_id', id);
-        if (rowNumber > 1) SheetsManager.deleteRow(CONFIG.SHEETS.REVIEW, rowNumber);
+        SheetsManager.deleteRow(CONFIG.SHEETS.REVIEW, review._row); // already found, under this lock
         SheetsManager.updateRowByKey(CONFIG.SHEETS.INDEX, 'business_id', id, { website_status: S.NONE, checked_at: now });
         return { moved_to: 'Qualified Leads', lead: DashboardAPI.clean_(lead) };
       }
@@ -1022,7 +1030,7 @@ const DashboardAPI = {
         SheetsManager.updateRowByKey(CONFIG.SHEETS.INDEX, 'business_id', id,
           { website_status: S.FOUND, website_url: url || review.website_url, checked_at: now });
       }
-      SheetsManager.updateRowByKey(CONFIG.SHEETS.REVIEW, 'business_id', id, fields);
+      SheetsManager.updateRow(CONFIG.SHEETS.REVIEW, review._row, fields);
       return { moved_to: '', review: DashboardAPI.clean_(Object.assign(review, fields)) };
     });
   },
