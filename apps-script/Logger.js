@@ -74,7 +74,7 @@ const ExecutionLogger = {
       const f = Categories.find(parts[1]);
       const name = f ? f.sub.name : parts[1];
       if (!bySub[name]) { bySub[name] = []; lines.push(name); }
-      bySub[name].push((parts[0] === 'ov' ? 'Overture ' : 'OSM ') + t[0] + ' found, ' + t[1] + ' leads, ' +
+      bySub[name].push({ ov: 'Overture ', ovlow: 'Overture less certain ', osm: 'OSM ' }[parts[0]] + t[0] + ' found, ' + t[1] + ' leads, ' +
         t[2] + ' review, ' + t[3] + ' websites, ' + t[4] + ' known' + (t[5] ? ' (SKIPPED after errors)' : ''));
     });
     const done = job.step >= 0 ? Math.min(job.step + 1, job.steps.length) : 0;

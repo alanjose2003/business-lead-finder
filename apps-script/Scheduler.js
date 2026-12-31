@@ -521,7 +521,7 @@ const Runner = {
           // One subcategory or source failing must not stop the others. The
           // source is not tried again in this search: when it is down, every
           // step would otherwise wait for 3 failed runs.
-          const src = job.steps[job.step].split(':')[0];
+          const src = Runner.source_(job.steps[job.step]);
           job.downSources = (job.downSources || []).concat([src]);
           ExecutionLogger.addError(job, (src === 'ov' ? 'Overture Maps' : 'OpenStreetMap') +
             ' skipped for the rest of this search after repeated errors');
@@ -572,7 +572,7 @@ const Runner = {
           const dup = DuplicateChecker.check(b);
           if (dup.duplicate) { job.counters.duplicates_skipped++; Runner.tally_(job, 4, 1); continue; }
 
-          const v = WebsiteVerification.verify(b, { deadlineMs: deadline - Runner.safetyMs_ });
+          const v = b.low_confidence ? Runner.unsure_(b) : WebsiteVerification.verify(b, { deadlineMs: deadline - Runner.safetyMs_ });
           if (v.timedOut) { stop = 'TIME'; break; } // retry this business next run
 
           job.counters.total_processed++;
@@ -696,6 +696,7 @@ const Runner = {
   /**
    * Category-list searches: one step per subcategory and source, Overture
    * Maps first (when it is turned on), e.g. ["ov:bakery", "osm:bakery", ...].
+   * Overture's less certain places come after all of those ("ovlow:bakery"), so they only take room that is left.
    */
   planSteps_(job, config) {
     const overture = Overture.discoveryEnabled();
@@ -704,6 +705,7 @@ const Runner = {
       if (overture) job.steps.push('ov:' + id);
       job.steps.push('osm:' + id);
     });
+    if (overture) config.subcategories.forEach(function (id) { job.steps.push('ovlow:' + id); });
     job.step = -1;
     job.bySub = {};
     console.log('Search ' + config.configId + ': ' + config.subcategories.length + ' subcategories, ' +
@@ -719,15 +721,15 @@ const Runner = {
     job.pageIndex = 0;
     job.pageCounted = false;
     // Skip steps of a source that is down in this search
-    while (job.step < job.steps.length && (job.downSources || []).indexOf(job.steps[job.step].split(':')[0]) !== -1) {
+    while (job.step < job.steps.length && (job.downSources || []).indexOf(Runner.source_(job.steps[job.step])) !== -1) {
       job.skippedSteps = (job.skippedSteps || 0) + 1;
       Runner.tally_(job, 5, 1);
       job.step++;
     }
     if (job.step >= job.steps.length) return false;
     const parts = job.steps[job.step].split(':');
-    job.cursor = parts[0] === 'ov'
-      ? { source: 'overture', key: job.executionId, sub: parts[1] }
+    job.cursor = Runner.source_(parts[0]) === 'ov'
+      ? { source: 'overture', key: job.executionId, sub: parts[1], low: parts[0] === 'ovlow' }
       : { source: 'osm', sub: parts[1] };
     Runner.saveJob_(job);
     console.log('Step ' + (job.step + 1) + '/' + job.steps.length + ': ' + Runner.stepLabel_(job) +
@@ -741,7 +743,18 @@ const Runner = {
     if (!key) return '';
     const parts = key.split(':');
     const f = Categories.find(parts[1]);
-    return (f ? f.sub.name : parts[1]) + ' via ' + (parts[0] === 'ov' ? 'Overture Maps' : 'OpenStreetMap');
+    return (f ? f.sub.name : parts[1]) + ' via ' + { ov: 'Overture Maps', ovlow: 'Overture Maps (less certain)', osm: 'OpenStreetMap' }[parts[0]];
+  },
+
+  /** "ovlow:bakery" → "ov": both Overture passes are one source. */
+  source_(step) {
+    return step.split(':')[0].replace('low', '');
+  },
+
+  /** The verdict for a place Overture is not sure about: a person checks it. */
+  unsure_(b) {
+    return { status: CONFIG.WEBSITE_STATUS.NOT_VERIFIED, website_url: b.website_url, social_links: b.social_links,
+      notes: 'Overture Maps is less sure this business exists: check it before contacting' };
   },
 
   /** Per-step counts [found, leads, review, websites, duplicates, skipped], shown in the execution log. */
@@ -756,13 +769,14 @@ const Runner = {
 
   /**
    * After OpenStreetMap, the same search runs on Overture Maps (up to
-   * max_results more businesses). Free-text searches only.
+   * max_results more businesses), then on Overture's less certain places. Free-text searches only.
    * Returns false when there is nothing to start.
    */
   startOverturePhase_(job) {
-    if (job.cursor && job.cursor.source === 'overture') return false;
+    const done = job.cursor && job.cursor.source === 'overture';
+    if (done && job.cursor.low) return false;
     if (!Overture.discoveryEnabled()) return false;
-    job.cursor = { source: 'overture', key: job.executionId };
+    job.cursor = { source: 'overture', key: job.executionId, low: Boolean(done) };
     job.rawSeen = 0;
     job.pageIndex = 0;
     job.pageCounted = false;
@@ -893,7 +907,7 @@ const Runner = {
       for (; next < items.length && group.length < Math.min(WEBSITE_GROUP, room); next++) {
         let b = null;
         try { b = BusinessDataProcessor.process(BusinessDiscovery.enrich(items[next])); } catch (err) { b = null; }
-        if (b && !DuplicateChecker.check(b).duplicate) group.push(b);
+        if (b && !b.low_confidence && !DuplicateChecker.check(b).duplicate) group.push(b);
       }
       WebsiteVerification.prefetch(group);
     } catch (err) {

@@ -35,6 +35,8 @@
  */
 
 const OVERTURE_TABLE = '`bigquery-public-data.overture_maps.place`';
+const OVERTURE_CONFIDENCE = 0.5;       // Overture's own certainty that a place exists (a business type may set its own)
+const OVERTURE_LOW_CONFIDENCE = 0.3;   // from here up to the above: searched last, always sent to Review Required
 const OVERTURE_MATCH_METERS = 150;   // a match must be this close to the OpenStreetMap point
 const OVERTURE_MIN_NAME_SCORE = 0.6; // and have a name this similar (0..1)
 const OVERTURE_AREA_METERS = 25000;  // area searched when a lead has no coordinates
@@ -67,18 +69,22 @@ const Overture = {
    */
   searchArea(config, cursor, options) {
     const opts = options || {};
-    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId + '|' + Util.str(cursor && cursor.sub) + '|f2');
+    const key = 'ovd_' + Util.hash(Util.str(cursor && cursor.key) + '|' + config.configId + '|' + Util.str(cursor && cursor.sub) + (cursor && cursor.low ? '|low' : '') + '|f2');
+    const low = Boolean(cursor && cursor.low);
     const cached = opts.noCache ? null : Overture.cacheGet_(key);
     if (cached) return cached;
 
     const page = { businesses: [], rawCount: 0, done: true, websitesSkipped: 0, websitePlaces: [],
-      nextCursor: { source: 'overture', key: cursor && cursor.key, sub: cursor && cursor.sub, done: true }, debug: {} };
+      nextCursor: { source: 'overture', key: cursor && cursor.key, sub: cursor && cursor.sub, low: Boolean(cursor && cursor.low), done: true }, debug: {} };
     const target = BusinessDiscovery.target(config, cursor);
     if (!target.overture) { page.debug.note = 'category too short to search Overture'; return page; }
 
+    // a type whose cut-off is already this low has no less certain places left to fetch
+    if (low && (target.overture.minConfidence || OVERTURE_CONFIDENCE) <= OVERTURE_LOW_CONFIDENCE) return page;
+
     const area = GeoapifyProvider.resolveArea(config);
     const sql = Overture.areaSql_(area, opts.limit || (cursor && cursor.limit) || config.maxResults, config.radiusMeters,
-      target.overture.minConfidence);
+      target.overture.minConfidence, low);
     const rows = Overture.query_(sql, Overture.targetParams_(target.overture));
     page.rawCount = rows.length;
     rows.forEach(function (r) {
@@ -86,7 +92,8 @@ const Overture = {
       if (!b) return;
       const skip = target.overture.exclude;
       if (skip && new RegExp(skip, 'i').test(b.business_name)) return;
-      if (b.website_url) {
+      if (low) b.low_confidence = true;
+      if (b.website_url && !low) {
         page.websitesSkipped++;
         page.websitePlaces.push(b);   // all its details: it is saved in the With Websites list
         return;
@@ -130,7 +137,7 @@ const Overture = {
    * are query parameters. radiusMeters: search a circle of that size around
    * the place's centre instead of its bounding box.
    */
-  areaSql_(area, limit, radiusMeters, minConfidence) {
+  areaSql_(area, limit, radiusMeters, minConfidence, low) {
     const radius = Number(radiusMeters) > 0 ? Number(radiusMeters) : GeoapifyProvider.fallbackRadius_(area);
     const lat = Number(area.lat), lon = Number(area.lon);
     let box = Number(radiusMeters) > 0 ? null : area.bbox;
@@ -145,6 +152,7 @@ const Overture = {
     }
     const n = Math.max(1, Math.min(Util.int(limit, 100), OVERTURE_ROW_LIMIT));
     const cat = "LOWER(IFNULL(p.taxonomy.primary, ''))";
+    const cut = Number(minConfidence) || OVERTURE_CONFIDENCE;
     return 'SELECT ' + Overture.COLUMNS_ + ', p.taxonomy.primary AS category\n' +
       'FROM ' + OVERTURE_TABLE + ' p\n' +
       'WHERE ST_INTERSECTSBOX(p.geometry, ' + box.map(function (v) { return Number(v).toFixed(7); }).join(', ') + ')\n' +
@@ -153,7 +161,8 @@ const Overture = {
       '    OR REGEXP_CONTAINS(' + cat + ', @idre)\n' +
       "    OR (@names != '' AND REGEXP_CONTAINS(LOWER(IFNULL(p.names.primary, '')), @names)\n" +
       '        AND (@anyscope OR ' + cat + ' IN UNNEST(@scope))))\n' +
-      '  AND (p.confidence IS NULL OR p.confidence >= ' + (Number(minConfidence) || 0.5) + ')\n' +
+      (low ? '  AND p.confidence >= ' + OVERTURE_LOW_CONFIDENCE + ' AND p.confidence < ' + cut + '\n'
+        : '  AND (p.confidence IS NULL OR p.confidence >= ' + cut + ')\n') +
       'ORDER BY p.id\n' +
       'LIMIT ' + n;
   },
