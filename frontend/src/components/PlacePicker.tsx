@@ -19,10 +19,13 @@ export const PLACE_TYPE_LABELS: Record<PlaceOption["type"], string> = {
  * Type-to-search over every place in OpenStreetMap (via the backend, which
  * holds the Geoapify key). Calls onPick with the chosen place.
  */
-export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any city, town, area, district or state in the world…", autoFocus }: {
+export function PlacePicker({ onPick, pickedIds = [], selected = "", placeholder = "Type any city, town, area, district or state in the world…", autoFocus }: {
   onPick: (place: PlaceOption) => void; pickedIds?: string[]; placeholder?: string; autoFocus?: boolean;
+  /** The place already chosen, shown inside the box until the user types another. */
+  selected?: string;
 }) {
-  const [text, setText] = useState("");
+  const [typed, setTyped] = useState<string | null>(null);   // null = not typing: the box shows the chosen place
+  const text = typed ?? "";
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -40,18 +43,19 @@ export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any ci
 
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
-    const onDown = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) { setOpen(false); setTyped(null); } };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, []);
 
-  const pick = (o: PlaceOption) => { onPick(o); setText(""); setOpen(false); };
+  const pick = (o: PlaceOption) => { onPick(o); setTyped(null); setOpen(false); };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive(a => Math.min(a + 1, options.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => Math.max(a - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (open && options[active]) pick(options[active]); }
-    else if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); }   // closes just the list, not a popup around it
+    else if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); setTyped(null); }   // closes just the list, not a popup around it
+    else if (e.key === "Tab") { setOpen(false); setTyped(null); }
   };
 
   const waiting = text.trim().length >= 3 && (text.trim() !== query || q.isFetching);
@@ -62,11 +66,14 @@ export function PlacePicker({ onPick, pickedIds = [], placeholder = "Type any ci
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
       <Input
         className="pl-9 pr-9"
-        value={text}
+        value={typed ?? selected}
+        title={selected || undefined}
+        spellCheck={false}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onChange={e => { setText(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
+        onChange={e => { setTyped(e.target.value); setOpen(true); }}
+        onFocus={e => { setOpen(true); e.target.select(); }}   // typing replaces the chosen place
+        onMouseUp={e => { if (typed === null && selected) e.preventDefault(); }}
         onKeyDown={onKeyDown}
         role="combobox"
         aria-expanded={showList}

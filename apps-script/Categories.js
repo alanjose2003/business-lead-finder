@@ -7,7 +7,8 @@
  *   - the search (Overture Maps first, then OpenStreetMap via Geoapify),
  *   - the sheets (main_category and subcategory columns).
  *
- * Every subcategory has its own search, never one generic query:
+ * Every subcategory has its own search, never one generic query, and takes both the shops and the services of its trade
+ * (where the sources have such a category):
  *
  *   osm.keys     Geoapify category keys searched (checked against
  *                https://apidocs.geoapify.com/docs/places/ in Dec 2026).
@@ -82,13 +83,13 @@ const CATEGORY_CATALOG = [
       },
       {
         id: 'footwear', name: 'Footwear shops', aliases: 'footwear|shoe|chappal|sandal',
-        osm: { keys: ['commercial.clothing.shoes'], exact: [], names: '' },
-        overture: { ids: ['shoe_store', 'orthopedic_shoe_store', 'footwear_wholesaler'], names: 'footwear|chappal', scope: ['clothing_store', 'fashion_and_apparel_store', 'leather_goods_store'] },
+        osm: { keys: ['commercial.clothing.shoes', 'service.shoemaker'], exact: [], names: '' },
+        overture: { ids: ['shoe_store', 'orthopedic_shoe_store', 'footwear_wholesaler', 'shoe_repair'], names: 'footwear|chappal', scope: ['clothing_store', 'fashion_and_apparel_store', 'leather_goods_store'] },
       },
       {
         id: 'tailoring', name: 'Tailoring shops', aliases: 'tailor|stitching|alteration',
         osm: { keys: ['service.tailor'], exact: [], names: '' },
-        overture: { ids: ['tailor', 'sewing_and_alterations', 'custom_clothing_store'], names: 'tailor|stitching', scope: [] },
+        overture: { ids: ['tailor', 'sewing_and_alterations', 'custom_clothing_store', 'embroidery_and_crochet_store'], names: 'tailor|stitching', scope: [] },
       },
     ],
   },
@@ -118,7 +119,7 @@ const CATEGORY_CATALOG = [
       {
         id: 'electronics', name: 'Electronics stores', aliases: 'electronic|appliance|computer',
         osm: { keys: ['commercial.elektronics'], exact: [], names: '' }, // "elektronics" is Geoapify's spelling
-        overture: { ids: ['electronics_store', 'appliance_store', 'computer_store', 'electronics_repair_shop'], names: '', scope: [] },
+        overture: { ids: ['electronics_store', 'appliance_store', 'computer_store', 'electronics_repair_shop', 'appliance_repair_service', 'it_service_and_computer_repair', 'washer_and_dryer_repair_service'], names: '', scope: [] },
       },
       {
         id: 'mobile', name: 'Mobile shops', aliases: 'mobile|cell ?phone',
@@ -128,7 +129,7 @@ const CATEGORY_CATALOG = [
       {
         id: 'furniture', name: 'Furniture stores', aliases: 'furniture',
         osm: { keys: ['commercial.furniture_and_interior'], exact: [], names: '' },
-        overture: { ids: ['furniture_store', 'furniture_accessory_store', 'outdoor_furniture_store', 'furniture_wholesaler'], names: '', scope: [] },
+        overture: { ids: ['furniture_store', 'furniture_accessory_store', 'outdoor_furniture_store', 'furniture_wholesaler', 'furniture_repair', 'furniture_reupholstery', 'furniture_rental_service'], names: '', scope: [] },
       },
       {
         id: 'hardware', name: 'Hardware stores', aliases: 'hardware',
@@ -154,12 +155,12 @@ const CATEGORY_CATALOG = [
       {
         id: 'bakery', name: 'Bakeries', aliases: 'bakery|bakeries|bakers|cake',
         osm: { keys: ['commercial.food_and_drink.bakery', 'catering.cafe.cake'], exact: [], names: '' },
-        overture: { ids: ['bakery'], names: 'bakery|bakers|bakes|cake', scope: ['cafe', 'dessert_shop', 'casual_eatery', 'food_and_beverage_store'] },
+        overture: { ids: ['bakery', 'patisserie_cake_shop', 'custom_cakes_shop', 'cupcake_shop'], names: 'bakery|bakers|bakes|cake', scope: ['cafe', 'dessert_shop', 'casual_eatery', 'food_and_beverage_store'] },
       },
       {
         id: 'tea', name: 'Tea shops', aliases: 'tea shop|tea stall|chai|chaya',
-        osm: { keys: ['catering.cafe'], exact: ['catering.cafe.tea'], names: '\\btea\\b|chai|chaya|chayakada' },
-        overture: { ids: ['tea_room'], names: '\\btea\\b|chai|chaya|chayakada', scope: ['cafe', 'coffee_shop', 'casual_eatery', 'food_truck_stand', 'non_alcoholic_beverage_venue', 'restaurant'] },
+        osm: { keys: ['catering.cafe', 'commercial.food_and_drink.coffee_and_tea'], exact: ['catering.cafe.tea', 'commercial.food_and_drink.coffee_and_tea'], names: '\\btea\\b|chai|chaya|chayakada' },
+        overture: { ids: ['tea_room', 'bubble_tea_shop', 'coffee_and_tea_supplies'], names: '\\btea\\b|chai|chaya|chayakada', scope: ['cafe', 'coffee_shop', 'casual_eatery', 'food_truck_stand', 'non_alcoholic_beverage_venue', 'restaurant'] },
       },
       {
         id: 'juice', name: 'Juice shops', aliases: 'juice|shake|smoothie',
@@ -190,7 +191,7 @@ const CATEGORY_CATALOG = [
       {
         id: 'hair', name: 'Hair salons', aliases: 'hair|barber|salon',
         osm: { keys: ['service.beauty.hairdresser'], exact: [], names: '' },
-        overture: { ids: ['hair_salon', 'barber', 'hair_stylist', 'mens_grooming_salon', 'kids_hair_salon'], names: '', scope: [] },
+        overture: { ids: ['hair_salon', 'barber', 'hair_stylist', 'mens_grooming_salon', 'kids_hair_salon', 'hair_supply_store', 'hair_extensions', 'wig_hairpiece_service'], names: '', scope: [] },
       },
       {
         id: 'spa', name: 'Spas', aliases: '\\bspa\\b|massage|ayurveda',
@@ -216,12 +217,12 @@ const CATEGORY_CATALOG = [
       {
         id: 'car_repair', name: 'Car repair shops', aliases: 'car repair|garage|mechanic|car service',
         osm: { keys: ['service.vehicle.repair.car'], exact: [], names: '' },
-        overture: { ids: ['automotive_repair', 'auto_body_shop', 'auto_electrical_repair', 'automotive_service'], names: '', scope: [] },
+        overture: { ids: ['automotive_repair', 'auto_body_shop', 'auto_electrical_repair', 'automotive_service', 'brake_service_and_repair', 'engine_repair_service', 'transmission_repair', 'auto_glass_service', 'auto_upholstery'], names: '', scope: [] },
       },
       {
         id: 'bike_workshop', name: 'Bike workshops', aliases: 'bike|motorcycle|two wheeler|scooter',
         osm: { keys: ['service.vehicle.repair.motorcycle'], exact: [], names: '' },
-        overture: { ids: ['motorcycle_repair', 'motorcycle_service'], names: 'two wheeler|\\bbikes?\\b|motor ?cycle|scooter', scope: ['automotive_repair', 'automotive_service'] },
+        overture: { ids: ['motorcycle_repair', 'motorcycle_service', 'motorcycle_parts_store', 'motorcycle_dealer'], names: 'two wheeler|\\bbikes?\\b|motor ?cycle|scooter', scope: ['automotive_repair', 'automotive_service'] },
       },
       {
         id: 'car_wash', name: 'Car wash', aliases: 'car wash|detailing',
@@ -231,7 +232,7 @@ const CATEGORY_CATALOG = [
       {
         id: 'tyre', name: 'Tyre shops', aliases: 'tyre|tire',
         osm: { keys: ['service.vehicle.repair', 'commercial.vehicle'], exact: [], names: 'tyre|\\btires?\\b|wheel|alignment' },
-        overture: { ids: ['tire_shop', 'tire_dealer_and_repair'], names: 'tyre|\\btires?\\b|wheel', scope: ['automotive_repair', 'automotive_service', 'auto_parts_store', 'vehicle_parts_store'] },
+        overture: { ids: ['tire_shop', 'tire_dealer_and_repair', 'wheel_and_rim_repair'], names: 'tyre|\\btires?\\b|wheel', scope: ['automotive_repair', 'automotive_service', 'auto_parts_store', 'vehicle_parts_store'] },
       },
       {
         id: 'auto_parts', name: 'Auto spare parts', aliases: 'spare|auto parts|accessor',
@@ -252,8 +253,8 @@ const CATEGORY_CATALOG = [
       },
       {
         id: 'plumbing', name: 'Plumbing', aliases: 'plumb|sanitary',
-        osm: { keys: ['commercial.houseware_and_hardware'], exact: [], names: 'plumb|sanitary|pipes?\\b|bath fittings' },
-        overture: { ids: ['plumbing'], names: 'plumb|sanitary', scope: ['hardware_store', 'hardware_home_and_garden_store', 'contractor', 'building_supply_store', 'handyman'] },
+        osm: { keys: ['commercial.houseware_and_hardware', 'commercial.furniture_and_interior.bathroom'], exact: ['commercial.furniture_and_interior.bathroom'], names: 'plumb|sanitary|pipes?\\b|bath fittings' },
+        overture: { ids: ['plumbing', 'bathroom_fixture_store', 'kitchen_and_bath_store', 'water_heater_installation_repair', 'bathroom_remodeling', 'bathtub_and_sink_repair'], names: 'plumb|sanitary', scope: ['hardware_store', 'hardware_home_and_garden_store', 'contractor', 'building_supply_store', 'handyman'] },
       },
       {
         id: 'interior', name: 'Interior designers', aliases: 'interior|decor',
@@ -263,31 +264,45 @@ const CATEGORY_CATALOG = [
       {
         id: 'painting', name: 'Painting', aliases: 'paint',
         osm: { keys: ['commercial.houseware_and_hardware.building_materials.paint'], exact: [], names: '' },
-        overture: { ids: ['painting', 'paint_store'], names: 'paints?\\b|painting', scope: ['hardware_store', 'contractor', 'building_supply_store'] },
+        overture: { ids: ['painting', 'paint_store', 'wallpaper_store', 'wallpaper_installer'], names: 'paints?\\b|painting', scope: ['hardware_store', 'contractor', 'building_supply_store'] },
       },
       {
         id: 'building_materials', name: 'Building material suppliers', aliases: 'building material|cement|tiles|steel|timber',
         osm: { keys: ['commercial.houseware_and_hardware.building_materials'], exact: [], names: '' },
-        overture: { ids: ['building_supply_store', 'lumber_store', 'tile_store', 'flooring_store', 'cement_supplier', 'stone_supplier'], names: 'cement|tiles|timber|granite|steel', scope: ['hardware_store', 'hardware_home_and_garden_store'] },
+        overture: { ids: ['building_supply_store', 'lumber_store', 'tile_store', 'flooring_store', 'cement_supplier', 'stone_supplier', 'flooring_contractor', 'masonry_contractor', 'masonry_concrete', 'roofing', 'waterproofing', 'iron_and_steel_store'], names: 'cement|tiles|timber|granite|steel', scope: ['hardware_store', 'hardware_home_and_garden_store'] },
       },
       {
         id: 'furniture_maker', name: 'Furniture makers', aliases: 'furniture maker|carpent|woodwork',
         osm: { keys: ['service.carpenter'], exact: [], names: '' },
-        overture: { ids: ['carpenter', 'furniture_manufacturer', 'furniture_repair', 'furniture_reupholstery'], names: 'wood ?works|carpent', scope: [] },
+        overture: { ids: ['carpenter', 'furniture_manufacturer', 'furniture_repair', 'furniture_reupholstery', 'woodworking_supply_store', 'furniture_assembly'], names: 'wood ?works|carpent', scope: [] },
       },
     ],
   },
   {
     id: 'healthcare', name: 'Healthcare',
-    aliases: 'health|clinic|dental|dentist|doctor|physio|diagnostic|lab|veterinar|pet clinic',
+    aliases: 'health|clinic|dental|dentist|doctor|physio|diagnostic|lab|veterinar|pet clinic|\\bhospitals?\\b|pharmac|chemist|drug ?store|medical',
     subs: [
+      {
+        id: 'hospital', name: 'Hospitals', aliases: '^(?!.*(animal|\\bpet\\b)).*\\bhospitals?\\b', // not "hospitality"
+        osm: { keys: ['healthcare.hospital'], exact: [], names: '' },
+        overture: {
+          ids: ['hospital', 'general_hospital', 'specialty_hospital', 'childrens_hospital', 'long_term_care_hospital', 'psychiatric_hospital', 'rehabilitation_hospital', 'veterans_hospital'],
+          names: '\\bhospitals?\\b', scope: ['health_care', 'medical_service', 'primary_care_or_general_clinic'],
+          exclude: 'animal|veterinar|\\bpet\\b',
+        },
+      },
+      {
+        id: 'pharmacy', name: 'Medical shops', aliases: 'pharmac|chemist|drug ?store|medical ?(shop|store)',
+        osm: { keys: ['healthcare.pharmacy', 'commercial.health_and_beauty.pharmacy', 'commercial.chemist', 'commercial.health_and_beauty.medical_supply'], exact: [], names: '' },
+        overture: { ids: ['pharmacy', 'drugstore', 'pharmacy_and_drug_store', 'medical_supply_store'], names: 'pharmacy|pharmacies|medicals\\b', scope: ['health_care', 'medical_service', 'specialty_store', 'convenience_store'] },
+      },
       {
         id: 'dental', name: 'Dental clinics', aliases: 'dental|dentist',
         osm: { keys: ['healthcare.dentist'], exact: [], names: '' },
-        overture: { ids: ['dental_clinic', 'general_dentistry', 'cosmetic_dentistry', 'pediatric_dentistry'], names: 'dental|dentist', scope: [] },
+        overture: { ids: ['dental_clinic', 'general_dentistry', 'cosmetic_dentistry', 'pediatric_dentistry', 'dental_supply_store'], names: 'dental|dentist', scope: [] },
       },
       {
-        id: 'medical', name: 'Medical clinics', aliases: 'clinic|doctor|medical',
+        id: 'medical', name: 'Medical clinics', aliases: 'clinic|doctor|medical(?! ?(shop|store))',
         osm: { keys: ['healthcare.clinic_or_praxis'], exact: [], names: '' },
         overture: { ids: ['primary_care_or_general_clinic', 'walk_in_clinic', 'urgent_care_clinic', 'pediatric_clinic', 'storefront_clinic', 'doctors_office'], names: '', scope: [] },
       },

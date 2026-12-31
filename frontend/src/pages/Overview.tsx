@@ -128,7 +128,7 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
   const [customRadius, setCustomRadius] = usePersistedState("overview.customRadius", false);
   const [pinnedId, setPinnedId] = usePersistedState("overview.pinnedId", "");
   const [errors, setErrors] = useState<FormErrors>({});
-  const [loaded, setLoaded] = usePersistedState<SavedFilter | null>("overview.loaded", null);   // the saved filter picked last: Save updates it
+  const [loaded, setLoaded] = usePersistedState<SavedFilter | null>("overview.loaded", null);   // the saved filter picked last: Update changes it
   const [naming, setNaming] = useState<string | null>(null);   // name typed in the "Name this filter" pop-up
   const [saveError, setSaveError] = useState("");
   const [replace, setReplace] = useState<string | null>(null);
@@ -143,21 +143,36 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
   // What to search for is the Business category filter below; the popup's search fields add the place, radius and result count.
   const pickedMain = catalog?.mains.find((m) => m.name === draft.main_category);
   const subOptions = pickedMain?.subs ?? [];
-  const pickedSub = subOptions.find((s) => s.name === draft.subcategory);
-  const search: FormState = {
-    ...discovery, custom: false, business_category: "",
-    categories: pickedMain ? { all: false, mains: [pickedMain.id], subs: pickedSub ? [pickedSub.id] : subOptions.map((s) => s.id) } : { all: false, mains: [], subs: [] },
+  // The search the panel runs: the typed place and limits, plus the Business category picked in the filters.
+  const searchFor = (lead: OverviewFilters, form: FormState): FormState => {
+    const main = catalog?.mains.find((m) => m.name === lead.main_category);
+    const sub = main?.subs.find((s) => s.name === lead.subcategory);
+    return {
+      ...form, custom: false, business_category: "",
+      categories: main ? { all: false, mains: [main.id], subs: sub ? [sub.id] : main.subs.map((s) => s.id) } : { all: false, mains: [], subs: [] },
+    };
   };
+  const search = searchFor(draft, discovery);
   const current: SavedFilterValue = { ...draft, discovery: toStored(search, pinnedId) };
   const close = () => { runAfterSave.current = false; setNaming(null); setSaveError(""); setOpen(false); };
   const cancelNaming = () => { runAfterSave.current = false; setNaming(null); setSaveError(""); };
 
-  const load = (f: SavedFilterValue, from?: SavedFilter) => {
-    setLoaded(from ?? null);
+  // How a saved filter looks once it is loaded into the fields.
+  const asForm = (f: SavedFilterValue) => {
     const { discovery: d, ...lead } = f;
-    setDraft({ ...NO_FILTERS, ...lead });
     const form = fromStored(d);
     if (!d && lead.city) form.target_city = lead.city;   // a filter saved without a search: its city is the Location
+    return { lead: { ...NO_FILTERS, ...lead } as OverviewFilters, form, d };
+  };
+  // True when the fields still show exactly this saved filter.
+  const unchanged = (f: SavedFilterValue) => {
+    const { lead, form, d } = asForm(f);
+    return sameFilters({ ...lead, discovery: toStored(searchFor(lead, form), d?.place_id ?? "") }, current);
+  };
+  const load = (f: SavedFilterValue, from?: SavedFilter) => {
+    setLoaded(from ?? null);
+    const { lead, form, d } = asForm(f);
+    setDraft(lead);
     setDiscovery(form);
     setCustomRadius(Boolean(form.radius_km) && !RADIUS_OPTIONS.includes(form.radius_km));
     setPinnedId(d?.place_id ?? "");
@@ -167,7 +182,7 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
 
   // Save: stores every field (search and lead filters) as a saved filter and applies the lead filters to the Overview. Same backend action and cache as the Saved filters list.
   const save = useMutation({
-    mutationFn: (p: { name: string; filter: SavedFilterValue; overwrite?: boolean }) =>
+    mutationFn: ({ fresh: _fresh, ...p }: { name: string; filter: SavedFilterValue; overwrite?: boolean; fresh?: boolean }) =>
       api<{ saved?: SavedFilter; filters: SavedFilter[] }>("saveSavedFilter", p),
     onSuccess: (r, p) => {
       qc.setQueryData(SAVED_FILTERS_KEY, r.filters);
@@ -175,7 +190,8 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
       toast.success(p.overwrite ? `Filter "${p.name}" updated` : `Filter "${p.name}" saved`);
       onApply(draft);   // Save also applies the selection to the Overview; the filter popup stays open
       if (r.saved) setLoaded(r.saved);   // later Saves update this filter
-      if (runAfterSave.current) { runAfterSave.current = false; run.mutate(); }
+      if (p.fresh) setDiscovery((d) => ({ ...d, config_id: undefined }));   // no longer the original's search, even if the run fails
+      if (runAfterSave.current) { runAfterSave.current = false; run.mutate(p.fresh ? { configId: "" } : undefined); }
     },
     onError: (err, p) => {
       if (err instanceof ApiError && err.code === "DUPLICATE" && !p.overwrite) { setReplace(p.name); return; }
@@ -185,7 +201,7 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
       else setSaveError(err instanceof Error ? err.message : "Could not save the filter.");
     },
   });
-  // A filter picked from the list is updated ("Save"); anything else is saved as a new filter ("Save filter").
+  // A filter picked from the list is changed with "Update"; anything else is saved as a new filter ("Run & Save").
   const updating = Boolean(loaded && (saved.data ?? []).some((f) => f.filter_id === loaded.filter_id));
   const onSaveClick = () => {
     if (noFilters(current)) { toast.error("Choose at least one setting to save."); return; }
@@ -196,25 +212,32 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
     const selected = (saved.data ?? []).find((f) => sameFilters(f.filter, current));
     setSaveError(""); setNaming(selected?.name ?? "");
   };
+  // Saved from a changed filter: the new one gets its own search, so the original's search is left alone.
+  const newFilter = (name: string) => {
+    const fresh = updating && Boolean(current.discovery);
+    return { name, fresh, filter: fresh ? { ...current, discovery: { ...current.discovery!, config_id: "" } } : current };
+  };
   const saveNamed = () => {
     if (save.isPending) return;
     const name = cleanName(naming ?? "");
     if (!name) { setSaveError("Enter a name."); return; }
     if (name.length > NAME_MAX) { setSaveError(`Use at most ${NAME_MAX} characters.`); return; }
     setSaveError("");
-    save.mutate({ name, filter: current });
+    save.mutate(newFilter(name));
   };
 
   // Run Discovery: checks the search fields, saves the search (updating the one this filter is linked to), then starts it right away.
   const run = useMutation({
-    mutationFn: async () => {
+    // configId: the linked search to use instead of the one in the fields ("" = a new one).
+    mutationFn: async (use: { configId: string } | void) => {
       // Run uses only the place, category, subcategory, radius and maximum results. The automation switch is global, not part of the search.
       const params = { ...toParams(search, catalog), enabled: true, place_id: pinnedId || undefined };
+      if (use) params.config_id = use.configId || undefined;
       let config: SearchConfig;
       try {
         config = await api<SearchConfig>("saveConfig", params);
       } catch (err) {
-        if (!(err instanceof ApiError && err.code === "NOT_FOUND" && discovery.config_id)) throw err;
+        if (!(err instanceof ApiError && err.code === "NOT_FOUND" && params.config_id)) throw err;
         const { config_id: _gone, ...fresh } = params;   // the linked search was deleted: make a new one
         config = await api<SearchConfig>("saveConfig", fresh);
       }
@@ -249,6 +272,23 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
     const next = validateDiscovery(search, catalog, { customRadius });
     setErrors(next);
     if (Object.keys(next).length) { toast.error("Check the highlighted search fields."); return; }
+    // A picked filter that was changed is saved as a new filter before it runs.
+    const picked = (saved.data ?? []).find((f) => f.filter_id === loaded?.filter_id);
+    if (picked && can("MANAGE_FILTERS") && !unchanged(picked.filter)) {
+      const match = (saved.data ?? []).find((f) => unchanged(f.filter));
+      if (match) {   // the fields are another saved filter as it is: run that one's own search
+        const configId = match.filter.discovery?.config_id ?? "";
+        setLoaded(match); setDiscovery((d) => ({ ...d, config_id: configId || undefined }));
+        run.mutate({ configId });
+        return;
+      }
+      const names = new Set((saved.data ?? []).map((f) => f.name.toLowerCase()));
+      let n = 2, name = "";
+      do { const end = ` ${n++}`; name = picked.name.slice(0, NAME_MAX - end.length) + end; } while (names.has(name.toLowerCase()));
+      runAfterSave.current = true;
+      setSaveError(""); setNaming(name);
+      return;
+    }
     run.mutate();
   };
 
@@ -290,7 +330,7 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
           ) : <>
           <Button onClick={() => { onApply(draft); close(); }} disabled={run.isPending}>Apply</Button>
           <Button onClick={onSaveClick} disabled={run.isPending || save.isPending} icon={<Bookmark className="h-4 w-4" />}
-            className="border-gold-500! bg-white text-gold-600! hover:border-gold-600! hover:bg-gold-400/10">{updating ? "Save" : "Save Filter"}</Button>
+            className="border-gold-500! bg-white text-gold-600! hover:border-gold-600! hover:bg-gold-400/10">Update</Button>
           <Button variant="primary" onClick={onRunClick} loading={run.isPending} icon={<Play className="h-4 w-4" />}>
             {run.isPending ? "Starting…" : "Run"}
           </Button>
@@ -420,7 +460,7 @@ function FilterMenu({ value, onApply, options, catalog, runNow, automationOn }: 
       <ConfirmDialog
         open={replace !== null}
         onClose={() => { runAfterSave.current = false; setReplace(null); }}
-        onConfirm={() => replace && save.mutate({ name: replace, filter: current, overwrite: true })}
+        onConfirm={() => replace && save.mutate({ ...newFilter(replace), overwrite: true })}
         loading={save.isPending}
         title="Replace saved filter?"
         message={<>You already have a filter named <b>{replace}</b>. Replace it with these settings?</>}

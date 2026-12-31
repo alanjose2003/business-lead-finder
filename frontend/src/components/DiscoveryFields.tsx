@@ -38,9 +38,8 @@ function WhereFields({ form, onChange, errors, onClearError, pinnedId, onPin }: 
     <div className="space-y-4">
       <div className="space-y-2">
         <p className="text-[13px] font-semibold text-ink-700">Location</p>
-        <PlacePicker onPick={picked} pickedIds={pinnedId ? [pinnedId] : []} />
+        <PlacePicker onPick={picked} pickedIds={pinnedId ? [pinnedId] : []} selected={where} />
         {errors.target_city && <p className="text-xs text-danger-600" role="alert">{errors.target_city}</p>}
-        {where && <p className="text-xs text-success-700">Selected: <span className="font-medium">{where}</span></p>}
       </div>
     </div>
   );
